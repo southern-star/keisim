@@ -38,11 +38,21 @@ def sample_weights(d, dagger_weight=1.0, kv_weight=1.0):
     w[reason == 9] *= 3.0                       # giving way to people on a zebra (crosswalks at signals), as reason 3
     w[reason == 10] *= 3.0                      # bicycles (following, passing slowly, 巻き込み確認), as reason 3
     w[reason == 11] *= 2.0                      # parked cars (waiting behind one, passing slowly: keisim/parked.py)
+    w[reason == 12] *= 2.0                      # slowing for the destination (navigation P3, collect.py --nav_prob)
     w[d["tl"] == 1] *= 2.0                      # yellow
     start = (d["v"] < 1.0) & (d["speed"] > 1.0)
     w[start] *= 3.0                             # moving off (anti-inertia)
     w[d["cmd"] != 1] *= 1.3                     # turns
     return w
+
+
+GOAL_NEAR = 30.0        # m: validation's goal_speed_MAE: the speed error on the frames this close to a destination
+
+
+def route_args(b):
+    """The batch's route input for the model (route-input models use it; others ignore it). Data without the route
+    recorded has none: the model's "unknown"."""
+    return {"route": b.get("route"), "goal_d": b.get("goal_d"), "route_known": b.get("route_known")}
 
 
 @torch.no_grad()
@@ -65,9 +75,10 @@ def evaluate(model, loader, device):
         with torch.autocast("cuda", dtype=torch.bfloat16):
             out = model(img, b["cmd"], b["tp"], speed=b["v"], img_prev=b["img_prev"], has_prev=b["has_prev"],
                         stand_m=b["stand_m"], stand_known=b["stand_known"], with_future=fut,
-                        fut_dt=b.get("fut_dt"), fut_v=b.get("fut_v"))
+                        fut_dt=b.get("fut_dt"), fut_v=b.get("fut_v"), **route_args(b))
             if model.speed_input:
-                blind = model(img, b["cmd"], b["tp"], with_seg=False, img_prev=b["img_prev"], has_prev=b["has_prev"])
+                blind = model(img, b["cmd"], b["tp"], with_seg=False, img_prev=b["img_prev"], has_prev=b["has_prev"],
+                              **route_args(b))
         _, logs = compute_loss(model, out, b, w_aux=1.0, w_future=1.0)
         bs = b["img"].shape[0]
         if fut and b["fut_ok"].any():
@@ -98,6 +109,10 @@ def evaluate(model, loader, device):
         ade += torch.linalg.norm(out["path"] - b["path"], dim=-1).mean(-1).sum().item()
         v, _ = model.decode_speed(out["speed_logits"])
         spd_err += (v - b["speed"]).abs().sum().item()
+        if "route_known" in b:      # frames within GOAL_NEAR m of a destination the car stops at (navigation P3)
+            near = b["route_known"] & (b["goal_d"] < GOAL_NEAR)
+            agg["goal_err"] = agg.get("goal_err", 0.0) + (v - b["speed"])[near].abs().sum().item()
+            agg["goal_n"] = agg.get("goal_n", 0.0) + int(near.sum())
         if model.speed_input:
             spd_err_blind += (model.decode_speed(blind["speed_logits"])[0] - b["speed"]).abs().sum().item()
         stop_ok += ((v < 0.05) == (b["speed"] < 0.05)).sum().item()
@@ -107,9 +122,12 @@ def evaluate(model, loader, device):
         idx = b["seg"].flatten() * N_SEM + seg.flatten()
         conf += torch.bincount(idx.cpu(), minlength=N_SEM * N_SEM).view(N_SEM, N_SEM)
     tta = (agg.pop("tta_mae") / agg.pop("tta_n")) if agg.get("tta_n") else None
+    goal = (agg.pop("goal_err", 0.0), agg.pop("goal_n", 0.0))
     res = {k: v / n for k, v in agg.items()}
     if tta is not None:
         res["yield_tta_MAE"] = tta                      # seconds, frames before right turns that give way
+    if goal[1]:
+        res["goal_speed_MAE"], res["goal_frames"] = goal[0] / goal[1], int(goal[1])
     inter = conf.diag().float()
     union = conf.sum(0).float() + conf.sum(1).float() - inter
     present = conf.sum(1) > 0
@@ -161,6 +179,9 @@ def main():
     ap.add_argument("--cf_prob", type=float, default=0.0,
                     help="probability of relabelling a frame for a random ego speed (needs recorded light inputs)")
     ap.add_argument("--cf_weight", type=float, default=1.0, help="sampling weight of frames with light inputs")
+    ap.add_argument("--route_input", action="store_true",
+                    help="also feed the route ahead and the distance to the destination (navigation P3; data from "
+                         "collect.py --route_input; frames without it get the 'unknown' embedding)")
     ap.add_argument("--mem_input", action="store_true",
                     help="speed models: also feed the distance since the ego last stood (stand_m; 止まれ lines)")
     ap.add_argument("--history", type=float, default=0.0, help="multi-frame model: also feed the frame this many s earlier")
@@ -259,6 +280,8 @@ def main():
         model_cfg["speed_input"] = True
     if args.mem_input:
         model_cfg["mem_input"] = True
+    if args.route_input:
+        model_cfg["route_input"] = True
     if args.history:
         model_cfg.update(history=True, history_dt=args.history, history_mode=args.history_mode)
     if args.aux_weight > 0:
@@ -306,7 +329,7 @@ def main():
                             speed=b["v"], speed_known=b["v_known"] if model.speed_input else None,
                             img_prev=b["img_prev"], has_prev=b["has_prev"], stand_m=b["stand_m"],
                             stand_known=b["stand_known"], with_future=future, fut_dt=b.get("fut_dt"),
-                            fut_v=b.get("fut_v"))
+                            fut_v=b.get("fut_v"), **route_args(b))
             loss, logs = compute_loss(model, out, b, w_aux=args.aux_weight, w_future=args.future_weight)
             opt.zero_grad(set_to_none=True)
             loss.backward()
@@ -327,6 +350,8 @@ def main():
         print(f"== ep {ep} val loss={val['loss']:.3f} ADE={val['ADE_m']:.3f}m speedMAE={val['speed_MAE']:.3f} "
               f"stop_acc={val['stop_acc']:.3f} tl_acc={val['tl_acc']:.3f} mIoU={val['seg_mIoU']:.3f}"
               + (f" speedMAE(no speed)={val['speed_MAE_no_speed']:.3f}" if model.speed_input else "")
+              + (f" speedMAE(destination)={val['goal_speed_MAE']:.3f} ({val['goal_frames']} frames)"
+                 if "goal_speed_MAE" in val else "")
               + (f" future: mIoU={val['fut_mIoU']:.3f} vehicle={val['fut_IoU_vehicle']:.3f} pedestrian="
                  f"{val['fut_IoU_pedestrian']:.3f} (persistence {val['fut_persist_mIoU']:.3f} "
                  f"{val['fut_persist_IoU_vehicle']:.3f} {val['fut_persist_IoU_pedestrian']:.3f})"

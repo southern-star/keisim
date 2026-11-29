@@ -114,6 +114,8 @@ def main():
     torch.backends.mha.set_fastpath_enabled(False)          # export the plain attention ops
     model = load_model(src, "cpu").float().eval()
     assert not model.history, "history models are not exported (the browser demo feeds single frames)"
+    assert not getattr(model, "route_input", False), \
+        "route-input models (navigation P3) are not exported yet: the browser pilot gives no route ahead"
     net = Exported(model).eval()
     rng = np.random.default_rng(0)
     K = model.n_cams

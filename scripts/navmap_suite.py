@@ -5,13 +5,16 @@ the command and target point from a road-level map, clean and with errors put in
   python scripts/navmap_suite.py --agent expert --rig front --conditions route map drop10
   python scripts/navmap_suite.py --agent model --ckpt runs/keipilot.pt --osm_town osm_nishioi   # a real town
   python scripts/navmap_suite.py --report runs/eval/navmap/keipilot_nav                # the table only
+  python scripts/navmap_suite.py --agent model --ckpt runs/keipilot_nav1/last.pt --stop_at_goal   # stop there (P3)
 
 Each condition is one scripts/evaluate.py run (its other arguments, --workers, --ckpt, --rig, ..., are passed on), into
 runs/eval/navmap/<tag>_<suite or town>/<condition>.json; a run whose file is there already is not run again (--force).
 The table (table.md in that folder) has, for each condition: the routes that arrived, DS and RC, the routes the map
 had no route for, the routes the world could not follow the map on (replanned), how much longer the routes were than
 on the town's own lanes, and how far the map's guidance was from the world route's (target point m, the angle to it
-from the car, the share of the time the command differed).
+from the car, the share of the time the command differed). --stop_at_goal (navigation P3): the cars stop at the
+destination (evaluate.py --stop_at_goal 1), into <tag>_<suite or town>_stop; the table then also has how far from it
+they stood (mean of |m|) and the routes that drove on past it (overshoot).
 """
 from __future__ import annotations
 
@@ -39,27 +42,33 @@ CONDITIONS = {
 DEFAULT = [c for c in CONDITIONS if c != "osm"]
 
 
-def row(name, path):
+def summary(path):
     with open(path) as f:
-        s = json.load(f)["summary"]
+        return json.load(f)["summary"]
+
+
+def row(name, s, stop=False):
     nav, g = s.get("nav", {}), s.get("guide")
     n = s["routes"]
     cell = lambda v, f="{:.2f}": "–" if v is None else f.format(v)          # noqa: E731
-    return [name, f"{nav.get('arrived', '–')}/{n}", cell(s["DS"]), cell(s["RC"]), str(nav.get("no_route", 0)),
-            str(nav.get("routes_with_map_events", "–")), cell(nav.get("length_ratio_mean")),
-            cell(g and g["tp_err_mean"], "{:.1f}"), cell(g and g["tp_err_p95"], "{:.1f}"),
-            cell(g and g["angle_p95"], "{:.1f}"), cell(g and 100 * g["cmd_wrong"], "{:.1f}")]
+    out = [name, f"{nav.get('arrived', '–')}/{n}", cell(s["DS"]), cell(s["RC"]), str(nav.get("no_route", 0)),
+           str(nav.get("routes_with_map_events", "–")), cell(nav.get("length_ratio_mean")),
+           cell(g and g["tp_err_mean"], "{:.1f}"), cell(g and g["tp_err_p95"], "{:.1f}"),
+           cell(g and g["angle_p95"], "{:.1f}"), cell(g and 100 * g["cmd_wrong"], "{:.1f}")]
+    if stop:
+        out += [cell(nav.get("stop_err_mean")), str(nav.get("overshoot", "–"))]
+    return out
 
 
 def report(folder, names=None):
     names = names or [c for c in CONDITIONS if os.path.exists(os.path.join(folder, f"{c}.json"))]
+    sums = {c: summary(os.path.join(folder, f"{c}.json")) for c in names if os.path.exists(os.path.join(folder, f"{c}.json"))}
+    stop = any("stop_err_mean" in s.get("nav", {}) for s in sums.values())
     head = ["condition", "arrived", "DS", "RC", "no route", "replanned", "length ×", "tp err m", "tp err p95",
-            "angle p95 °", "cmd wrong %"]
+            "angle p95 °", "cmd wrong %"] + (["stop err m", "overshoot"] if stop else [])
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
-    for c in names:
-        p = os.path.join(folder, f"{c}.json")
-        if os.path.exists(p):
-            lines.append("| " + " | ".join(row(c, p)) + " |")
+    for c, s in sums.items():
+        lines.append("| " + " | ".join(row(c, s, stop)) + " |")
     text = "\n".join(lines) + "\n"
     with open(os.path.join(folder, "table.md"), "w") as f:
         f.write(text)
@@ -78,6 +87,7 @@ def main():
     ap.add_argument("--route_length", type=float, default=800.0)
     ap.add_argument("--tag", default=None, help="the runs' folder name (default: the agent's or checkpoint's)")
     ap.add_argument("--force", action="store_true", help="run the conditions whose results are there again")
+    ap.add_argument("--stop_at_goal", action="store_true", help="the cars stop at the destination (navigation P3)")
     ap.add_argument("--report", default=None, help="only write the table of the results in this folder")
     args, rest = ap.parse_known_args()
     if args.report:
@@ -92,12 +102,13 @@ def main():
                        os.path.basename(os.path.dirname(args.ckpt)) if os.path.basename(args.ckpt) in ("last.pt", "best.pt")
                        else os.path.splitext(os.path.basename(args.ckpt))[0])
     where = args.osm_town or "nav"
-    folder = os.path.join("runs", "eval", "navmap", f"{tag}_{where}")
+    folder = os.path.join("runs", "eval", "navmap", f"{tag}_{where}" + ("_stop" if args.stop_at_goal else ""))
     os.makedirs(folder, exist_ok=True)
     base = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "evaluate.py"),
             "--agent", args.agent, *(["--ckpt", args.ckpt] if args.ckpt else [])]
     base += (["--osm_town", args.osm_town, "--via_nav", "1", "--routes", str(args.routes),
               "--route_length", f"{args.route_length:g}"] if args.osm_town else ["--suite", "nav"])
+    base += ["--stop_at_goal", "1"] if args.stop_at_goal else []
     for c in conds:
         out = os.path.join(folder, f"{c}.json")
         if os.path.exists(out) and not args.force:
