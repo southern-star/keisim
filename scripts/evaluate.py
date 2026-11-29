@@ -28,6 +28,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from keisim.config import CAMERA_RIGS, TOWN_STYLES  # noqa: E402
+from keisim.navmap import MapError  # noqa: E402
 
 SUITES = {
     # seen town layouts (towns used for data collection), new routes/traffic
@@ -212,10 +213,19 @@ def run_route(job):
                                    yield_hold=args.get("yield_hold"))
         agent = _AGENT
         agent.reset()
-    obs = env.reset(town_seed=osm if osm is not None else town, episode_seed=ep, route_length=args["route_length"],
-                    weather=args["weather"], via_ramp=bool(args.get("via_ramp", False)),
-                    via_right=bool(args.get("via_right", False)), via_nav=bool(args.get("via_nav", False)),
-                    nav_map=args.get("nav_map", "town"), reroute=bool(args.get("reroute", False)))
+    from keisim.navigation import NoRouteError
+    try:
+        obs = env.reset(town_seed=osm if osm is not None else town, episode_seed=ep, route_length=args["route_length"],
+                        weather=args["weather"], via_ramp=bool(args.get("via_ramp", False)),
+                        via_right=bool(args.get("via_right", False)), via_nav=bool(args.get("via_nav", False)),
+                        nav_map=args.get("nav_map", "town"), reroute=bool(args.get("reroute", False)),
+                        map_error=args.get("map_error") or None, map_seed=int(args.get("map_seed", 0)),
+                        guide=args.get("guide", "route"))
+    except NoRouteError as ex:        # --map_error: the map with errors has no route for this trip (a failure too)
+        return {"town": town, "episode": ep, "status": "no_route", "RC": 0.0, "IS": 1.0, "DS": 0.0, "infractions": [],
+                "time": 0.0, "distance": 0.0, "route_length": 0.0, "off_lane_ratio": 0.0, "steps": 0, "wall": 0.0,
+                "avg_speed": 0.0, "why": str(ex),
+                "nav": {"arrived": False, "no_route": True, "source": args.get("nav_map", "town")}}
     kv = env._keiview if cfg.renderer == "keiview" else None
     kv_ms = []                                  # KeiView: ego_server's render time per frame (ms)
     kv_town_ms = kv.town_ms if kv is not None else None
@@ -299,10 +309,21 @@ def run_route(job):
                                if env.world.town.lanes[j["lane"]].kind == "ramp" and j["s_out"] < env.s_ego))})
     if env.nav is not None:       # a route to a destination (--via_nav): its planned travel time and instructions
         nv = env.nav0                 # (as planned at the start; env.nav is the last one after a reroute)
+        goal_err = float(np.hypot(*(np.asarray(env.nav.goal_xy) - np.asarray(nv.goal, float))))
         m["nav"] = {"cost": round(nv.cost, 1), "turns": [x.kind for x in nv.maneuvers[:-1]],
-                    "goal": [round(v, 1) for v in nv.goal_xy], "arrived": m["status"] == "success"}
-        if nv.source != "town":   # --nav_map osm: where the world could not follow the map's route (replanned)
+                    "goal": [round(v, 1) for v in nv.goal_xy], "goal_err": round(goal_err, 1),
+                    "arrived": m["status"] == "success" and goal_err <= ARRIVE_D}
+        if nv.source != "town":   # --nav_map road / osm: where the world could not follow the map's route (replanned)
             m["nav"].update({"source": nv.source, "map_events": len(nv.events)})
+            if env.trip is not None:          # the trip as planned on the town's own lanes: how much longer the map's
+                m["nav"]["length_ratio"] = round(nv.length / max(env.trip.length, 1e-6), 3)
+    if env.guide_log:             # --guide map: how far the map's guidance was from the world route's, every step
+        g = np.asarray(env.guide_log, float)
+        m["guide"] = {"steps": len(g), "tp_err_mean": round(float(g[:, 0].mean()), 2),
+                      "tp_err_p95": round(float(np.percentile(g[:, 0], 95)), 2),
+                      "tp_err_max": round(float(g[:, 0].max()), 2),
+                      "angle_p95": round(float(np.percentile(g[:, 1], 95)), 2),
+                      "cmd_wrong": round(float(g[:, 2].mean()), 4)}
         if args.get("reroute"):   # --reroute 1: plans from where the car went off its route
             m["nav"]["reroutes"] = env.reroutes
     if env.world.peds.cw_on:      # crosswalks at signals: s the expert's plan gave way at a zebra (whoever drove)
@@ -336,6 +357,16 @@ def run_route(job):
         with open(os.path.join(args["fail_dir"], f"{town}_{ep}.json"), "w") as f:
             json.dump({"result": {k: v for k, v in m.items()}, "windows": windows}, f)
     return m
+
+
+ARRIVE_D = 30.0      # m: a route to a destination arrived if it ended this close to the destination asked for (a map
+#                      with errors may route to a road beside it)
+
+
+def map_error_tag(spec):
+    """'' (no error), or the tag of --map_error: 'shift=5,drop=0.1' -> 'shift5_drop0.1'."""
+    err = MapError.parse(spec or None)
+    return "" if err.none else str(err).replace("=", "").replace(",", "_")
 
 
 def junction_passes(env, log, dt, approach=15.0):
@@ -449,13 +480,22 @@ def summarize(results):
     }
     nav = [r["nav"] for r in results if "nav" in r]
     if nav:                       # routes to a destination: how many got there, the map's mismatches, the reroutes
+        lr = [x["length_ratio"] for x in nav if "length_ratio" in x]
         s["nav"] = {"arrived": int(sum(x["arrived"] for x in nav)), "routes": len(nav),
+                    **({"no_route": int(sum(x.get("no_route", False) for x in nav))}
+                       if any(x.get("no_route") for x in nav) else {}),
+                    **({"length_ratio_mean": round(float(np.mean(lr)), 3), "length_ratio_max": round(float(max(lr)), 3)}
+                       if lr else {}),
                     **({"map_events": int(sum(x.get("map_events", 0) for x in nav)),
                         "routes_with_map_events": int(sum(x.get("map_events", 0) > 0 for x in nav))}
                        if any("map_events" in x for x in nav) else {}),
                     **({"reroutes": int(sum(len(x["reroutes"]) for x in nav)),
                         "routes_rerouted": int(sum(bool(x["reroutes"]) for x in nav))}
                        if any("reroutes" in x for x in nav) else {})}
+    gd = [r["guide"] for r in results if "guide" in r]
+    if gd:                        # --guide map: the map's guidance against the world route's (means over the routes)
+        s["guide"] = {k: round(float(np.mean([x[k] for x in gd])), 4)
+                      for k in ("tp_err_mean", "tp_err_p95", "tp_err_max", "angle_p95", "cmd_wrong")}
     kinds = {}
     for r in results:
         for inf in r["infractions"]:
@@ -532,10 +572,20 @@ def main():
     ap.add_argument("--via_nav", type=int, default=None, choices=[0, 1],
                     help="routes to a destination: the fastest route to a random destination about --route_length "
                          "m on (keisim/navigation.py) instead of a random walk (default 0, nav: 1); suffix _nav")
-    ap.add_argument("--nav_map", default="town", choices=["town", "osm"],
-                    help="the map routes to a destination are planned on: the town's own lanes, or (--osm_town) its "
-                         "OpenStreetMap data, the route then matched onto the town's lanes (keisim/osm_navmap.py); "
-                         "suffix _navosm")
+    ap.add_argument("--nav_map", default="town", choices=["town", "road", "osm"],
+                    help="the map routes to a destination are planned on: the town's own lanes, its roads as a "
+                         "road-level map (keisim/navmap.py WorldRoadMap), or (--osm_town) its OpenStreetMap data "
+                         "(keisim/osm_navmap.py); the last two: the route then matched onto the town's lanes; suffix "
+                         "_navroad, _navosm")
+    ap.add_argument("--map_error", default="",
+                    help="errors put into the road-level map (navigation P2, keisim/navmap.py MapError): e.g. "
+                         "'shift=5' (m, its geometry), 'drop=0.1' (roads missing), 'oneway=0.1' (wrong one-ways), "
+                         "combined with commas; suffix _me<...>")
+    ap.add_argument("--map_seed", type=int, default=0, help="--map_error: which map with those errors; suffix _ms<n>")
+    ap.add_argument("--guide", default="route", choices=["route", "map"],
+                    help="the model's command and target point: from the world's route, or from the map's route "
+                         "(keisim/guidance.py; the results get 'guide': how far that was from the world's); "
+                         "suffix _guidemap")
     ap.add_argument("--reroute", type=int, default=0, choices=[0, 1],
                     help="routes to a destination: a car off its route gets a new route from the road it is on "
                          "instead of the episode ending (route_deviation); suffix _reroute")
@@ -611,6 +661,12 @@ def main():
     args = ap.parse_args()
     if args.expert_delay and args.agent != "expert":
         ap.error("--expert_delay is for --agent expert only")
+    try:
+        MapError.parse(args.map_error or None)
+    except ValueError as ex:
+        ap.error(f"--map_error: {ex}")
+    if (map_error_tag(args.map_error) or args.guide == "map") and args.nav_map == "town":
+        ap.error("--map_error and --guide map are for the road-level maps: add --nav_map road (or osm)")
     if args.rig is None:
         from keipilot.agent import checkpoint_rig
         args.rig = checkpoint_rig(args.ckpt) if args.agent == "model" else "front"
@@ -639,6 +695,8 @@ def main():
     for k, v in dflt.items():
         if getattr(args, k) is None:
             setattr(args, k, v)
+    if (map_error_tag(args.map_error) or args.guide == "map") and not args.via_nav:
+        ap.error("--map_error and --guide map are for routes to a destination: add --via_nav 1 (or --suite nav)")
     if args.tag:
         tag = args.tag
     elif args.agent == "expert":
@@ -691,7 +749,9 @@ def main():
         ("" if int(args.cap_scale) == suite_cap else f"_cap{args.cap_scale}") + \
         (f"_wb{args.expert_wait_back:g}" if args.expert_wait_back else "") + \
         ("" if int(args.via_nav) == suite_nav else ("_nav" if args.via_nav else "_nonav")) + \
-        ("_navosm" if args.nav_map == "osm" else "") + ("_reroute" if args.reroute else "") + \
+        ("" if args.nav_map == "town" else f"_nav{args.nav_map}") + ("_reroute" if args.reroute else "") + \
+        (f"_me{map_error_tag(args.map_error)}" if map_error_tag(args.map_error) else "") + \
+        (f"_ms{args.map_seed}" if args.map_seed else "") + ("_guidemap" if args.guide == "map" else "") + \
         (f"_delay{args.expert_delay:g}" if args.expert_delay else "") + \
         ("_act" if args.expert_delay and args.expert_delay_mode == "action" else "")
     # the failure logs of a run at another route length go to a folder of their own: the routes keep their town and
@@ -716,6 +776,9 @@ def main():
          **({"via_nav": True} if args.via_nav else {}),
          **({"nav_map": args.nav_map} if args.nav_map != "town" else {}),
          **({"reroute": True} if args.reroute else {}),
+         **({"map_error": str(MapError.parse(args.map_error))} if map_error_tag(args.map_error) else {}),
+         **({"map_seed": args.map_seed} if args.map_seed else {}),
+         **({"guide": args.guide} if args.guide != "route" else {}),
          "npc_past_line": int(args.npc_past_line), "npc_sweep": bool(args.npc_sweep), "npc_axles": bool(args.npc_axles),
          "box_fix": bool(args.box_fix), "bike_defer": bool(args.bike_defer), "bike_hook": bool(args.bike_hook),
          "crosswalks": args.crosswalks,

@@ -8,6 +8,8 @@
   python scripts/demo.py --agent expert --osm_town osm_sapporo --goal_latlon 43.0905 141.3700   # to a destination
   python scripts/demo.py --agent expert --town 1010 --town_style twophase --nav --route 1200   # to a random one
   python scripts/demo.py --agent expert --osm_town osm_nishioi --nav --nav_map osm --route 800   # planned on OSM
+  python scripts/demo.py --agent model --ckpt runs/keipilot.pt --town 1010 --town_style twophase --nav --route 1200 \
+      --nav_map road --map_error drop=0.2,shift=5 --guide map      # guided by a map with errors (blue: its line)
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from keisim.config import CAMERA_RIGS, TOWN_STYLES, EnvConfig, set_camera_rig, town_config  # noqa: E402
 from keisim.env import KeiEnv  # noqa: E402
+from keisim.geometry import world_to_local  # noqa: E402
 from keisim.viz import VideoWriter, colorize_seg, compose_dashboard, info_lines  # noqa: E402
 
 MC_YIELD_HOLD = (4, 1, 3.5, 4, 0.5, 0.5, 10)     # KeiPilot Mc's YieldHold, as it is evaluated (evaluate.py --yield_hold)
@@ -69,14 +72,24 @@ def main():
                     help="--osm_town: the destination as latitude / longitude")
     ap.add_argument("--nav", action="store_true",
                     help="drive to a random destination about --route m away (the fastest route there)")
-    ap.add_argument("--nav_map", default="town", choices=["town", "osm"],
-                    help="--goal / --goal_latlon / --nav: plan on the town's own lanes, or (--osm_town) on its "
-                         "OpenStreetMap data, then follow that on the town's lanes (keisim/osm_navmap.py)")
+    ap.add_argument("--nav_map", default="town", choices=["town", "road", "osm"],
+                    help="--goal / --goal_latlon / --nav: plan on the town's own lanes, on its roads as a road-level "
+                         "map (keisim/navmap.py), or (--osm_town) on its OpenStreetMap data (keisim/osm_navmap.py); "
+                         "the last two: then follow that on the town's lanes")
+    ap.add_argument("--map_error", default=None,
+                    help="--nav_map road / osm: errors put into the map, e.g. 'shift=5,drop=0.1,oneway=0.1' "
+                         "(keisim/navmap.py MapError)")
+    ap.add_argument("--map_seed", type=int, default=0, help="--map_error: which map with those errors")
+    ap.add_argument("--guide", default="route", choices=["route", "map"],
+                    help="the command and target point: from the world's route, or from the map's (keisim/guidance.py; "
+                         "the video draws the map's line ahead in blue)")
     ap.add_argument("--reroute", action="store_true",
                     help="--goal / --goal_latlon / --nav: off the route, plan again from the road the car is on")
     args = ap.parse_args()
     if args.nav_map == "osm" and not args.osm_town:
         ap.error("--nav_map osm needs --osm_town (only real towns have OpenStreetMap data)")
+    if (args.map_error or args.guide == "map") and args.nav_map == "town":
+        ap.error("--map_error and --guide map are for the road-level maps: add --nav_map road (or osm)")
     if args.goal_latlon and not args.osm_town:
         ap.error("--goal_latlon needs --osm_town (only real towns have latitudes and longitudes)")
     if args.osm_town and args.osm_bbox is None:
@@ -117,7 +130,8 @@ def main():
         goal = TownNavMap(town).xy_of_latlon(*args.goal_latlon)
     try:
         obs = env.reset(town_seed=town, episode_seed=args.episode, route_length=args.route, weather=args.weather,
-                        via_nav=args.nav, goal=goal, nav_map=args.nav_map, reroute=args.reroute)
+                        via_nav=args.nav, goal=goal, nav_map=args.nav_map, reroute=args.reroute,
+                        map_error=args.map_error, map_seed=args.map_seed, guide=args.guide)
     except ValueError as e:                 # a destination off the roads (or none reachable)
         ap.error(str(e))
     if env.nav is not None:
@@ -126,7 +140,9 @@ def main():
         print(f"route to ({nr.goal_xy[0]:.0f}, {nr.goal_xy[1]:.0f}): {nr.length:.0f} m, about {nr.cost / 60:.1f} min; "
               + ", ".join(f"{m.kind}{' (ramp)' if m.ramp else ''} at {m.s - env.route.s_start:.0f} m" for m in turns)
               + f" (straight on at {len(nr.maneuvers) - len(turns)} junctions)")
-        if nr.events:                       # --nav_map osm: where the town could not follow the map's route
+        if getattr(env._nav_map, "errors_made", None):     # --map_error: what went into the map
+            print(f"  map errors ({env._nav_map.error}): {env._nav_map.errors_made}")
+        if nr.events:                       # --nav_map road / osm: where the town could not follow the map's route
             print(f"  planned again {len(nr.events)} time(s) where the town has no road the map has: "
                   + ", ".join(f"{e['kind']} at ({e['pos'][0]:.0f}, {e['pos'][1]:.0f})" for e in nr.events))
     agent = None
@@ -160,6 +176,13 @@ def main():
             lines = info_lines(e.v, mp["target_speed"], obs["command"], tl_pred=mp["tl"], tl_gt=plan["tl_state"],
                                extra=[f"expert target {plan['target_speed'] * 3.6:5.1f} km/h"])
             title = ("KeiPilot (camera only)" if args.rig == "front" else f"KeiPilot Mc ({args.rig})") + "  green=expert  magenta=model"
+        if env._guide is not None:          # --guide map: the map's line ahead (with its error), as the model sees it
+            g = env._guide
+            P = g.plan.path
+            q = P.interp(np.linspace(g.u, min(P.length, g.u + 60.0), 30))
+            if g.shift is not None:
+                q = q + g.shift(q)
+            paths_cam.append((world_to_local(q, *e.pose), (255, 170, 60)))
         lines.append(f"t={env.elapsed:5.1f}s  RC={env.metrics()['RC'] * 100:4.1f}%")
         if env.nav is not None:
             lines.append(f"destination in {env.nav.remaining(env.s_ego):.0f} m")
