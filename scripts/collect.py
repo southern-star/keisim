@@ -244,6 +244,33 @@ def parked_near(env, plan, ahead):
     return False
 
 
+def priority_near(env, ahead):
+    """--focus_priority: the ego's front is within `ahead` m before a priority crossing without lights on its route
+    (a 3+-arm junction that is not signalised: TownConfig.unsignalized, Sapporo), or in it."""
+    w, r = env.world, env.route
+    s_front = env.s_ego + w.ego.LENGTH / 2
+    for j in r.junctions:
+        if j["signalized"] or len(w.town.junctions[j["junction"]].arms) < 3:
+            continue
+        if j["s_in"] - ahead <= s_front and env.s_ego <= j["s_out"]:
+            return True
+    return False
+
+
+def arrow_near(env, plan, ahead):
+    """--focus_arrow: the ego's lane has a lit right arrow (plan["arrow"]), or its next stop line within `ahead` m (or
+    up to 3 m behind) is on a lane under a right arrow (Lane.arrow: the right-turn lanes of TownConfig.right_arrow)."""
+    if plan.get("arrow"):
+        return True
+    s_front = env.s_ego + env.world.ego.LENGTH / 2
+    for s_stop, lid in env.route.stops:
+        d = s_stop - s_front
+        if d < -3.0:
+            continue
+        return d <= ahead and bool(env.world.town.lanes[lid].arrow)
+    return False
+
+
 def ramp_state(env):
     """(near, early) of the ego against the ramps its route takes: near, from RAMP_LEAD m before the change into a
     ramp to the end of the ramp's junction (the acceleration lane's merge included); early, ahead of the route's path
@@ -273,7 +300,8 @@ def osm_spec(spec):
 STAT_KEYS = ("steps", "steps_focus", "steps_lead_edge", "frames", "focus", "lead_edge", "lead_edge_vehicle",
              "lead_edge_tl_none", "lead_edge_tl_none_red", "steps_freeze", "freeze", "freezes", "stand_perts",
              "stand_pert", "steps_ramp", "ramp", "ramp_early_dropped",
-             "scene", "crosswalk", "crosswalk_near", "bicycle", "bicycle_near", "parked", "parked_near")
+             "scene", "crosswalk", "crosswalk_near", "bicycle", "bicycle_near", "parked", "parked_near",
+             "priority_near", "arrow")
 FREEZE_REASONS = ("curve", "cruise")    # --freeze_reasons: the expert drives on along the road, no one to wait for
 
 
@@ -313,6 +341,8 @@ def record(env, writer, rng, v_prob, weather_id, virtual_prob, offset=False, rgb
                lt_blocked=np.bool_(plan["lt_blocked"]), lt_in=np.float32(plan.get("lt_in", np.nan)),
                # auxiliary label: earliest arrival of a car with priority at the next right turn that gives way
                yield_tta=np.float32(plan.get("yield_tta", np.nan)),
+               # the ego's lane has a lit right arrow (round 15's light labels: keipilot.data.visible_tl)
+               arrow=np.bool_(plan.get("arrow", False)),
                # 止まれ: the pending stop line ahead and the target without it (counterfactual standing frames)
                ss_d=np.float32(plan.get("ss_d", np.nan)), ss_go=np.float32(plan.get("ss_go", np.nan)),
                # the ego's memory of its last stop (memory-input models)
@@ -421,12 +451,13 @@ def worker(wid, args, quota, out_dir, counter):
         left -= 1
         ep_seed = int(rng.integers(1 << 40))
         via = args.via_ramp > 0 and bool(rng.random() < args.via_ramp)     # (no draw at 0: the old random streams)
+        via_r = args.via_right > 0 and bool(rng.random() < args.via_right)  # (likewise)
         route = None
         env.cfg.traffic.max_vehicles = 0 if in_scene else base_vehicles     # one road between dead ends: no traffic
         if in_scene:
             from keisim.curve_course import scene_route
             route = scene_route(town, rng, rng.uniform(args.route_min, args.route_max))
-        env.reset(town_seed=town, episode_seed=ep_seed, render=False, via_ramp=via, route=route)
+        env.reset(town_seed=town, episode_seed=ep_seed, render=False, via_ramp=via, route=route, via_right=via_r)
         env._step = 0
         weather_id = WEATHERS.get(env.weather.name, 0)
         pert = Perturbation(rng) if args.mode == "expert" else None
@@ -491,10 +522,12 @@ def worker(wid, args, quota, out_dir, counter):
                 cw_near = args.focus_crosswalk > 0 and crosswalk_near(env, args.focus_crosswalk)
                 bk_near = args.focus_bicycle > 0 and bicycle_near(env, plan, args.focus_bicycle)
                 pk_near = args.focus_parked > 0 and parked_near(env, plan, args.focus_parked)
+                pr_near = args.focus_priority > 0 and priority_near(env, args.focus_priority)
+                ar_near = args.focus_arrow > 0 and arrow_near(env, plan, args.focus_arrow)
                 if args.focus_yield < 1.0 and not focus:   # mostly frames around junction decisions, model mistakes
                     focus = np.isfinite(plan.get("yield_tta", np.nan)) or plan["reason"] in args.focus_reasons or \
                         (v_model is not None and abs(v_model - plan["target_speed"]) > args.focus_disagree) or edge \
-                        or (args.focus_ramp and near_ramp) or cw_near or bk_near or pk_near
+                        or (args.focus_ramp and near_ramp) or cw_near or bk_near or pk_near or pr_near or ar_near
                     keep = keep and (focus or standing or rng.random() < args.focus_yield)
                 if args.ramp_early_drop and early and keep:
                     keep = False
@@ -517,6 +550,8 @@ def worker(wid, args, quota, out_dir, counter):
                     stats["bicycle_near"] += int(bk_near if args.focus_bicycle > 0 else
                                                  env.world.bikes is not None and bicycle_near(env, plan, BK_FOCUS_AHEAD))
                     stats["parked"] += int(plan["reason"] == "parked")
+                    stats["priority_near"] += int(pr_near)
+                    stats["arrow"] += int(bool(plan.get("arrow", False)))
                     stats["parked_near"] += int(pk_near if args.focus_parked > 0 else
                                                 env.world.parked is not None and parked_near(env, plan, PK_FOCUS_AHEAD))
                     if edge:
@@ -594,6 +629,11 @@ def report(out_dir):
         print(f"parked cars: {tot['parked']} frames ({tot['parked'] / fr:.1%}) with the expert's reason parked, "
               f"{tot['parked_near']} ({tot['parked_near'] / fr:.1%}) by parked cars or a child running out "
               f"(parked_near: within --focus_parked m, {PK_FOCUS_AHEAD:g} m without it)")
+    if tot.get("priority_near"):
+        print(f"priority crossings: {tot['priority_near']} frames ({tot['priority_near'] / fr:.1%}) before or in a "
+              f"crossing without lights (--focus_priority)")
+    if tot.get("arrow"):
+        print(f"right arrows: {tot['arrow']} frames ({tot['arrow'] / fr:.1%}) under a lit arrow of the ego's lane")
     return tot
 
 
@@ -693,6 +733,9 @@ def parse_args(argv=None):
     ap.add_argument("--dart_out", type=float, default=0.0,
                     help="the chance that a parked car the route passes hides a child who runs out when the ego "
                          "comes near (TrafficConfig.dart_out)")
+    ap.add_argument("--focus_priority", type=float, default=0.0,
+                    help="with --focus_yield < 1, frames are also in focus from this many m before a priority crossing "
+                         "without lights on the route (TownConfig.unsignalized) to its end (priority_near)")
     ap.add_argument("--focus_parked", type=float, default=0.0,
                     help="with --focus_yield < 1, frames are also in focus where the expert's reason is parked, a "
                          "group of parked cars on the route is within this many m ahead, or a child runs out "
@@ -721,6 +764,13 @@ def parse_args(argv=None):
     ap.add_argument("--via_ramp", type=float, default=0.0,
                     help="share of the episodes whose route takes one of the town's ramps (route.ramp_route, "
                          "evaluate.py --via_ramp; ramps towns: the random routes rarely do)")
+    ap.add_argument("--via_right", type=float, default=0.0,
+                    help="share of the episodes whose route starts before a signalised right turn across two or more "
+                         "oncoming lanes (route.right_turn_route, evaluate.py --via_right; in the arrows towns these "
+                         "have the right arrows)")
+    ap.add_argument("--focus_arrow", type=float, default=0.0,
+                    help="with --focus_yield < 1, frames are also in focus under a lit right arrow of the ego's lane or "
+                         "within this many m before a stop line of a lane under a right arrow (arrow_near)")
     ap.add_argument("--focus_ramp", type=int, default=0, choices=[0, 1],
                     help="with --focus_yield < 1, frames by a ramp the route takes are in focus (ramp_state: from "
                          "RAMP_LEAD m before the change into it to the end of its junction)")
@@ -784,6 +834,9 @@ def main():
                **({"parked": args.parked} if args.parked > 0 else {}),
                **({"dart_out": args.dart_out} if args.dart_out > 0 else {}),
                **({"focus_parked": args.focus_parked} if args.focus_parked > 0 else {}),
+               **({"focus_priority": args.focus_priority} if args.focus_priority > 0 else {}),
+               **({"via_right": args.via_right} if args.via_right > 0 else {}),
+               **({"focus_arrow": args.focus_arrow} if args.focus_arrow > 0 else {}),
                **({"freeze_reasons": args.freeze_reasons} if args.freeze_takeover > 0 else {}),
                **({"stand_pert": args.stand_pert, "stand_hold": args.stand_hold} if args.stand_pert > 0 else {}),
                **({"via_ramp": args.via_ramp} if args.via_ramp > 0 else {}),

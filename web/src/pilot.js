@@ -43,8 +43,10 @@ const VFOV = 2 * Math.atan(Math.tan(CAM.hfov / 2) * CAM.H / CAM.W) * 180 / Math.
 const DT = 0.05, CONTROL_EVERY = 2, CONTROL_DT = DT * CONTROL_EVERY;   // keisim EnvConfig: 20 Hz physics, 10 Hz control
 const ROUTE_DEVIATION = 6.0, BLOCKED_TIMEOUT = 90.0;                    // keisim EnvConfig terminations
 const TURN_JA = { left: '左折', straight: '直進', right: '右折' };
-const TL_NAMES = ['赤', '黄', '青', 'なし'];
-const TL_CSS = ['#ff5a4e', '#ffc93c', '#4fd18b', '#c8c6d0'];
+// light classes of the model's tl_probs: 4 (up to mc15), or 5 with round 15's visible-only labels (index 4: red with a
+// lit right arrow; "none" is then also a light the cameras do not show)
+const TL_NAMES = ['赤', '黄', '青', 'なし', '赤＋右矢印'];
+const TL_CSS = ['#ff5a4e', '#ffc93c', '#4fd18b', '#c8c6d0', '#4fd18b'];
 // keisim/config.py SEM_COLORS (BGR there) as RGB
 const SEM_RGB = [[70, 130, 180], [128, 64, 128], [255, 255, 255], [244, 35, 232], [152, 251, 152], [70, 70, 70],
   [107, 142, 35], [153, 153, 153], [255, 0, 0], [255, 220, 0], [0, 255, 0], [0, 0, 142], [220, 20, 60]];

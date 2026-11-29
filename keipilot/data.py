@@ -13,7 +13,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from keisim.config import EnvConfig
+from keisim.config import SEM, EnvConfig
 from keisim.expert import CROSSING_V, STOP_SIGN_MARGIN, STOP_SIGN_V, STOP_SIGN_ZONE, target_for_speed
 
 LABEL_KEYS = ("cmd", "tp", "path", "speed", "tl", "v", "reason", "town", "episode", "step", "weather", "virtual")
@@ -40,6 +40,28 @@ SS_STAND_PROB = 0.5     # counterfactual frames before a pending stop line: chan
 # rebuilt as 0 (standing) / STAND_CAP (moving) where that cannot change a label (towns without stop lines), else
 # unknown (NaN)
 MEM_KEYS = ("stand_m",)
+# right arrows (TownConfig.right_arrow): the ego's lane has a lit right arrow (the expert's tl then reads green).
+# Recorded since round 15 (2026-11-29); False where missing
+ARROW_KEYS = ("arrow",)
+# visible-only light labels (round 15, DrivingDataset tl_visible): the expert's light (tl 0-2) counts only when a lamp
+# of its colour is in the segmentation (half resolution) of one of the cameras, else it is TL_NONE (3); a lit right
+# arrow of the ego's lane (arrow) is the class TL_ARROW (4), when its green lamp is visible. Seen-or-not is what the
+# camera shows: a light hidden behind a truck or above the image and a junction without lights are the same "none"
+TL_ARROW = 4
+N_TL_VISIBLE = 5
+SEG_LAMP = {0: SEM["tl_red"], 1: SEM["tl_yellow"], 2: SEM["tl_green"], 4: SEM["tl_green"]}     # tl class -> its lamp
+
+
+def visible_tl(tl, arrow, segs):
+    """The visible-only light label of a frame: tl (the expert's, 0-3), arrow (the ego's lane has a lit right arrow),
+    segs: the frame's segmentation images (every camera)."""
+    tl = int(tl)
+    if tl == 3:
+        return 3
+    if arrow and tl == 2:
+        tl = TL_ARROW
+    lamp = SEG_LAMP[tl]
+    return tl if any((s == lamp).any() for s in segs) else 3
 STAND_V = STOP_SIGN_V
 STAND_CAP = 10.0        # [m]: "not stood within the last 10 m"; the distance saturates here
 
@@ -109,7 +131,7 @@ class ShardWriter:
         self.prev.append(np.zeros(0, np.uint8) if prev is None else prev)
         for k in LABEL_KEYS:
             self.lab[k].append(labels[k])
-        for k in CF_KEYS + AUX_KEYS + SS_KEYS + MEM_KEYS:
+        for k in CF_KEYS + AUX_KEYS + SS_KEYS + MEM_KEYS + ARROW_KEYS:
             if k in labels:
                 self.lab.setdefault(k, []).append(labels[k])
         if len(self.jpg) >= self.fps:
@@ -330,7 +352,7 @@ def load_shards(dirs, with_prev=True, mmap=False):
     xo, xbase = {k: [] for k in extra_keys}, dict.fromkeys(extra_keys, 0)
     jo, so, src = [], [], []
     po, pbase = [], 0
-    lab = {k: [] for k in LABEL_KEYS + CF_KEYS + AUX_KEYS + SS_KEYS + MEM_KEYS}
+    lab = {k: [] for k in LABEL_KEYS + CF_KEYS + AUX_KEYS + SS_KEYS + MEM_KEYS + ARROW_KEYS}
     cf_ok = []
     jbase = sbase = 0
     for fi, f in enumerate(files):
@@ -368,6 +390,7 @@ def load_shards(dirs, with_prev=True, mmap=False):
         for k in SS_KEYS:
             lab[k].append(z[k] if k in z else np.full(n_f, SS_DEFAULTS[k]))
         lab["stand_m"].append(z["stand_m"].astype(np.float32) if "stand_m" in z else np.full(n_f, np.nan, np.float32))
+        lab["arrow"].append(z["arrow"].astype(bool) if "arrow" in z else np.zeros(n_f, bool))
         cf_ok.append(np.full(n_f, has_cf))
     data = {
         "jpg": buf["jpg"], "jpg_off": np.concatenate(jo + [np.array([jbase])]),
@@ -379,7 +402,7 @@ def load_shards(dirs, with_prev=True, mmap=False):
         data["depth"] = True
     for key in extra_keys:
         data[key], data[key + "_off"] = buf[key], np.concatenate(xo[key] + [np.array([xbase[key]])])
-    for k in LABEL_KEYS + CF_KEYS + AUX_KEYS + SS_KEYS + MEM_KEYS:
+    for k in LABEL_KEYS + CF_KEYS + AUX_KEYS + SS_KEYS + MEM_KEYS + ARROW_KEYS:
         data[k] = np.concatenate(lab[k])
     data["cf_ok"] = np.concatenate(cf_ok)
     data["src"] = np.concatenate(src)
@@ -474,12 +497,15 @@ class DrivingDataset(Dataset):
     fut_ok False and zeros where there is none; fut_v, the recorded ego speed (never a counterfactual one: the
     future frame was driven at it). Training frames take one of the look-aheads they have at random, the others
     the one closest to FUTURE_VAL_S. Without it the samples are as they were.
+    tl_visible: the light label is visible_tl() (round 15: the lamp seen in a camera, right arrows as TL_ARROW),
+    else the expert's tl.
     Data with depth images (load_shards: data["depth"]): the samples also have "dep", the depth codes of every camera
     at the labels' resolution ((h, w), rigs (K, h, w); int32, keisim/render/rays.py)."""
 
     def __init__(self, data, indices, train=True, cf_prob=0.0, speed_drop=0.0, cf_vmax=11.5, history_drop=0.0,
-                 future=False):
+                 future=False, tl_visible=False):
         self.d = data
+        self.tl_visible = tl_visible
         self.idx = np.asarray(indices)
         self.train = train
         self.cf_prob, self.speed_drop, self.cf_vmax = cf_prob, speed_drop, cf_vmax
@@ -559,6 +585,9 @@ class DrivingDataset(Dataset):
         if cf:          # label from the recorded decision inputs with the current rule (and the chosen speed)
             speed = target_for_speed(v, {k: d[k][i] for k in CF_KEYS + SS_KEYS})
         stand_known = known and math.isfinite(stand)    # a hidden speed hides the memory too (it would give v = 0 away)
+        tl = int(d["tl"][i])
+        if self.tl_visible:
+            tl = visible_tl(tl, d["arrow"][i], [seg] + [s for _, s in extra])
         img = img[:, :, ::-1].transpose(2, 0, 1).copy()  # BGR -> RGB, CHW, uint8
         has_prev = prev is not None
         prev = prev[:, :, ::-1].transpose(2, 0, 1).copy() if has_prev else np.zeros_like(img)
@@ -583,7 +612,7 @@ class DrivingDataset(Dataset):
             "tp": torch.from_numpy(d["tp"][i].astype(np.float32)),
             "path": torch.from_numpy(d["path"][i].astype(np.float32)),
             "speed": torch.tensor(speed, dtype=torch.float32),
-            "tl": torch.tensor(int(d["tl"][i])),
+            "tl": torch.tensor(tl),
             "v": torch.tensor(v, dtype=torch.float32),                     # ego speed (input of speed models)
             "v_known": torch.tensor(known),
             "stand_m": torch.tensor(stand if stand_known else 0.0, dtype=torch.float32),   # memory-input models

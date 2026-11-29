@@ -94,9 +94,17 @@ SUITES = {
     "arrows": [(t, 9970 + e) for t in (3000, 3001, 3003, 3004, 3005, 3006, 3007, 3008, 3009) for e in range(3)],
     "ramp_routes2": [(t, 9920 + e) for t in (2000, 2001, 2002, 2003, 2005, 2008, 2010, 2011, 2012, 2014)
                      for e in range(3)],
+    # round 15: priority crossings without lights (TownConfig.unsignalized 0.35: 止まれ on the minor road) in twophase
+    # and suburban towns of seeds no other suite uses; 2.5 km routes. junction_passes' "priority" rows: needless stops
+    # where the ego has the right of way, and the give-way stops of the minor road
+    "unsig": [(t, 9000 + e) for t in range(4000, 4010) for e in range(4)],
+    "unsig_sub": [(t, 9000 + e) for t in range(4100, 4110) for e in range(4)],
+    # their KeiView halves (the first two episodes of each town; KeiView runs 3 workers)
+    "unsig_kv": [(t, 9000 + e) for t in range(4000, 4010) for e in range(2)],
+    "unsig_sub_kv": [(t, 9000 + e) for t in range(4100, 4110) for e in range(2)],
 }
 CAP_SCALE = {"classic": 1, "varied": 2, "twophase": 2, "roadtypes": 2, "suburban": 2, "ramps": 2, "bigjunction": 2,
-             "arrows": 2}      # NPC count caps per town style
+             "arrows": 2, "unsig": 2, "unsig_sub": 2}      # NPC count caps per town style
 # per-suite defaults for arguments left unset on the command line
 SUITE_DEFAULTS = {
     "long": {"route_length": 2500.0, "max_steps": 20000},
@@ -126,6 +134,9 @@ SUITE_DEFAULTS["hidden_right"] = {"route_length": 600.0, "max_steps": 6000, "tow
                                   "jam_fixes": True, "blocked_timeout": 180.0, "via_right": 1, "crosswalks": 0.7}
 SUITE_DEFAULTS["arrows"] = {**SUITE_DEFAULTS["hidden_right"], "town_style": "arrows"}
 SUITE_DEFAULTS["hidden_right_sub"] = {**SUITE_DEFAULTS["hidden_right"], "town_style": "suburban", "crosswalks": 0.0}
+SUITE_DEFAULTS["unsig"] = {**SUITE_DEFAULTS["long3"], "town_style": "unsig"}
+SUITE_DEFAULTS["unsig_sub"] = {**SUITE_DEFAULTS["long3"], "town_style": "unsig_sub"}
+SUITE_DEFAULTS["unsig_kv"], SUITE_DEFAULTS["unsig_sub_kv"] = SUITE_DEFAULTS["unsig"], SUITE_DEFAULTS["unsig_sub"]
 for _s in ("suburban", "ramps", "ramp_routes"):
     SUITE_DEFAULTS[_s + "2"] = SUITE_DEFAULTS[_s]
 for _k in ("crosswalks", "crosswalks_sub", "bigjunction"):
@@ -159,6 +170,7 @@ def run_route(job):
     cfg.render_seg = False
     cfg.render_rgb = args["agent"] == "model"
     cfg.renderer = args.get("renderer", "keisim")
+    cfg.signal_heads = args.get("signal_heads", "large")
     cfg.keiview_roads = args.get("keiview_roads", "plain")
     cfg.keiview_peds = args.get("keiview_peds", "plain")
     cfg.expert_yield_visible = bool(args.get("yield_visible", False))
@@ -314,6 +326,12 @@ def run_route(job):
             m["blocked_by"]["standoff"] = so
             if m["blocked_by"]["cause"] == "traffic" and so["in_junction"]:
                 m["blocked_by"]["cause"] = "standoff"
+    if args.get("step_log"):
+        os.makedirs(args["step_log"], exist_ok=True)
+        with open(os.path.join(args["step_log"], f"{town}_{ep}.json"), "w") as f:
+            json.dump({"keys": ["t", "s", "v", "reason", "tl_gt", "tl_pred", "target_model", "target_expert"],
+                       "rows": log, "stops": [[float(s), int(l)] for s, l in env.route.stops],
+                       "s_start": float(env.route.s_start), "result": {k: v for k, v in m.items()}}, f)
     if (m["status"] != "success" or m["infractions"]) and args.get("fail_dir"):
         keys = ("t", "s", "v", "reason", "tl_gt", "tl_pred", "target_model", "target_expert")
         spans = [(i["t"] - 12.0, i["t"] + 3.0) for i in m["infractions"]]
@@ -578,6 +596,10 @@ def main():
     ap.add_argument("--expert_delay_mode", default="speed", choices=["speed", "action"],
                     help="--expert_delay: delay the expert's target speed (its path and the controller live, as for a "
                          "model) or its whole action, steering too (suffix _act)")
+    ap.add_argument("--signal_heads", default="large", choices=["large", "real", "none"],
+                    help="KeiSim renderer: how the signal heads are drawn (none: not at all; the lights still work)")
+    ap.add_argument("--step_log", default=None, metavar="DIR",
+                    help="save every route's per-step log (t, s, v, reason, tl_gt, tl_pred, ...) to DIR/TOWN_EP.json")
     ap.add_argument("--only", nargs="+", default=None, metavar="TOWN:EP",
                     help="only these routes of the suite (e.g. 1018:9400), for checks on picked routes; give --out")
     args = ap.parse_args()
@@ -663,7 +685,8 @@ def main():
         ("" if int(args.cap_scale) == suite_cap else f"_cap{args.cap_scale}") + \
         (f"_wb{args.expert_wait_back:g}" if args.expert_wait_back else "") + \
         (f"_delay{args.expert_delay:g}" if args.expert_delay else "") + \
-        ("_act" if args.expert_delay and args.expert_delay_mode == "action" else "")
+        ("_act" if args.expert_delay and args.expert_delay_mode == "action" else "") + \
+        ("" if args.signal_heads == "large" else f"_sig{args.signal_heads}")
     # the failure logs of a run at another route length go to a folder of their own: the routes keep their town and
     # episode, so (round 13) parked at 600 m wrote over the 2.5 km logs of the same routes; the output file's name
     # (--out) stays the caller's choice, as before
@@ -676,7 +699,7 @@ def main():
     a = {"agent": args.agent, "ckpt": args.ckpt, "route_length": args.route_length, "weather": args.weather,
          "max_steps": args.max_steps, "videos": args.videos, "video_dir": args.video_dir, "tag": tag,
          "dense": args.dense, "renderer": args.renderer, "keiview_roads": args.keiview_roads, "keiview_peds": args.keiview_peds,
-         "fail_dir": fail_dir,
+         "fail_dir": fail_dir, "signal_heads": args.signal_heads, "step_log": args.step_log,
          "brake_hold": args.brake_hold,
          "yield_hold": None if args.yield_hold is None else (tuple(args.yield_hold) or True),
          "red_hold": args.red_hold, "town_style": args.town_style, "jam_fixes": bool(args.jam_fixes),

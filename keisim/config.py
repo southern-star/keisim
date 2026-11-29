@@ -100,6 +100,10 @@ class TownConfig:
     # random stream (one draw per such junction), so the rest of the town is that of right_arrow 0.
     right_arrow: float = 0.0
     right_arrow_s: float = 6.0
+    # priority crossings without lights (round 15): the chance that a signalised 3+-arm junction (no scramble, right
+    # arrow or ramp) has no lights; the minor road (Town._priority_groups) gets 止まれ and gives way, as in the towns
+    # from a graph. Own random stream (one draw per signalised junction), so the rest of the town is that of 0.
+    unsignalized: float = 0.0
     # how a junction connector gets its turn (Lane.turn: the navigation command of the routes through it).
     # heading: by its change of heading alone (left over 0.5 rad, right under -0.5 rad, else straight); at a skewed
     # junction two exits of one approach can then share "left" (or "right"). ordered: the same, but where two exits of
@@ -359,12 +363,18 @@ TOWN_STYLES = {
     # suburban with at-grade left-turn ramps at the main roads' junctions (分流・合流)
     "ramps": {"block_mode": "varied", "spacing_min": 100.0, "spacing_max": 220.0, "signal_mode": "two_phase",
               "road_types": "mixed", "road_mix": (0.45, 0.45, 0.1), "main_lanes": 2, "ramps": 0.8},
+    # round 15: twophase / suburban towns where 35 % of the junctions are priority crossings without lights (止まれ on
+    # the minor road), for light labels that do not come from the junction's layout alone
+    "unsig": {"block_mode": "varied", "spacing_min": 70.0, "spacing_max": 200.0, "signal_mode": "two_phase",
+              "unsignalized": 0.35},
+    "unsig_sub": {"block_mode": "varied", "spacing_min": 100.0, "spacing_max": 220.0, "signal_mode": "two_phase",
+                  "road_types": "mixed", "road_mix": (0.45, 0.45, 0.1), "main_lanes": 2, "unsignalized": 0.35},
 }
 
 # TownConfig fields added after town_tag() was introduced: part of the tag only when they differ from the
 # default, so the tags (and exported town names) of the existing styles stay the same.
 _TAG_LATER = ("road_types", "main_roads", "road_mix", "main_lanes", "ramps", "scramble", "scramble_green",
-              "main_median", "turn_rule", "right_arrow", "right_arrow_s")
+              "main_median", "turn_rule", "right_arrow", "right_arrow_s", "unsignalized")
 
 
 def town_config(style="classic"):
@@ -399,6 +409,9 @@ def town_key(seed, cfg=None):
 @dataclass
 class EnvConfig:
     town: TownConfig = field(default_factory=TownConfig)
+    # how KeiSim's renderer draws the signal heads (keisim/render/meshes.py SIGNAL_GEOMS): "large" (every model up to
+    # mc15), "real" (real size) or "none" (not drawn; the lights still control everyone)
+    signal_heads: str = "large"
     traffic: TrafficConfig = field(default_factory=TrafficConfig)
     camera: CameraConfig = field(default_factory=CameraConfig)
     # cameras rendered besides `camera` (set_camera_rig); with any, obs["rgbs"] / obs["segs"] hold every camera's image
