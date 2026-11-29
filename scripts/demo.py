@@ -5,6 +5,8 @@
   python scripts/demo.py --agent model --ckpt runs/keipilot/best.pt --town 1001 --episode 7
   python scripts/demo.py --agent model --ckpt runs/keipilot.pt --osm_town osm_sapporo --episode 110 --route 600
   python scripts/demo.py --agent model --ckpt runs/keipilot_mc.pt --osm_town osm_sapporo --episode 110 --route 600   # KeiPilot Mc
+  python scripts/demo.py --agent expert --osm_town osm_sapporo --goal_latlon 43.0905 141.3700   # to a destination
+  python scripts/demo.py --agent expert --town 1010 --town_style twophase --nav --route 1200   # to a random one
 """
 from __future__ import annotations
 
@@ -59,7 +61,16 @@ def main():
                          "the same --episode and --route as evaluate.py --osm_town give the same route and traffic")
     ap.add_argument("--osm_bbox", type=float, nargs=4, metavar=("S", "W", "N", "E"),
                     default=None, help="--osm_town\'s box (default: the town\'s entry in keisim.realworld.OSM_BOXES)")
+    ap.add_argument("--goal", type=float, nargs=2, metavar=("X", "Y"), default=None,
+                    help="drive the fastest route from a random start to this destination (town metres, x east, "
+                         "y north; keisim/navigation.py) instead of a random route")
+    ap.add_argument("--goal_latlon", type=float, nargs=2, metavar=("LAT", "LON"), default=None,
+                    help="--osm_town: the destination as latitude / longitude")
+    ap.add_argument("--nav", action="store_true",
+                    help="drive to a random destination about --route m away (the fastest route there)")
     args = ap.parse_args()
+    if args.goal_latlon and not args.osm_town:
+        ap.error("--goal_latlon needs --osm_town (only real towns have latitudes and longitudes)")
     if args.osm_town and args.osm_bbox is None:
         from keisim.realworld import OSM_BOXES
         if args.osm_town not in OSM_BOXES:
@@ -92,7 +103,21 @@ def main():
     cfg.traffic.crosswalks = args.crosswalks
     cfg.traffic.bicycles = args.bicycles
     env = KeiEnv(cfg)
-    obs = env.reset(town_seed=town, episode_seed=args.episode, route_length=args.route, weather=args.weather)
+    goal = tuple(args.goal) if args.goal else None
+    if args.goal_latlon:
+        from keisim.navigation import TownNavMap
+        goal = TownNavMap(town).xy_of_latlon(*args.goal_latlon)
+    try:
+        obs = env.reset(town_seed=town, episode_seed=args.episode, route_length=args.route, weather=args.weather,
+                        via_nav=args.nav, goal=goal)
+    except ValueError as e:                 # a destination off the roads (or none reachable)
+        ap.error(str(e))
+    if env.nav is not None:
+        nr = env.nav
+        turns = [m for m in nr.maneuvers if m.kind != "straight"]
+        print(f"route to ({nr.goal_xy[0]:.0f}, {nr.goal_xy[1]:.0f}): {nr.length:.0f} m, about {nr.cost / 60:.1f} min; "
+              + ", ".join(f"{m.kind}{' (ramp)' if m.ramp else ''} at {m.s - env.route.s_start:.0f} m" for m in turns)
+              + f" (straight on at {len(nr.maneuvers) - len(turns)} junctions)")
     agent = None
     if args.agent == "model":
         from keipilot.agent import KeiPilotAgent
@@ -125,6 +150,8 @@ def main():
                                extra=[f"expert target {plan['target_speed'] * 3.6:5.1f} km/h"])
             title = ("KeiPilot (camera only)" if args.rig == "front" else f"KeiPilot Mc ({args.rig})") + "  green=expert  magenta=model"
         lines.append(f"t={env.elapsed:5.1f}s  RC={env.metrics()['RC'] * 100:4.1f}%")
+        if env.nav is not None:
+            lines.append(f"destination in {env.nav.remaining(env.s_ego):.0f} m")
         bev = env.render_bev(paths=paths_cam)
         frame = compose_dashboard(obs["rgb"], bev, seg_panel, lines, cam=cam, pose=e.pose, paths=paths_cam, title=title)
         x = 640                                 # camera rigs: the main view is the first camera, the others small at its top right

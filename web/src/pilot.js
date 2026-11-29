@@ -31,6 +31,7 @@
 // Keys: ← ↑ → turn at the next junction, Space pause, R back to the start, T other cars (or the buttons).
 import * as THREE from 'three';
 import { buildLanes, createNavigator } from './nav.js';
+import { createNavMap } from './navmap.js';
 import { bandEdges, densify, locate, splitAt, sweptHulls } from './overlay.js';
 import { makeRemap, rigShots, shotPose } from './rig.js';
 import { createTraffic } from './traffic.js';
@@ -348,10 +349,11 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     <div>信号 <b data-k="tl">–</b> <span data-k="tlp"></span></div>
     <div>次の交差点 <b data-k="cmd">–</b> <span data-k="dist"></span></div>
     <div class="lc" data-k="lc"></div>
+    <div class="goal" data-k="goal"></div>
     <div class="btns"><button data-turn="left">← 左折</button><button data-turn="straight">↑ 直進</button><button data-turn="right">右折 →</button><button data-act="pause">一時停止</button><button data-act="reset">最初から</button><button data-act="traffic">周りの車</button></div>
     <div class="traffic" data-k="traffic"></div>
     <div class="msg" data-k="msg"></div>
-    <div class="keys"><span data-k="legend">${LEGEND[overlayMode]}</span><br>キー ← ↑ →: 次の交差点で曲がる方向 · Space: 一時停止 · R: 最初から · T: 周りの車</div>`;
+    <div class="keys"><span data-k="legend">${LEGEND[overlayMode]}</span><br>キー ← ↑ →: 次の交差点で曲がる方向 · Space: 一時停止 · R: 最初から · T: 周りの車 · 左下の地図: 目的地</div>`;
   document.body.appendChild(hud);
   const el = {};
   for (const e of hud.querySelectorAll('[data-k]')) el[e.dataset.k] = e;
@@ -396,6 +398,15 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     if (why) { resets++; flash(`${why} — 最初から走り直します`); console.warn(`[pilot] ${why}`); }
   }
   function flash(text) { msg = text; msgT = 4; }
+  // the destination (src/nav.js setGoal): a click on the town map (src/navmap.js), or ?goal=x,y (KeiSim metres)
+  function goTo(xy) {
+    if (!nav.setGoal(xy, () => flash('目的地に着きました'))) { flash('そこへ行ける道がありません'); return false; }
+    const gi = nav.goalInfo();
+    flash(gi && gi.left != null ? `目的地まで ${gi.left.toFixed(0)} m の道を選びました` : '目的地を決めました');
+    return true;
+  }
+  const navMap = createNavMap(lanes, { onPick: goTo, onClear: () => { if (nav.goalInfo()) { nav.clearGoal(); flash('目的地を消しました'); } } });
+  document.body.appendChild(navMap.el);
   function ask(turn) {
     if (!nav.request(turn)) flash(`次の交差点は${TURN_JA[turn]}できません`);
   }
@@ -953,6 +964,9 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     const ch = nav.changes ? nav.changes().find((c) => c.s1 > nav.s && !c.ramp) : null;
     el.lc.textContent = !ch || ch.s0 - nav.s > 80 ? '' : ch.s0 > nav.s ? `車線変更 あと ${(ch.s0 - nav.s).toFixed(0)} m` : '車線変更中';
     el.dist.textContent = !j ? '' : inp.dist > 0 ? `あと ${inp.dist.toFixed(0)} m` : '(交差点内)';
+    const gi = nav.goalInfo();
+    el.goal.textContent = !gi ? '' : gi.left != null ? `目的地まで あと ${Math.max(0, gi.left).toFixed(0)} m` : '目的地へ';
+    navMap.draw(car, nav.slice(nav.s, nav.s + 250), gi);
     el.msg.textContent = paused ? '一時停止中' : msgT > 0 ? msg : '';
     for (const b of hud.querySelectorAll('[data-turn]')) b.classList.toggle('on', !!j && b.dataset.turn === j.turn);
     hud.querySelector('[data-act="pause"]').classList.toggle('on', paused);
@@ -974,6 +988,8 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   }
 
   reset();
+  const goalParam = (params.get('goal') || '').split(',').map(Number);
+  if (goalParam.length === 2 && goalParam.every(Number.isFinite)) goTo(goalParam);
   placeCamera();
   status('');
   return {
@@ -987,7 +1003,8 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     images: () => ins.map((i) => i.img),                   // the model's last input images (tests: tools/pilot_check.mjs)
     // the overlay's kind, or another one from now on ('line', 'band', 'swept': tests compare them in the same frame)
     overlay: (mode) => { if (OVERLAYS.includes(mode)) { overlayMode = mode; el.legend.innerHTML = LEGEND[mode]; } return overlayMode; },
-    state: () => ({ car: { ...car }, plan, s: nav.s, inputs: nav.inputs(), inferMs, nInfer, captureMs, readMs, captured, deviation, resets, t: ctx.time, standM, useStand,
+    goTo,                                                   // a destination, as a click on the map (tests)
+    state: () => ({ car: { ...car }, plan, s: nav.s, inputs: nav.inputs(), goal: nav.goalInfo(), inferMs, nInfer, captureMs, readMs, captured, deviation, resets, t: ctx.time, standM, useStand,
       cams: K, yieldHold: !!yieldHold, holding: !!yieldHold && yieldHold.holding(), slow, pacing,
       overlay: { mode: overlayMode, ...drawn },             // band: how far the car gets in 3 s (m), held by a safety layer, ms to draw
       traffic: trafficOn ? { n: traffic.n, contacts: traffic.contacts, npcContacts: traffic.npcContacts, twoPhase: traffic.twoPhase,

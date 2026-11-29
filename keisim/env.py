@@ -108,12 +108,14 @@ class KeiEnv:
 
     # ------------------------------------------------------------------ reset
     def reset(self, town_seed=0, episode_seed=None, route_length=None, weather=None, render=True, via_ramp=False,
-              route=None, via_right=False):
+              route=None, via_right=False, via_nav=False, goal=None):
         """town_seed: a procedural town's seed, or a Town (keisim/realworld.py) to drive in. via_ramp: a route that
         takes one of the town's ramps (route.ramp_route; towns without ramps: a random route). via_right: a route
         that starts before a signalised right turn across two or more oncoming lanes (route.right_turn_route; none
         found: a random route). route: a given Route in that town instead of a random one (e.g.
-        keisim/curve_course.py)."""
+        keisim/curve_course.py). via_nav: the fastest route to a random destination about route_length m away
+        instead of a random walk; goal: (x, y), the fastest route from a random start to there
+        (keisim/navigation.py; self.nav holds the NavRoute, None otherwise)."""
         cfg = self.cfg
         self.assets = get_assets(town_seed, cfg)
         town = self.assets.town
@@ -121,8 +123,15 @@ class KeiEnv:
         rng = np.random.default_rng(episode_seed)
         self.rng = rng
         L = route_length if route_length is not None else rng.uniform(*cfg.route_length)
+        self.nav = None
         if route is not None:
             self.route = route
+        elif via_nav or goal is not None:
+            from .navigation import nav_route
+            self.nav = nav_route(town, rng, L, goal=goal)
+            if self.nav is None:
+                raise ValueError(f"no route to {'a destination' if goal is None else goal} in town {town.name}")
+            self.route = self.nav.route
         else:
             r = right_turn_route(town, rng, L) if via_right else None
             self.route = r if r is not None else \
