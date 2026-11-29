@@ -1,0 +1,11 @@
+{
+  "baseline": "keireality-384-v1.1.0",
+  "fit_towns": [0, 1, 2, 3, 4, 5],
+  "selection_towns": [6, 7],
+  "validation_towns": [40, 41],
+  "oracle_source_band_radius_px": 2,
+  "diagnosis": "Change only the radial depth on source rays within two camera pixels of either side of a true vehicle silhouette. Replay the complete release, including its separate history on each arm. Compare signed visible vehicle contrast and gradient MAE on the native moving-view teacher, pooled by edge energy and sample count. Report both endpoints, angular breakdown and town replication.",
+  "selection": "Fit on towns 0-5, choose a predicted-depth candidate on 6-7 and freeze it before any evaluation on 40 or 41.",
+  "validation": "Use the archived six chase conditions versus Phase 2 A and historical outlines versus D. Compare native vehicle and white-line contours and static flicker against the current v1.1 display on both tracks with its published 1% guard. Report angles including -36 and +36 degrees with their sample counts.",
+  "timing": "320 real closed-loop ticks per town, 9.9 Hz or higher and control processing p95 at most 100 ms after 16 warm-up ticks. Release four unused 320-tick drives only after the two validation towns pass."
+}

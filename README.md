@@ -3,7 +3,7 @@
 **軽 (Kei) = light.** ゲームエンジンを使わず `numpy + OpenCV + PyTorch` だけで動く、
 「**シミュレータ × 軽量 E2E モデル**」を最初から一体で設計したクローズドループ環境です。
 
-[KeiReality 384×192 背景補正版の比較と起動手順](#keireality-384-1-1) ・ [384×192 初版](#keireality-384)
+[KeiReality 推奨版 v1.1.0 の比較と起動手順](#keireality-384-1-1) ・ [車の境界深度実験 v1.2.0-alpha.1 の比較動画と起動手順](docs/keireality/384-vehicle-edges/) ・ [384×192 初版](#keireality-384)
 
 > **English summary** — KeiSim is a procedurally generated, Japan-style (left-hand traffic) driving simulator
 > written in plain numpy + OpenCV (no game engine, no GPU needed; ~30× real time without rendering).

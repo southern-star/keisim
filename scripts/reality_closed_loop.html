@@ -72,7 +72,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const names = {pilot:"KeiPilot単体", sharp:"輪郭優先", stable:"ちらつき抑制", stable384:"384×192 初版", repair384:"384×192 背景補正"};
+const names = {pilot:"KeiPilot単体", sharp:"輪郭優先", stable:"ちらつき抑制", stable384:"384×192 初版", repair384:"384×192 背景補正", edge384:"車の境界深度実験"};
 const canvases = ["wide","narrow","generated"].map(id => $(id).getContext("2d",{alpha:false}));
 const format = (n, places=1) => Number.isFinite(n) ? n.toFixed(places) : "—";
 const deg = angle => (angle > 0 ? "+" : "") + angle + "°";
@@ -274,6 +274,7 @@ async function initialize() {
         $("mode").add(new Option(names.repair384,"repair384"));
         $("mode").value = "repair384";
       }
+      if (info.modes.includes("edge384")) $("mode").add(new Option(names.edge384,"edge384"));
       $("resolution-link").hidden=!info.comparison;
     }
   } catch { /* The original local server also supports the three existing modes. */ }

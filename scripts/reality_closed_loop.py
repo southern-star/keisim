@@ -20,8 +20,10 @@ from keireality.geometry import orbit_camera, relative_pose, view_pose
 from keireality.refined_display import RefinedDrive
 from keireality.resolution import ResolutionDrive, ResolutionHead
 from keireality.surface_observation import ObservedDetail
+from keireality.vehicle_edges import VehicleEdgeDrive
 from keisim.config import EnvConfig, set_camera_rig
 from keisim.env import KeiEnv
+from reality_vehicle_edge_release import load_vehicle_edge_experiment
 
 
 OUTPUT = ROOT / "runs/reality/closed_loop"
@@ -48,7 +50,7 @@ def load_background_repair():
 
 
 class Runtime:
-    def __init__(self, *, background_repair=False):
+    def __init__(self, *, background_repair=False, vehicle_edge_experiment=False):
         pair = json.loads((OUT / "development/paired-selection.json").read_text())
         if pair["weights_and_software"] != contract():
             raise ValueError("Validation weights or rendering code changed")
@@ -57,11 +59,14 @@ class Runtime:
         self.resolution_head = None
         if (self.resolution_dir/"selection.json").is_file():
             self.methods["stable384"] = pair["secondary"]
-        if background_repair:
+        if background_repair or vehicle_edge_experiment:
             if "stable384" not in self.methods:
                 raise ValueError("Background repair requires the native 384 release")
             self.repair, self.repair_strength = load_background_repair()
             self.methods["repair384"] = pair["secondary"]
+        if vehicle_edge_experiment:
+            self.edge_model, self.edge_confidence = load_vehicle_edge_experiment()
+            self.methods["edge384"] = pair["secondary"]
         self.device = "cuda"
         self.agent = KeiPilotAgent(ROOT / WEIGHTS[0], self.device, brake_hold=True, red_hold=True, yield_hold=YIELD_HOLD)
         self.agent.model.requires_grad_(False)
@@ -78,6 +83,8 @@ class Runtime:
         torch.cuda.synchronize()
 
     def display(self, mode):
+        if mode == "edge384" and mode in self.methods:
+            return VehicleEdgeDrive(self.display("repair384"), self.edge_model, self.edge_confidence)
         baseline = RefinedDrive(self.renderer, self.detail, self.refiner, self.methods[mode])
         if mode not in ("stable384", "repair384"):
             return baseline
@@ -207,7 +214,7 @@ class Drive:
             self.condition.notify_all()
 
     @torch.inference_mode()
-    def run(self, limit=None):
+    def run(self, limit=None, *, view_track=None):
         env, agent, dt = self.runtime.env, self.runtime.agent, self.runtime.dt
         worker = None
         try:
@@ -232,8 +239,10 @@ class Drive:
                                              with_reality=worker is not None)
                     ready = self.runtime.control_stream.record_event() if worker else None
                 decided = perf_counter()
-                frame = Frame(len(self.steps), sim_time, pose, speed, plan["target_speed"], tuple(map(float, action)),
-                              env.distance, self.angle, cameras[0], cameras[1], start)
+                tick = len(self.steps)
+                angle = self.angle if view_track is None else view_track(tick)
+                frame = Frame(tick, sim_time, pose, speed, plan["target_speed"], tuple(map(float, action)),
+                              env.distance, angle, cameras[0], cameras[1], start)
                 if worker:
                     worker.submit(frame, plan.pop("reality"), ready)
                 env.step(action)
@@ -247,6 +256,8 @@ class Drive:
                            pilot_ms=1000*(decided-captured), work_ms=1000*(ended-start), pose=pose,
                            speed=speed, target=frame.target, action=frame.action,
                            camera_hash=digest.hexdigest() if digest else None)
+                if view_track is not None:
+                    row["angle"] = angle
                 with self.condition:
                     self.steps.append(row)
                 if worker is None:

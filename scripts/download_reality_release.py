@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # The research scorers pin this specific baseline, including the manifest's file hash.
 MANIFEST = ROOT / "configs/reality/releases/keireality-384-v1.0.0.json"
 CURRENT_TAG = "keireality-384-v1.1.0"
+VEHICLE_EDGE_TAG = "keireality-384-v1.2.0-alpha.1"
 
 
 def verify(path, item):
@@ -31,7 +32,7 @@ def verify(path, item):
 
 
 def install(root, manifest, assets_dir=None):
-    base = f'https://github.com/{manifest["repository"]}/releases/download/{manifest["tag"]}'
+    base = f'https://github.com/{manifest["repository"]}/releases/download'
     pending = []
     with ExitStack() as cleanup:
         for item in manifest["files"]:
@@ -45,7 +46,8 @@ def install(root, manifest, assets_dir=None):
                 temp = Path(output.name)
                 cleanup.callback(temp.unlink, missing_ok=True)
                 if assets_dir is None:
-                    request = Request(f'{base}/{item["asset"]}', headers={"User-Agent": "KeiReality-release"})
+                    tag = item.get("source_tag", manifest["tag"])
+                    request = Request(f'{base}/{tag}/{item["asset"]}', headers={"User-Agent": "KeiReality-release"})
                     source = urlopen(request, timeout=90)
                 else:
                     source = (assets_dir / item["asset"]).open("rb")
@@ -65,7 +67,7 @@ def install(root, manifest, assets_dir=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--tag", choices=(MANIFEST.stem, CURRENT_TAG), default=CURRENT_TAG,
+    parser.add_argument("--tag", choices=(MANIFEST.stem, CURRENT_TAG, VEHICLE_EDGE_TAG), default=CURRENT_TAG,
                         help="release to install (default: %(default)s)")
     parser.add_argument("--from-dir", type=Path, help="install previously downloaded release assets from this directory")
     args = parser.parse_args()

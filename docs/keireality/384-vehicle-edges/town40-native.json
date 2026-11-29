@@ -1,0 +1,801 @@
+{
+  "town": 40,
+  "ticks": 320,
+  "capture": "eaf9d699032f33eff0c1dab13407ca1d5a7018dd51ae8024f720afdcd6c19b84",
+  "methods": [
+    "repair384",
+    "edge384"
+  ],
+  "oracle_rays": 0,
+  "total_input_rays": 8192000,
+  "max_sampled_reference_mae_in_8bit": 0.026457609953703703,
+  "tracks": {
+    "chase": {
+      "counts": {
+        "vehicle_contrast": 5766,
+        "vehicle_gradient_mae": 5766,
+        "white_line_contrast": 82831,
+        "white_line_gradient_mae": 82831,
+        "rgb_mae": 23592960,
+        "static_flicker": 19720120,
+        "building_flicker": 7082311,
+        "vegetation_flicker": 2421466
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.3488396736530217,
+          "vehicle_gradient_mae": 0.1318549848881908,
+          "white_line_contrast": 0.7123025296876394,
+          "white_line_gradient_mae": 0.08496441634801256,
+          "rgb_mae": 0.10406790340873526,
+          "static_flicker": 0.036787325899478245,
+          "building_flicker": 0.04127923398909612,
+          "vegetation_flicker": 0.05450040691348722
+        },
+        "edge384": {
+          "vehicle_contrast": 0.3505054610593914,
+          "vehicle_gradient_mae": 0.13198194049918138,
+          "white_line_contrast": 0.7123800518272773,
+          "white_line_gradient_mae": 0.08494311145001963,
+          "rgb_mae": 0.10406495110443735,
+          "static_flicker": 0.03678673813164856,
+          "building_flicker": 0.041279908042138776,
+          "vegetation_flicker": 0.054501901173758596
+        }
+      }
+    },
+    "sweep": {
+      "counts": {
+        "vehicle_contrast": 4809,
+        "vehicle_gradient_mae": 4809,
+        "white_line_contrast": 85638,
+        "white_line_gradient_mae": 85638,
+        "rgb_mae": 23592960,
+        "static_flicker": 18693696,
+        "building_flicker": 6384409,
+        "vegetation_flicker": 3230640
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.2387556450474752,
+          "vehicle_gradient_mae": 0.1525638922579019,
+          "white_line_contrast": 0.7186904715884141,
+          "white_line_gradient_mae": 0.08916362730297737,
+          "rgb_mae": 0.12398964198937064,
+          "static_flicker": 0.053228350390686296,
+          "building_flicker": 0.048566791723599456,
+          "vegetation_flicker": 0.09952407829384048
+        },
+        "edge384": {
+          "vehicle_contrast": 0.23926276222719534,
+          "vehicle_gradient_mae": 0.15265821419754916,
+          "white_line_contrast": 0.7187587298811383,
+          "white_line_gradient_mae": 0.08915211814549105,
+          "rgb_mae": 0.12398756027865053,
+          "static_flicker": 0.05322686605615212,
+          "building_flicker": 0.0485677063295413,
+          "vegetation_flicker": 0.0995349755907117
+        }
+      }
+    }
+  },
+  "sums": {
+    "chase": {
+      "vehicle_contrast": [
+        [
+          268.4303274780723,
+          269.712142285196
+        ],
+        769.4948360290873,
+        5766
+      ],
+      "vehicle_gradient_mae": [
+        [
+          2280.8275285959244,
+          2283.0236067548394
+        ],
+        17298.0,
+        5766
+      ],
+      "white_line_contrast": [
+        [
+          12166.528638233649,
+          12167.85276006769
+        ],
+        17080.563568360405,
+        82831
+      ],
+      "white_line_gradient_mae": [
+        [
+          21113.062711566687,
+          21107.76859354973
+        ],
+        248493.0,
+        82831
+      ],
+      "rgb_mae": [
+        [
+          7365809.647218464,
+          7365600.686426839
+        ],
+        70778880.0,
+        23592960
+      ],
+      "static_flicker": [
+        [
+          725450.4812168189,
+          725438.8903646854
+        ],
+        19720120.0,
+        19720120
+      ],
+      "building_flicker": [
+        [
+          292352.37295254937,
+          292357.1468058279
+        ],
+        7082311.0,
+        7082311
+      ],
+      "vegetation_flicker": [
+        [
+          131970.88232717424,
+          131974.50062761654
+        ],
+        2421466.0,
+        2421466
+      ]
+    },
+    "sweep": {
+      "vehicle_contrast": [
+        [
+          174.28473111738822,
+          174.65491202471276
+        ],
+        729.971143018347,
+        4809
+      ],
+      "vehicle_gradient_mae": [
+        [
+          2201.0392736047506,
+          2202.4000562280416
+        ],
+        14427.0,
+        4809
+      ],
+      "white_line_contrast": [
+        [
+          13321.976861897689,
+          13323.242128980324
+        ],
+        18536.459558805775,
+        85638
+      ],
+      "white_line_gradient_mae": [
+        [
+          22907.38414491713,
+          22904.427281230688
+        ],
+        256914.0,
+        85638
+      ],
+      "rgb_mae": [
+        [
+          8775847.991608625,
+          8775700.650455372
+        ],
+        70778880.0,
+        23592960
+      ],
+      "static_flicker": [
+        [
+          995034.6007849709,
+          995006.8530864267
+        ],
+        18693696.0,
+        18693696
+      ],
+      "building_flicker": [
+        [
+          310070.2621812739,
+          310076.1013996804
+        ],
+        6384409.0,
+        6384409
+      ],
+      "vegetation_flicker": [
+        [
+          321526.4682992128,
+          321561.67354237684
+        ],
+        3230640.0,
+        3230640
+      ]
+    }
+  },
+  "angles": {
+    "-36": {
+      "counts": {
+        "vehicle_contrast": 65,
+        "vehicle_gradient_mae": 65,
+        "white_line_contrast": 1459,
+        "white_line_gradient_mae": 1459
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.12261244859592127,
+          "vehicle_gradient_mae": 0.20010056075377342,
+          "white_line_contrast": 0.5024351390585552,
+          "white_line_gradient_mae": 0.12054276447985743
+        },
+        "edge384": {
+          "vehicle_contrast": 0.13783617207169785,
+          "vehicle_gradient_mae": 0.19644042887748817,
+          "white_line_contrast": 0.5027025281558725,
+          "white_line_gradient_mae": 0.12046840072004986
+        }
+      }
+    },
+    "-33": {
+      "counts": {
+        "vehicle_contrast": 141,
+        "vehicle_gradient_mae": 141,
+        "white_line_contrast": 2400,
+        "white_line_gradient_mae": 2400
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.13542759640565016,
+          "vehicle_gradient_mae": 0.21946878297954586,
+          "white_line_contrast": 0.5333310475298587,
+          "white_line_gradient_mae": 0.11142646898619003
+        },
+        "edge384": {
+          "vehicle_contrast": 0.13441159975632863,
+          "vehicle_gradient_mae": 0.22006211716937116,
+          "white_line_contrast": 0.5327762555003681,
+          "white_line_gradient_mae": 0.11154466069820855
+        }
+      }
+    },
+    "-30": {
+      "counts": {
+        "vehicle_contrast": 186,
+        "vehicle_gradient_mae": 186,
+        "white_line_contrast": 2805,
+        "white_line_gradient_mae": 2805
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.12794467985003075,
+          "vehicle_gradient_mae": 0.2148148187279274,
+          "white_line_contrast": 0.5928808696665784,
+          "white_line_gradient_mae": 0.09969591972768413
+        },
+        "edge384": {
+          "vehicle_contrast": 0.13050055969424249,
+          "vehicle_gradient_mae": 0.21416122404905202,
+          "white_line_contrast": 0.594825710215482,
+          "white_line_gradient_mae": 0.09935945238269515
+        }
+      }
+    },
+    "-27": {
+      "counts": {
+        "vehicle_contrast": 196,
+        "vehicle_gradient_mae": 196,
+        "white_line_contrast": 2941,
+        "white_line_gradient_mae": 2941
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.13553628475547386,
+          "vehicle_gradient_mae": 0.18995598608589903,
+          "white_line_contrast": 0.6067393546052905,
+          "white_line_gradient_mae": 0.0992672883635352
+        },
+        "edge384": {
+          "vehicle_contrast": 0.1369324187591677,
+          "vehicle_gradient_mae": 0.18921568955541873,
+          "white_line_contrast": 0.6056259432520729,
+          "white_line_gradient_mae": 0.0994148527742932
+        }
+      }
+    },
+    "-24": {
+      "counts": {
+        "vehicle_contrast": 182,
+        "vehicle_gradient_mae": 182,
+        "white_line_contrast": 2782,
+        "white_line_gradient_mae": 2782
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.14171166704605995,
+          "vehicle_gradient_mae": 0.20064641737239264,
+          "white_line_contrast": 0.6394773538345682,
+          "white_line_gradient_mae": 0.09153004961743104
+        },
+        "edge384": {
+          "vehicle_contrast": 0.15008839805420437,
+          "vehicle_gradient_mae": 0.19887237420012227,
+          "white_line_contrast": 0.6388326416715998,
+          "white_line_gradient_mae": 0.09163436166301152
+        }
+      }
+    },
+    "-21": {
+      "counts": {
+        "vehicle_contrast": 216,
+        "vehicle_gradient_mae": 216,
+        "white_line_contrast": 3305,
+        "white_line_gradient_mae": 3305
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.1776406674187886,
+          "vehicle_gradient_mae": 0.17501816032799306,
+          "white_line_contrast": 0.6071606768272342,
+          "white_line_gradient_mae": 0.09971463233457932
+        },
+        "edge384": {
+          "vehicle_contrast": 0.1813028449079018,
+          "vehicle_gradient_mae": 0.17500000480378483,
+          "white_line_contrast": 0.6072480404122853,
+          "white_line_gradient_mae": 0.09973480381931972
+        }
+      }
+    },
+    "-18": {
+      "counts": {
+        "vehicle_contrast": 274,
+        "vehicle_gradient_mae": 274,
+        "white_line_contrast": 3359,
+        "white_line_gradient_mae": 3359
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.11767125513758078,
+          "vehicle_gradient_mae": 0.1904441611863981,
+          "white_line_contrast": 0.6067311779780636,
+          "white_line_gradient_mae": 0.09954215177316639
+        },
+        "edge384": {
+          "vehicle_contrast": 0.1259933983644199,
+          "vehicle_gradient_mae": 0.18900816060983353,
+          "white_line_contrast": 0.6066224832464512,
+          "white_line_gradient_mae": 0.09956822548402826
+        }
+      }
+    },
+    "-15": {
+      "counts": {
+        "vehicle_contrast": 254,
+        "vehicle_gradient_mae": 254,
+        "white_line_contrast": 3455,
+        "white_line_gradient_mae": 3455
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.22547525487680126,
+          "vehicle_gradient_mae": 0.15702228739935895,
+          "white_line_contrast": 0.6091017940472401,
+          "white_line_gradient_mae": 0.09836648560438649
+        },
+        "edge384": {
+          "vehicle_contrast": 0.22449775772692188,
+          "vehicle_gradient_mae": 0.1580618635856417,
+          "white_line_contrast": 0.6122206311875582,
+          "white_line_gradient_mae": 0.09788711967528067
+        }
+      }
+    },
+    "-12": {
+      "counts": {
+        "vehicle_contrast": 275,
+        "vehicle_gradient_mae": 275,
+        "white_line_contrast": 3495,
+        "white_line_gradient_mae": 3495
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.16139884749973935,
+          "vehicle_gradient_mae": 0.16039929140697826,
+          "white_line_contrast": 0.6260575870514937,
+          "white_line_gradient_mae": 0.09630115803617151
+        },
+        "edge384": {
+          "vehicle_contrast": 0.1675486972716524,
+          "vehicle_gradient_mae": 0.15937730653719467,
+          "white_line_contrast": 0.6260068839551356,
+          "white_line_gradient_mae": 0.09633519360720116
+        }
+      }
+    },
+    "-9": {
+      "counts": {
+        "vehicle_contrast": 223,
+        "vehicle_gradient_mae": 223,
+        "white_line_contrast": 3556,
+        "white_line_gradient_mae": 3556
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.2919712452149236,
+          "vehicle_gradient_mae": 0.1258829433264932,
+          "white_line_contrast": 0.6378305434387671,
+          "white_line_gradient_mae": 0.09538292977714476
+        },
+        "edge384": {
+          "vehicle_contrast": 0.29016451606724114,
+          "vehicle_gradient_mae": 0.12499194450798946,
+          "white_line_contrast": 0.6378719000013701,
+          "white_line_gradient_mae": 0.0953748424736176
+        }
+      }
+    },
+    "-6": {
+      "counts": {
+        "vehicle_contrast": 238,
+        "vehicle_gradient_mae": 238,
+        "white_line_contrast": 3506,
+        "white_line_gradient_mae": 3506
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.3727838951600847,
+          "vehicle_gradient_mae": 0.11954193918102261,
+          "white_line_contrast": 0.6742918238930696,
+          "white_line_gradient_mae": 0.08947499863127607
+        },
+        "edge384": {
+          "vehicle_contrast": 0.3753768678871016,
+          "vehicle_gradient_mae": 0.11904213171587939,
+          "white_line_contrast": 0.6747303114474101,
+          "white_line_gradient_mae": 0.08935643441976533
+        }
+      }
+    },
+    "-3": {
+      "counts": {
+        "vehicle_contrast": 233,
+        "vehicle_gradient_mae": 233,
+        "white_line_contrast": 3582,
+        "white_line_gradient_mae": 3582
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.3761248225390094,
+          "vehicle_gradient_mae": 0.13593649708576638,
+          "white_line_contrast": 0.7150697267778088,
+          "white_line_gradient_mae": 0.08187889289849301
+        },
+        "edge384": {
+          "vehicle_contrast": 0.3655230930102876,
+          "vehicle_gradient_mae": 0.13746809632182974,
+          "white_line_contrast": 0.7148626093157332,
+          "white_line_gradient_mae": 0.08189093569637165
+        }
+      }
+    },
+    "0": {
+      "counts": {
+        "vehicle_contrast": 269,
+        "vehicle_gradient_mae": 269,
+        "white_line_contrast": 3923,
+        "white_line_gradient_mae": 3923
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.3919858796302098,
+          "vehicle_gradient_mae": 0.12254537919898606,
+          "white_line_contrast": 0.7183979150257686,
+          "white_line_gradient_mae": 0.08575503261976228
+        },
+        "edge384": {
+          "vehicle_contrast": 0.38917123782716917,
+          "vehicle_gradient_mae": 0.12394003830434665,
+          "white_line_contrast": 0.7183596912945132,
+          "white_line_gradient_mae": 0.08575736509653613
+        }
+      }
+    },
+    "3": {
+      "counts": {
+        "vehicle_contrast": 228,
+        "vehicle_gradient_mae": 228,
+        "white_line_contrast": 4056,
+        "white_line_gradient_mae": 4056
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.34515700040901953,
+          "vehicle_gradient_mae": 0.13883156039648586,
+          "white_line_contrast": 0.7306458346064688,
+          "white_line_gradient_mae": 0.08339714571921783
+        },
+        "edge384": {
+          "vehicle_contrast": 0.3505186677362218,
+          "vehicle_gradient_mae": 0.13793716779011383,
+          "white_line_contrast": 0.7302291045484423,
+          "white_line_gradient_mae": 0.08347836162290002
+        }
+      }
+    },
+    "6": {
+      "counts": {
+        "vehicle_contrast": 237,
+        "vehicle_gradient_mae": 237,
+        "white_line_contrast": 3890,
+        "white_line_gradient_mae": 3890
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.40945542284476066,
+          "vehicle_gradient_mae": 0.11787871716730035,
+          "white_line_contrast": 0.7301712667234013,
+          "white_line_gradient_mae": 0.08667338742286401
+        },
+        "edge384": {
+          "vehicle_contrast": 0.40876222231273746,
+          "vehicle_gradient_mae": 0.11770221859258606,
+          "white_line_contrast": 0.7301406145932627,
+          "white_line_gradient_mae": 0.0866801081964269
+        }
+      }
+    },
+    "9": {
+      "counts": {
+        "vehicle_contrast": 205,
+        "vehicle_gradient_mae": 205,
+        "white_line_contrast": 3740,
+        "white_line_gradient_mae": 3740
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.36441471920802093,
+          "vehicle_gradient_mae": 0.12346246281290442,
+          "white_line_contrast": 0.74916450779013,
+          "white_line_gradient_mae": 0.08593827529865153
+        },
+        "edge384": {
+          "vehicle_contrast": 0.36231329700568743,
+          "vehicle_gradient_mae": 0.12558584867454156,
+          "white_line_contrast": 0.7491686079318122,
+          "white_line_gradient_mae": 0.0859246441599732
+        }
+      }
+    },
+    "12": {
+      "counts": {
+        "vehicle_contrast": 218,
+        "vehicle_gradient_mae": 218,
+        "white_line_contrast": 3756,
+        "white_line_gradient_mae": 3756
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.29647886436872994,
+          "vehicle_gradient_mae": 0.1463692557943888,
+          "white_line_contrast": 0.7577619272988836,
+          "white_line_gradient_mae": 0.08461581276485715
+        },
+        "edge384": {
+          "vehicle_contrast": 0.29380051528655265,
+          "vehicle_gradient_mae": 0.14717275770067803,
+          "white_line_contrast": 0.7578566885789152,
+          "white_line_gradient_mae": 0.08461581275692255
+        }
+      }
+    },
+    "15": {
+      "counts": {
+        "vehicle_contrast": 221,
+        "vehicle_gradient_mae": 221,
+        "white_line_contrast": 3784,
+        "white_line_gradient_mae": 3784
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.23094118947485145,
+          "vehicle_gradient_mae": 0.15514743233697986,
+          "white_line_contrast": 0.7780826729931041,
+          "white_line_gradient_mae": 0.08194254410149263
+        },
+        "edge384": {
+          "vehicle_contrast": 0.2288242233346301,
+          "vehicle_gradient_mae": 0.15608789881924517,
+          "white_line_contrast": 0.7779276209471088,
+          "white_line_gradient_mae": 0.0819674166335532
+        }
+      }
+    },
+    "18": {
+      "counts": {
+        "vehicle_contrast": 208,
+        "vehicle_gradient_mae": 208,
+        "white_line_contrast": 4179,
+        "white_line_gradient_mae": 4179
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.2741992133579128,
+          "vehicle_gradient_mae": 0.14618527312548116,
+          "white_line_contrast": 0.7883814640385157,
+          "white_line_gradient_mae": 0.08056310125398343
+        },
+        "edge384": {
+          "vehicle_contrast": 0.26658561736327596,
+          "vehicle_gradient_mae": 0.14634238686173773,
+          "white_line_contrast": 0.7882211756374895,
+          "white_line_gradient_mae": 0.08060126280569713
+        }
+      }
+    },
+    "21": {
+      "counts": {
+        "vehicle_contrast": 196,
+        "vehicle_gradient_mae": 196,
+        "white_line_contrast": 3954,
+        "white_line_gradient_mae": 3954
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.21807908302546886,
+          "vehicle_gradient_mae": 0.14623849895991842,
+          "white_line_contrast": 0.7975635664949076,
+          "white_line_gradient_mae": 0.08088805496471564
+        },
+        "edge384": {
+          "vehicle_contrast": 0.21321481629919706,
+          "vehicle_gradient_mae": 0.1479325097459717,
+          "white_line_contrast": 0.7975577009625677,
+          "white_line_gradient_mae": 0.08086458241742571
+        }
+      }
+    },
+    "24": {
+      "counts": {
+        "vehicle_contrast": 185,
+        "vehicle_gradient_mae": 185,
+        "white_line_contrast": 3667,
+        "white_line_gradient_mae": 3667
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.24172815419799978,
+          "vehicle_gradient_mae": 0.14390390425383506,
+          "white_line_contrast": 0.8193797993509302,
+          "white_line_gradient_mae": 0.08005404044997529
+        },
+        "edge384": {
+          "vehicle_contrast": 0.23832831512108654,
+          "vehicle_gradient_mae": 0.1440805514519279,
+          "white_line_contrast": 0.8192531371112598,
+          "white_line_gradient_mae": 0.08007828066369835
+        }
+      }
+    },
+    "27": {
+      "counts": {
+        "vehicle_contrast": 129,
+        "vehicle_gradient_mae": 129,
+        "white_line_contrast": 4384,
+        "white_line_gradient_mae": 4384
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.4032056250949875,
+          "vehicle_gradient_mae": 0.10922632832320778,
+          "white_line_contrast": 0.824751609996501,
+          "white_line_gradient_mae": 0.08185528996207926
+        },
+        "edge384": {
+          "vehicle_contrast": 0.3900817926170262,
+          "vehicle_gradient_mae": 0.10965192523960611,
+          "white_line_contrast": 0.8247011684397573,
+          "white_line_gradient_mae": 0.08187974012998406
+        }
+      }
+    },
+    "30": {
+      "counts": {
+        "vehicle_contrast": 120,
+        "vehicle_gradient_mae": 120,
+        "white_line_contrast": 4324,
+        "white_line_gradient_mae": 4324
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.17999737173909047,
+          "vehicle_gradient_mae": 0.14564270528240336,
+          "white_line_contrast": 0.8370952394077174,
+          "white_line_gradient_mae": 0.08453048101585844
+        },
+        "edge384": {
+          "vehicle_contrast": 0.17623484458385605,
+          "vehicle_gradient_mae": 0.14762527609450948,
+          "white_line_contrast": 0.8370590524459435,
+          "white_line_gradient_mae": 0.08452352788500347
+        }
+      }
+    },
+    "33": {
+      "counts": {
+        "vehicle_contrast": 76,
+        "vehicle_gradient_mae": 76,
+        "white_line_contrast": 3648,
+        "white_line_gradient_mae": 3648
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.4021513006919394,
+          "vehicle_gradient_mae": 0.10990712530257409,
+          "white_line_contrast": 0.8623926754047674,
+          "white_line_gradient_mae": 0.08332509090252525
+        },
+        "edge384": {
+          "vehicle_contrast": 0.4051519596674312,
+          "vehicle_gradient_mae": 0.10892673307343533,
+          "white_line_contrast": 0.8622383000880833,
+          "white_line_gradient_mae": 0.08335877397527908
+        }
+      }
+    },
+    "36": {
+      "counts": {
+        "vehicle_contrast": 34,
+        "vehicle_gradient_mae": 34,
+        "white_line_contrast": 1688,
+        "white_line_gradient_mae": 1688
+      },
+      "methods": {
+        "repair384": {
+          "vehicle_contrast": 0.2835841629643072,
+          "vehicle_gradient_mae": 0.12279892727440479,
+          "white_line_contrast": 0.8408162466193969,
+          "white_line_gradient_mae": 0.08307080960716305
+        },
+        "edge384": {
+          "vehicle_contrast": 0.2902416567852116,
+          "vehicle_gradient_mae": 0.12306805524755926,
+          "white_line_contrast": 0.8407349740424109,
+          "white_line_gradient_mae": 0.08311804808899878
+        }
+      }
+    }
+  },
+  "examples": {
+    "36": {
+      "tick": 204,
+      "edges": 13
+    },
+    "-36": {
+      "tick": 36,
+      "edges": 21
+    }
+  },
+  "selected": "4d9a7811cd0d7eaea9892537be2a1bbc7031f0e3dcc9ab949ac7acc867104088",
+  "movie_sha256": "2a42261d09d85d81f6cc7def309182505e1bfcf83d27d4c3fcf639a928d290f5",
+  "guards": {
+    "chase": {
+      "vehicle_contrast": true,
+      "white_line_contrast": true,
+      "static_flicker": true
+    },
+    "sweep": {
+      "vehicle_contrast": true,
+      "white_line_contrast": true,
+      "static_flicker": true
+    },
+    "-36": {
+      "vehicle_contrast": true,
+      "white_line_contrast": true
+    },
+    "36": {
+      "vehicle_contrast": true,
+      "white_line_contrast": true
+    }
+  },
+  "passed": true
+}

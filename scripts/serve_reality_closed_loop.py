@@ -187,11 +187,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8768)
     parser.add_argument("--background-repair", action="store_true", help="Start with the released 384×192 background repair.")
+    parser.add_argument("--vehicle-edge-experiment", action="store_true",
+                        help="Enable the prerelease vehicle-boundary depth option alongside the recommended v1.1.0.")
     args = parser.parse_args()
     torch.set_num_threads(2)
     cv2.setNumThreads(1)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-        runtime = Runtime(background_repair=args.background_repair)
+        runtime = Runtime(background_repair=args.background_repair, vehicle_edge_experiment=args.vehicle_edge_experiment)
         server.session = Session(runtime)
         try:
             print(f"KeiPilot × KeiReality http://127.0.0.1:{args.port}/", flush=True)
