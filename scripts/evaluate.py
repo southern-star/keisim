@@ -215,7 +215,8 @@ def run_route(job):
         agent.reset()
     obs = env.reset(town_seed=osm if osm is not None else town, episode_seed=ep, route_length=args["route_length"],
                     weather=args["weather"], via_ramp=bool(args.get("via_ramp", False)),
-                    via_right=bool(args.get("via_right", False)), via_nav=bool(args.get("via_nav", False)))
+                    via_right=bool(args.get("via_right", False)), via_nav=bool(args.get("via_nav", False)),
+                    nav_map=args.get("nav_map", "town"), reroute=bool(args.get("reroute", False)))
     kv = env._keiview if cfg.renderer == "keiview" else None
     kv_ms = []                                  # KeiView: ego_server's render time per frame (ms)
     kv_town_ms = kv.town_ms if kv is not None else None
@@ -298,8 +299,13 @@ def run_route(job):
               "ramps": int(sum(1 for j in env.route.junctions
                                if env.world.town.lanes[j["lane"]].kind == "ramp" and j["s_out"] < env.s_ego))})
     if env.nav is not None:       # a route to a destination (--via_nav): its planned travel time and instructions
-        m["nav"] = {"cost": round(env.nav.cost, 1), "turns": [x.kind for x in env.nav.maneuvers[:-1]],
-                    "goal": [round(v, 1) for v in env.nav.goal_xy]}
+        nv = env.nav0                 # (as planned at the start; env.nav is the last one after a reroute)
+        m["nav"] = {"cost": round(nv.cost, 1), "turns": [x.kind for x in nv.maneuvers[:-1]],
+                    "goal": [round(v, 1) for v in nv.goal_xy], "arrived": m["status"] == "success"}
+        if nv.source != "town":   # --nav_map osm: where the world could not follow the map's route (replanned)
+            m["nav"].update({"source": nv.source, "map_events": len(nv.events)})
+        if args.get("reroute"):   # --reroute 1: plans from where the car went off its route
+            m["nav"]["reroutes"] = env.reroutes
     if env.world.peds.cw_on:      # crosswalks at signals: s the expert's plan gave way at a zebra (whoever drove)
         m["crosswalk_yield_s"] = round(sum(1 for x in log if x[3] == "crosswalk") * dt, 1)
     pk = env.world.parked
@@ -442,6 +448,15 @@ def summarize(results):
             "darts": int(sum(r.get("darts", 0) for r in results))}
            if any("parked_passed" in r for r in results) else {}),
     }
+    nav = [r["nav"] for r in results if "nav" in r]
+    if nav:                       # routes to a destination: how many got there, the map's mismatches, the reroutes
+        s["nav"] = {"arrived": int(sum(x["arrived"] for x in nav)), "routes": len(nav),
+                    **({"map_events": int(sum(x.get("map_events", 0) for x in nav)),
+                        "routes_with_map_events": int(sum(x.get("map_events", 0) > 0 for x in nav))}
+                       if any("map_events" in x for x in nav) else {}),
+                    **({"reroutes": int(sum(len(x["reroutes"]) for x in nav)),
+                        "routes_rerouted": int(sum(bool(x["reroutes"]) for x in nav))}
+                       if any("reroutes" in x for x in nav) else {})}
     kinds = {}
     for r in results:
         for inf in r["infractions"]:
@@ -518,6 +533,13 @@ def main():
     ap.add_argument("--via_nav", type=int, default=None, choices=[0, 1],
                     help="routes to a destination: the fastest route to a random destination about --route_length "
                          "m on (keisim/navigation.py) instead of a random walk (default 0, nav: 1); suffix _nav")
+    ap.add_argument("--nav_map", default="town", choices=["town", "osm"],
+                    help="the map routes to a destination are planned on: the town's own lanes, or (--osm_town) its "
+                         "OpenStreetMap data, the route then matched onto the town's lanes (keisim/osm_navmap.py); "
+                         "suffix _navosm")
+    ap.add_argument("--reroute", type=int, default=0, choices=[0, 1],
+                    help="routes to a destination: a car off its route gets a new route from the road it is on "
+                         "instead of the episode ending (route_deviation); suffix _reroute")
     ap.add_argument("--rig", default=None, choices=list(CAMERA_RIGS),
                     help="camera rig (keisim CAMERA_RIGS); default: the model's (front for the expert)")
     ap.add_argument("--ego_patience", type=float, default=0.0,
@@ -674,6 +696,7 @@ def main():
         ("" if int(args.cap_scale) == suite_cap else f"_cap{args.cap_scale}") + \
         (f"_wb{args.expert_wait_back:g}" if args.expert_wait_back else "") + \
         ("" if int(args.via_nav) == suite_nav else ("_nav" if args.via_nav else "_nonav")) + \
+        ("_navosm" if args.nav_map == "osm" else "") + ("_reroute" if args.reroute else "") + \
         (f"_delay{args.expert_delay:g}" if args.expert_delay else "") + \
         ("_act" if args.expert_delay and args.expert_delay_mode == "action" else "")
     # the failure logs of a run at another route length go to a folder of their own: the routes keep their town and
@@ -696,6 +719,8 @@ def main():
          "rig": args.rig, "ego_patience": args.ego_patience, "via_ramp": bool(args.via_ramp),
          **({"via_right": True} if args.via_right else {}),
          **({"via_nav": True} if args.via_nav else {}),
+         **({"nav_map": args.nav_map} if args.nav_map != "town" else {}),
+         **({"reroute": True} if args.reroute else {}),
          "npc_past_line": int(args.npc_past_line), "npc_sweep": bool(args.npc_sweep), "npc_axles": bool(args.npc_axles),
          "box_fix": bool(args.box_fix), "bike_defer": bool(args.bike_defer), "bike_hook": bool(args.bike_hook),
          **({"bike_ego_sides": True} if args.bike_ego_sides else {}),

@@ -10,7 +10,8 @@ the path, the manoeuvres with the direction of each junction exit, the destinati
 drives (keisim.route.Route). The navigation map and the world the car drives in are kept apart on purpose: a map
 built from OpenStreetMap, a map with errors put in, or a map learned from the cameras will not share the world's
 lane ids. TownNavMap is the one map that is the world itself (the town's own lane graph), so its routes carry their
-Route; a NavRoute from any other map will need matching onto the world's lanes first (not written yet).
+Route. A route planned on another map is followed on the world's lanes by follow_map_route (the matcher): the OSM map
+of a real town, keisim/osm_navmap.py OsmNavMap, plans and matches that way (nav_map_of(town, "osm")).
 
 TownNavMap.plan is an A* search over the town's road lanes. Its moves at the end of a lane are those of
 route.lane_moves (junction connectors, lane changes into a sibling first, right-turn lanes, ramps), so every route
@@ -72,8 +73,10 @@ class Maneuver:
 class NavRoute:
     """A planned route. route: the lane-level Route to drive (set when it was planned on the world's own lanes,
     TownNavMap; a route from another map has None until it is matched onto them). goal: the destination asked for;
-    goal_xy, goal_lane: where it meets the road. cost: travel time [s] (NavCost); length: metres from the start to
-    the destination."""
+    goal_xy, goal_lane: where it meets the road. cost: travel time [s] (NavCost; from another map, that map's
+    estimate when the route was planned); length: metres from the start to the destination. events: where the world
+    could not follow another map's route and the route was planned again (OsmNavMap.plan); map_routes: those plans
+    on the map (the first one, then one per event)."""
     maneuvers: list
     goal: tuple
     goal_xy: tuple
@@ -82,6 +85,8 @@ class NavRoute:
     length: float
     source: str = "town"
     route: Route | None = None
+    events: list = field(default_factory=list)
+    map_routes: list = field(default_factory=list)
 
     def remaining(self, s):
         """Metres left to the destination from route arc length s."""
@@ -99,6 +104,8 @@ class NavRoute:
                "maneuvers": [{"kind": m.kind, "s": round(m.s, 1), "pos": [round(float(v), 2) for v in m.pos],
                               "exit_heading": None if m.exit_heading is None else round(m.exit_heading, 3),
                               "junction": m.junction, "ramp": m.ramp} for m in self.maneuvers]}
+        if self.events:
+            out["events"] = [{k: (list(v) if isinstance(v, tuple) else v) for k, v in e.items()} for e in self.events]
         if r is not None:
             s = np.append(np.arange(r.s_start, r.s_end, step), r.s_end)
             out["path"] = np.round(r.poly.interp(s), 2).tolist()
@@ -195,10 +202,11 @@ class TownNavMap:
         self._moves[key] = out
         return out
 
-    def plan(self, start, goal, cost_limit=None, heuristic=True):
+    def plan(self, start, goal, cost_limit=None, heuristic=True, ahead=MIN_AHEAD):
         """The fastest route from `start` (LanePos, or a pose (x, y, yaw) snapped onto the nearest lane heading its
         way) to `goal` (x, y); None if there is none (or the start or the destination is off the roads).
-        heuristic False: plain Dijkstra (the same route, more lanes looked at; for the tests)."""
+        heuristic False: plain Dijkstra (the same route, more lanes looked at; for the tests). ahead: a destination
+        on the start lane counts only this far past the start."""
         town, lanes = self.town, self.town.lanes
         if not isinstance(start, LanePos):
             near = self.snap(start[:2], heading=float(start[2]))
@@ -250,8 +258,7 @@ class TownNavMap:
             L = lanes[lid]
             v = L.speed_limit
             sg = goals.get(lid)
-            ahead = MIN_AHEAD if parent < 0 else 0.0
-            if sg is not None and sg >= entry + ahead:
+            if sg is not None and sg >= entry + (ahead if parent < 0 else 0.0):
                 push(g + (sg - entry) / v, lid, sg, s_lo, li, [], final=True)
             for add2, nxt, e2, lo2, c2, _, leave in self._expand(lid, s_lo):
                 if (nxt, round(e2, 2)) in closed:
@@ -303,6 +310,96 @@ class TownNavMap:
         mans.append(Maneuver("arrive", float(r.s_end), g_xy))
         return NavRoute(mans, tuple(float(v) for v in goal), g_xy, int(g_lane), float(cost), float(r.s_end - r.s_start),
                         "town", r)
+
+
+# ---------------------------------------------------------------------- following another map's route
+MATCH_BEARING = math.radians(45.0)    # a junction exit is the map's when it leaves the junction in about the map
+#                          path's direction there (from the junction's middle to MATCH_PROBE m into the exit's lane, and
+#                          the map path over as far from its point nearest that middle) ...
+MATCH_D = 25.0           # m: ... and that point of its lane is this close to the map path
+MATCH_PROBE = 12.0       # m into the exit's lane
+DIVERGE_D = 18.0         # m: the world's lane this far from the map path: the map went another way (a road the world
+#                          does not have, or a junction it does not)
+MATCH_GOAL_D = 15.0      # m: the destination meets the world's lane this close to the map's destination
+MATCH_STEP = 4.0         # m between the points of a lane compared with the map path
+
+
+def _wrap(a):
+    return (a + math.pi) % (2.0 * math.pi) - math.pi
+
+
+def follow_map_route(tnav, mr, cur, entry, s_lo, ahead=0.0):
+    """Follow a route planned on another map (mr: its line mr.path, its destination mr.goal_xy, in the town's
+    metres) on the town's lanes, from road lane `cur` entered at lane-local `entry` (lane changes from s_lo on):
+    along each lane, then at its end the move (TownNavMap._expand) whose next lane, MATCH_PROBE m in, runs nearest
+    the map path. Returns (the lanes added, end): end ("goal", lane, s, s_lo) where the destination meets the lane
+    (`ahead`: on the first lane, only this far past entry), or (kind, lane, s, s_lo, u) where the world could not
+    follow (u: arc length of the map path there): "junction" (no exit near the map path), "road" (the map path left
+    the lane), "dead_end" (no move)."""
+    lanes = tnav.town.lanes
+    P, U = mr.path, mr.path.length
+    g = np.asarray(mr.goal_xy, float)
+    added = []
+    u, _ = P.project(lanes[cur].poly.interp(entry), 0.0, min(U, 60.0))
+    for _ in range(100000):
+        L = lanes[cur]
+        sg, _ = L.poly.project(g)
+        cand = float(np.hypot(*(L.poly.interp(sg) - g))) <= MATCH_GOAL_D and sg >= entry + ahead
+        ss = np.arange(entry, L.length, MATCH_STEP).tolist() + [L.length]
+        if cand:
+            ss = sorted(set(ss + [float(sg)]))
+        for s in ss:
+            p = L.poly.interp(s)
+            uu, _ = P.project(p, max(0.0, u - 5.0), u + 40.0)
+            if float(np.hypot(*(P.interp(uu) - p))) > DIVERGE_D:
+                return added, ("road", cur, float(s), max(s_lo, float(s)), u)
+            u = max(u, uu)
+            if cand and s >= sg and u >= U - 25.0:
+                return added, ("goal", cur, float(sg), s_lo)
+        moves = tnav._expand(cur, s_lo)
+        if not moves:
+            return added, ("dead_end", cur, float(L.length), s_lo, u)
+        c = tnav.town.junctions[L.end_junction].pos
+        uc, _ = P.project(c, u, min(U, u + 60.0))           # the map path's point nearest the junction's middle
+        pc = P.interp(uc)
+        probe = min(MATCH_PROBE, max(2.0, U - uc - 10.0))   # (not past the map's destination)
+        best = None
+        for add2, nxt, e2, lo2, _, _, _ in moves:
+            N = lanes[nxt]
+            q = N.poly.interp(min(e2 + probe, N.length))
+            r = float(np.hypot(*(q - c)))
+            m = P.interp(min(U, uc + r))
+            db = abs(_wrap(math.atan2(q[1] - c[1], q[0] - c[0]) - math.atan2(m[1] - pc[1], m[0] - pc[0])))
+            uq, _ = P.project(q, u, min(U, u + 80.0))
+            dq = float(np.hypot(*(P.interp(uq) - q)))
+            change = lanes[add2[0]].kind == "road"               # a change into a sibling first
+            key = (math.degrees(db) + dq + (0.5 if change else 0.0), db, dq)
+            if best is None or key < best[0]:
+                best = (key, add2, nxt, e2, lo2)
+        (_, db, dq), add2, nxt, e2, lo2 = best
+        if db > MATCH_BEARING or dq > MATCH_D:
+            return added, ("junction", cur, float(L.length), s_lo, u)
+        added.extend(add2)
+        cur, entry, s_lo, ahead = nxt, e2, lo2, 0.0
+    raise RuntimeError("follow_map_route: no end")
+
+
+NAV_MAPS = ("town", "osm")
+
+
+def nav_map_of(town, kind="town"):
+    """The navigation map `kind` of a town, kept on the town (the OSM one takes a moment to build): "town"
+    (TownNavMap, the town's own lanes) or "osm" (keisim/osm_navmap.py OsmNavMap, towns from realworld.osm_town)."""
+    maps = town.__dict__.setdefault("_nav_maps", {})
+    if kind not in maps:
+        if kind == "town":
+            maps[kind] = TownNavMap(town)
+        elif kind == "osm":
+            from .osm_navmap import OsmNavMap
+            maps[kind] = OsmNavMap(town)
+        else:
+            raise ValueError(f"nav_map {kind!r}: one of {NAV_MAPS}")
+    return maps[kind]
 
 
 # ---------------------------------------------------------------------- routes for episodes
