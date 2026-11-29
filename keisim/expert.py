@@ -938,6 +938,14 @@ class Expert:
             if v_r < target:
                 target, reason = v_r, "bicycle"
 
+        # --- the destination (KeiEnv.reset(stop_at_goal=True), navigation P3): the ego's centre stops at the route's
+        # end. Before the 止まれ and light rules, so that their speed-independent targets (ss_go, target_nolight)
+        # keep it and the counterfactual labels (keipilot.data.target_for_speed) stop there too
+        if getattr(env, "stop_at_goal", False):
+            v_g = stop_profile(route.s_end - s, self.B_COMF)
+            if v_g < target:
+                target, reason = v_g, "goal"
+
         # --- 止まれ (Town.from_graph: the minor road's approaches to priority crossings, Lane.stop_sign_s). The ego
         # stops with its front bumper STOP_SIGN_MARGIN before the painted line (the line stays in the camera's view),
         # once: after standing there (or up to STOP_SIGN_OVER past the line, if it rolled over it) the line no longer

@@ -220,7 +220,7 @@ def run_route(job):
                         via_right=bool(args.get("via_right", False)), via_nav=bool(args.get("via_nav", False)),
                         nav_map=args.get("nav_map", "town"), reroute=bool(args.get("reroute", False)),
                         map_error=args.get("map_error") or None, map_seed=int(args.get("map_seed", 0)),
-                        guide=args.get("guide", "route"))
+                        guide=args.get("guide", "route"), stop_at_goal=bool(args.get("stop_at_goal", False)))
     except NoRouteError as ex:        # --map_error: the map with errors has no route for this trip (a failure too)
         return {"town": town, "episode": ep, "status": "no_route", "RC": 0.0, "IS": 1.0, "DS": 0.0, "infractions": [],
                 "time": 0.0, "distance": 0.0, "route_length": 0.0, "off_lane_ratio": 0.0, "steps": 0, "wall": 0.0,
@@ -263,7 +263,7 @@ def run_route(job):
             mp_ = None
         else:
             action, mp_ = agent.act(obs.get("rgbs", obs["rgb"]), obs["command"], obs["target_point"], e.v, dt,
-                                    with_seg=video is not None)
+                                    with_seg=video is not None, route=obs["route_pts"], goal_d=obs["goal_d"])
         plan = env.plan
         log.append((round(env.elapsed, 1), round(float(env.s_ego), 1), round(float(e.v), 2), plan["reason"],
                     int(plan["tl_state"]), None if mp_ is None else int(mp_["tl"]),
@@ -317,6 +317,10 @@ def run_route(job):
             m["nav"].update({"source": nv.source, "map_events": len(nv.events)})
             if env.trip is not None:          # the trip as planned on the town's own lanes: how much longer the map's
                 m["nav"]["length_ratio"] = round(nv.length / max(env.trip.length, 1e-6), 3)
+        if args.get("reroute"):   # --reroute 1: plans from where the car went off its route
+            m["nav"]["reroutes"] = env.reroutes
+        if env.stop_at_goal:      # --stop_at_goal 1: where the car stood at the end, m past the destination (or the end)
+            m["nav"]["stop_err"] = env.stop_err
     if env.guide_log:             # --guide map: how far the map's guidance was from the world route's, every step
         g = np.asarray(env.guide_log, float)
         m["guide"] = {"steps": len(g), "tp_err_mean": round(float(g[:, 0].mean()), 2),
@@ -324,8 +328,6 @@ def run_route(job):
                       "tp_err_max": round(float(g[:, 0].max()), 2),
                       "angle_p95": round(float(np.percentile(g[:, 1], 95)), 2),
                       "cmd_wrong": round(float(g[:, 2].mean()), 4)}
-        if args.get("reroute"):   # --reroute 1: plans from where the car went off its route
-            m["nav"]["reroutes"] = env.reroutes
     if env.world.peds.cw_on:      # crosswalks at signals: s the expert's plan gave way at a zebra (whoever drove)
         m["crosswalk_yield_s"] = round(sum(1 for x in log if x[3] == "crosswalk") * dt, 1)
     pk = env.world.parked
@@ -492,6 +494,11 @@ def summarize(results):
                     **({"reroutes": int(sum(len(x["reroutes"]) for x in nav)),
                         "routes_rerouted": int(sum(bool(x["reroutes"]) for x in nav))}
                        if any("reroutes" in x for x in nav) else {})}
+        se = [abs(x["stop_err"]) for x in nav if x.get("stop_err") is not None]
+        if any("stop_err" in x for x in nav):        # --stop_at_goal 1: how far from the destination the cars stood
+            s["nav"].update({"stop_err_mean": round(float(np.mean(se)), 2) if se else None,
+                             "stop_err_max": round(float(max(se)), 2) if se else None,
+                             "overshoot": int(sum(r["status"] == "overshoot" for r in results))})
     gd = [r["guide"] for r in results if "guide" in r]
     if gd:                        # --guide map: the map's guidance against the world route's (means over the routes)
         s["guide"] = {k: round(float(np.mean([x[k] for x in gd])), 4)
@@ -589,6 +596,10 @@ def main():
     ap.add_argument("--reroute", type=int, default=0, choices=[0, 1],
                     help="routes to a destination: a car off its route gets a new route from the road it is on "
                          "instead of the episode ending (route_deviation); suffix _reroute")
+    ap.add_argument("--stop_at_goal", type=int, default=0, choices=[0, 1],
+                    help="routes to a destination: the car stops there, and a route is a success once it stands "
+                         "within 3 m of it (KeiEnv.reset stop_at_goal; navigation P3; models with the route input "
+                         "learn it from collect.py --nav_prob); the results get nav.stop_err; suffix _stop")
     ap.add_argument("--rig", default=None, choices=list(CAMERA_RIGS),
                     help="camera rig (keisim CAMERA_RIGS); default: the model's (front for the expert)")
     ap.add_argument("--ego_patience", type=float, default=0.0,
@@ -697,6 +708,8 @@ def main():
             setattr(args, k, v)
     if (map_error_tag(args.map_error) or args.guide == "map") and not args.via_nav:
         ap.error("--map_error and --guide map are for routes to a destination: add --via_nav 1 (or --suite nav)")
+    if args.stop_at_goal and not args.via_nav:
+        ap.error("--stop_at_goal is for routes to a destination: add --via_nav 1 (or --suite nav)")
     if args.tag:
         tag = args.tag
     elif args.agent == "expert":
@@ -752,6 +765,7 @@ def main():
         ("" if args.nav_map == "town" else f"_nav{args.nav_map}") + ("_reroute" if args.reroute else "") + \
         (f"_me{map_error_tag(args.map_error)}" if map_error_tag(args.map_error) else "") + \
         (f"_ms{args.map_seed}" if args.map_seed else "") + ("_guidemap" if args.guide == "map" else "") + \
+        ("_stop" if args.stop_at_goal else "") + \
         (f"_delay{args.expert_delay:g}" if args.expert_delay else "") + \
         ("_act" if args.expert_delay and args.expert_delay_mode == "action" else "")
     # the failure logs of a run at another route length go to a folder of their own: the routes keep their town and
@@ -779,6 +793,7 @@ def main():
          **({"map_error": str(MapError.parse(args.map_error))} if map_error_tag(args.map_error) else {}),
          **({"map_seed": args.map_seed} if args.map_seed else {}),
          **({"guide": args.guide} if args.guide != "route" else {}),
+         **({"stop_at_goal": True} if args.stop_at_goal else {}),
          "npc_past_line": int(args.npc_past_line), "npc_sweep": bool(args.npc_sweep), "npc_axles": bool(args.npc_axles),
          "box_fix": bool(args.box_fix), "bike_defer": bool(args.bike_defer), "bike_hook": bool(args.bike_hook),
          "crosswalks": args.crosswalks,

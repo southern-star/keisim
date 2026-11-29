@@ -14,6 +14,10 @@ plan (the road that is not there), from it on the plan made there (NavRoute.map_
 
 A map with an error in its geometry (navmap.MapError shift) gives each point it is asked for that far off
 (ShiftField): the car, which knows where it is (GPS), steers for a target point in the wrong place.
+
+The route ahead (navigation P3, route_ahead, goal_dist) is the map's line as the map has it: a car with a shifted map
+finds its place on the shifted line (by its GPS position) and measures the distance to the destination along it, so
+the destination is where the map has it, ahead or behind the true one.
 """
 from __future__ import annotations
 
@@ -22,10 +26,13 @@ import math
 import numpy as np
 
 from .config import CMD_STRAIGHT
+from .geometry import Polyline
 from .route import TURN_TO_CMD
 
 TP_PAST_EXIT = 4.0       # m: as route.Route.target_point_world, the target point this far past the junction's exit
 TRACK_BACK, TRACK_AHEAD = 4.0, 25.0    # m: the car's place on the map's line is looked for this far back / ahead
+SHIFT_STEP = 2.0         # m: a shifted map's line, its points this far apart (the shift is smooth over ~300 m)
+SHIFT_WINDOW = 40.0      # m: the car's place on it is looked for this far from its place on the map's own line
 
 
 class MapGuidance:
@@ -41,6 +48,8 @@ class MapGuidance:
         self.shift = shift
         self.i = 0
         self.u = None            # the car's arc length on the map's line of plan i
+        self._lines = {}         # shifted maps: plan index -> the line as the map has it (route_ahead)
+        self.u_shift = None      # ... and the car's arc length on it
 
     @property
     def plan(self):
@@ -55,6 +64,20 @@ class MapGuidance:
         lo, hi = (0.0, 60.0) if self.u is None else (self.u - TRACK_BACK, self.u + TRACK_AHEAD)
         hi = min(P.length, hi)
         self.u, _ = P.project(np.asarray(xy, float), min(max(0.0, lo), hi), hi)
+        if self.shift is not None:
+            L = self.line()
+            lo, hi = max(0.0, self.u - SHIFT_WINDOW), min(L.length, self.u + SHIFT_WINDOW)
+            self.u_shift, _ = L.project(np.asarray(xy, float), min(lo, hi), hi)
+
+    def line(self):
+        """The map's line of the current plan as the map has it (shifted; the plan's own path without a shift)."""
+        if self.shift is None:
+            return self.plan.path
+        if self.i not in self._lines:
+            P = self.plan.path
+            p = P.interp(np.append(np.arange(0.0, P.length, SHIFT_STEP), P.length))
+            self._lines[self.i] = Polyline(p + self.shift(p))
+        return self._lines[self.i]
 
     def next_decision(self):
         """(path s at the node, turn, node radius) of the next junction with a choice the car has not left, or None."""
@@ -76,6 +99,24 @@ class MapGuidance:
         if self.shift is None or true:
             return p
         return p + self.shift(p)
+
+    def _on_line(self, true=False):
+        if self.shift is None or true:
+            return self.plan.path, (0.0 if self.u is None else self.u)
+        return self.line(), (0.0 if self.u_shift is None else self.u_shift)
+
+    def route_ahead(self, ds, true=False):
+        """Points (town frame, (n, 2)) of the map's line ds m (n,) along it from where the car is on it, the last
+        ones at the map's destination where it ends sooner: as the map has them (line()), or `true`: without its error
+        in geometry."""
+        L, u = self._on_line(true)
+        return L.interp(np.minimum(u + np.asarray(ds, float), L.length))
+
+    def goal_dist(self, true=False):
+        """Metres along the map's line (as the map has it, or `true`) from where the car is on it to the map's
+        destination."""
+        L, u = self._on_line(true)
+        return max(0.0, L.length - u)
 
 
 def route_command(route, s):

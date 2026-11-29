@@ -6,7 +6,7 @@ from collections import OrderedDict
 
 import numpy as np
 
-from .config import EnvConfig, TL_RED
+from .config import ROUTE_PTS, ROUTE_STEP, EnvConfig, TL_RED
 from .control import PlanFollower
 from .expert import Expert
 from .geometry import world_to_local
@@ -25,6 +25,9 @@ CW_FAIL = 1.5      # s: crosswalks at signals: the ego's front entering a zebra 
 #                    gets there within this long (Pedestrians.crosswalk_blocked) is a "crosswalk" infraction
 REJOIN_D = 2.0     # m: reset(reroute=True): off its route, the car is on a road lane this close to it (heading its way)
 REJOIN_AHEAD = 5.0  # m: ... and the route planned from there ends at a destination at least this far along that lane
+GOAL_TOL = 3.0     # m: reset(stop_at_goal=True): the car arrives standing (below GOAL_STAND_V) with its centre this close
+GOAL_STAND_V = 0.1  # m/s   to the destination along the route ...
+GOAL_PAST = 10.0   # m: ... and the episode ends ("overshoot") when its centre gets this far past it
 
 
 class TownAssets:
@@ -111,7 +114,7 @@ class KeiEnv:
     # ------------------------------------------------------------------ reset
     def reset(self, town_seed=0, episode_seed=None, route_length=None, weather=None, render=True, via_ramp=False,
               route=None, via_right=False, via_nav=False, goal=None, nav_map="town", reroute=False, map_error=None,
-              map_seed=0, guide="route"):
+              map_seed=0, guide="route", stop_at_goal=False):
         """town_seed: a procedural town's seed, or a Town (keisim/realworld.py) to drive in. via_ramp: a route that
         takes one of the town's ramps (route.ramp_route; towns without ramps: a random route). via_right: a route
         that starts before a signalised right turn across two or more oncoming lanes (route.right_turn_route; none
@@ -126,7 +129,10 @@ class KeiEnv:
         guide: where the model's command and target point come from, "route" (the world's route, as always) or "map"
         (the map's route, keisim/guidance.py; self.guide_log: how far that is from the world's). reroute: when the car
         leaves a route to a destination (route_deviation), plan again from the road it is on instead of ending the
-        episode (self.reroutes)."""
+        episode (self.reroutes). stop_at_goal (navigation P3; a route to a destination only): the expert stops the
+        car at the destination, and the episode ends there once the car stands within GOAL_TOL m of it (success) or
+        when it has driven GOAL_PAST m past it ("overshoot"); route_input() then gives the distance to it. Otherwise
+        the episode ends as the car passes the route's end, as always."""
         cfg = self.cfg
         self.assets = get_assets(town_seed, cfg)
         town = self.assets.town
@@ -137,6 +143,8 @@ class KeiEnv:
         self.nav = self.nav0 = self.trip = self._guide = None
         self.reroutes, self._reroute, self._done_before = [], bool(reroute), 0.0
         self.guide_log = []
+        self.stop_at_goal = bool(stop_at_goal)
+        self.stop_err = None              # stop_at_goal: where the car stood at the end, m past the destination
         if guide not in ("route", "map"):
             raise ValueError(f"guide {guide!r}: 'route' or 'map'")
         if route is not None:
@@ -163,6 +171,8 @@ class KeiEnv:
                 ramp_route(town, rng, L) if via_ramp and town.ramps else random_route(town, rng, L)
         if guide == "map" and self._guide is None:
             raise ValueError("guide='map' needs a route to a destination (via_nav or goal) on a road-level map")
+        if self.stop_at_goal and self.nav is None:
+            raise ValueError("stop_at_goal needs a route to a destination (via_nav or goal)")
         p = self.route.poly.interp(self.route.s_start)
         h = float(self.route.poly.heading(self.route.s_start))
         self.world = World(town, cfg, rng, (p[0], p[1], h), self.route)
@@ -222,6 +232,25 @@ class KeiEnv:
         pose = pose or self.world.ego.pose
         return world_to_local(self.target_point_world(), *pose)
 
+    def route_input(self, pose=None):
+        """The route ahead for a route-input model (navigation P3): (points (ROUTE_PTS, 2) float32 in the frame of
+        `pose` (the car's by default), goal_d float32). The points are ROUTE_STEP, 2 ROUTE_STEP, ... m along the route
+        from the car: the world's route (its lane's centre), or (guide="map") the map's line as the map has it. With
+        stop_at_goal they end at the destination (the rest at it) and goal_d is the distance to it along the route,
+        the world's or the map's; otherwise goal_d is inf (no destination to stop at) and the world's points go on
+        past the route's end as the route does."""
+        pose = pose or self.world.ego.pose
+        ds = ROUTE_STEP * np.arange(1, ROUTE_PTS + 1)
+        if self._guide is not None:
+            pts, goal_d = self._guide.route_ahead(ds), self._guide.goal_dist()
+        else:
+            r = self.route
+            end = r.s_end if self.stop_at_goal else r.poly.length
+            pts, goal_d = r.poly.interp(np.minimum(self.s_ego + ds, end)), max(0.0, r.s_end - self.s_ego)
+        if not self.stop_at_goal:
+            goal_d = math.inf
+        return world_to_local(pts, *pose).astype(np.float32), np.float32(goal_d)
+
     def _log_guide(self):
         """guide="map": how far the map's guidance is from the world route's, now (self.guide_log): (distance m
         between the target points, the angle deg between them seen from the car, the commands differ). The world's
@@ -271,10 +300,13 @@ class KeiEnv:
 
     def _obs(self):
         e = self.world.ego
+        route_pts, goal_d = self.route_input()
         obs = {
             "speed": e.v,
             "command": self.command(),
             "target_point": self.target_point(),
+            "route_pts": route_pts,              # route-input models (navigation P3)
+            "goal_d": goal_d,
             "expert": self.plan,
             "pose": e.pose,
             "t": self.elapsed,
@@ -376,7 +408,16 @@ class KeiEnv:
             if abs(self.lat) > cfg.route_deviation and not self._rejoin():
                 self._finish("route_deviation")
                 break
-            if self.progress >= self.route.s_end - 0.5:
+            if self.stop_at_goal:
+                past = self.s_ego - self.route.s_end
+                if e.v < GOAL_STAND_V and abs(past) <= GOAL_TOL:
+                    self.stop_err = round(float(past), 2)
+                    self._finish("success")
+                    break
+                if past > GOAL_PAST:
+                    self._finish("overshoot")
+                    break
+            elif self.progress >= self.route.s_end - 0.5:
                 self._finish("success")
                 break
             if self.world.t - self.last_progress_t > cfg.blocked_timeout:

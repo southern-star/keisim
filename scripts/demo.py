@@ -10,6 +10,8 @@
   python scripts/demo.py --agent expert --osm_town osm_nishioi --nav --nav_map osm --route 800   # planned on OSM
   python scripts/demo.py --agent model --ckpt runs/keipilot.pt --town 1010 --town_style twophase --nav --route 1200 \
       --nav_map road --map_error drop=0.2,shift=5 --guide map      # guided by a map with errors (blue: its line)
+  python scripts/demo.py --agent model --ckpt runs/keipilot_nav1/last.pt --town 1010 --town_style twophase --nav \
+      --route 1200 --stop_at_goal      # stopping at the destination (yellow: the route ahead a route-input model gets)
 """
 from __future__ import annotations
 
@@ -83,6 +85,8 @@ def main():
     ap.add_argument("--guide", default="route", choices=["route", "map"],
                     help="the command and target point: from the world's route, or from the map's (keisim/guidance.py; "
                          "the video draws the map's line ahead in blue)")
+    ap.add_argument("--stop_at_goal", action="store_true",
+                    help="with a destination: stop there (navigation P3; the episode ends standing at it)")
     ap.add_argument("--reroute", action="store_true",
                     help="--goal / --goal_latlon / --nav: off the route, plan again from the road the car is on")
     args = ap.parse_args()
@@ -131,7 +135,8 @@ def main():
     try:
         obs = env.reset(town_seed=town, episode_seed=args.episode, route_length=args.route, weather=args.weather,
                         via_nav=args.nav, goal=goal, nav_map=args.nav_map, reroute=args.reroute,
-                        map_error=args.map_error, map_seed=args.map_seed, guide=args.guide)
+                        map_error=args.map_error, map_seed=args.map_seed, guide=args.guide,
+                        stop_at_goal=args.stop_at_goal)
     except ValueError as e:                 # a destination off the roads (or none reachable)
         ap.error(str(e))
     if env.nav is not None:
@@ -170,7 +175,8 @@ def main():
             lines = info_lines(e.v, plan["target_speed"], obs["command"], tl_gt=plan["tl_state"], reason=plan["reason"])
             title = "privileged expert"
         else:
-            action, mp = agent.act(obs.get("rgbs", obs["rgb"]), obs["command"], obs["target_point"], e.v, dt, with_seg=True)
+            action, mp = agent.act(obs.get("rgbs", obs["rgb"]), obs["command"], obs["target_point"], e.v, dt, with_seg=True,
+                                   route=obs["route_pts"], goal_d=obs["goal_d"])
             paths_cam = [(plan["path"], (80, 255, 80)), (mp["path"], (255, 80, 255))]
             seg_panel = colorize_seg(mp["seg"])
             lines = info_lines(e.v, mp["target_speed"], obs["command"], tl_pred=mp["tl"], tl_gt=plan["tl_state"],
@@ -183,9 +189,13 @@ def main():
             if g.shift is not None:
                 q = q + g.shift(q)
             paths_cam.append((world_to_local(q, *e.pose), (255, 170, 60)))
+        if agent is not None and agent.model.route_input:     # the route ahead a route-input model gets (yellow)
+            paths_cam.append((obs["route_pts"], (0, 230, 255)))
         lines.append(f"t={env.elapsed:5.1f}s  RC={env.metrics()['RC'] * 100:4.1f}%")
         if env.nav is not None:
-            lines.append(f"destination in {env.nav.remaining(env.s_ego):.0f} m")
+            lines.append(f"destination in {env.nav.remaining(env.s_ego):.0f} m"
+                         + (f" (the model's: {obs['goal_d']:.0f} m)" if env.stop_at_goal and agent is not None
+                            and agent.model.route_input else ""))
         bev = env.render_bev(paths=paths_cam)
         frame = compose_dashboard(obs["rgb"], bev, seg_panel, lines, cam=cam, pose=e.pose, paths=paths_cam, title=title)
         x = 640                                 # camera rigs: the main view is the first camera, the others small at its top right

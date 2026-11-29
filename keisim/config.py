@@ -39,6 +39,9 @@ TL_NAMES = ["red", "yellow", "green", "none"]
 # High-level navigation commands
 CMD_LEFT, CMD_STRAIGHT, CMD_RIGHT = 0, 1, 2
 CMD_NAMES = ["left", "straight", "right"]
+# navigation P3 (docs/navigation.md): the route ahead a route-input model gets besides the command and target point
+# (KeiEnv.route_input): ROUTE_PTS points ROUTE_STEP m apart along the route from the car, in the car's frame
+ROUTE_PTS, ROUTE_STEP = 10, 5.0
 
 
 @dataclass

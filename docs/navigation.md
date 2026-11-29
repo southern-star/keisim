@@ -15,7 +15,11 @@ P2 (同じ日に足しました) では、わざと誤差を入れた地図で�
 どの町でも、町そのものの道路から誤差のない地図を作り、そこに形のずれ、抜けた道、一方通行の間違いを入れます。
 今のモデルが地図の誤差にどこまで耐えるかを、同じ出発点と目的地で、誤差のない地図と比べて測るためのものです。学習はしません。
 
-既定はオフです。オフのとき、今までの街、エピソード、ラベルは変わりません (7 章)。
+P3 (同じ日に足しました) では、モデルの入力を広げて、目的地で止まれるようにします (6 章)。
+コマンドと目標点に加えて、車から見たルートの形 (50 m 先までの 10 点) と、目的地までの距離をモデルに渡します。
+エキスパートは目的地で止まり、そのデータで学習します。ここで初めて再学習が要ります。学習の回のスクリプトはありますが、まだ走らせていません。
+
+既定はオフです。オフのとき、今までの街、エピソード、ラベルは変わりません (8 章)。
 
 ## 1. 使い方
 
@@ -44,6 +48,8 @@ nr.to_dict(proj=town.proj)                          # 経路と案内 (緯度経
 - `map_error="shift=5,drop=0.1,oneway=0.1"`、`map_seed=0`: `"road"` か `"osm"` の地図に誤差を入れます (5.2 節)。
 - `guide="map"`: モデルへのコマンドと目標点を、町の車線のルートからではなく、地図のルートから作ります (5.3 節)。既定は `"route"` (今までどおり)。
 - `reroute=True`: 車がルートを外れたら (`route_deviation`)、エピソードを終わらせずに、いま走っている道から同じ目的地へのルートを選び直します (4.4 節)。
+- `stop_at_goal=True`: エキスパートが目的地で止まり、止まったところでエピソードが終わります (6.2 節)。
+- `obs["route_pts"]`、`obs["goal_d"]` (`env.route_input()`): ルートの入力のあるモデルに渡す、車から見たルートの形と目的地までの距離 (6.1 節)。
 
 ```python
 from keisim.osm_navmap import OsmNavMap
@@ -61,6 +67,10 @@ bad.report()                          # 入れた誤差 (dropped、oneway_wrong)
 env.reset(town_seed=town, via_nav=True, nav_map="road", map_error="drop=0.1", guide="map")
 env.command(), env.target_point()     # 地図から。エキスパートは今までどおり町の車線のルートを走る
 env.guide_log                         # 毎ステップ: 町の車線のルートからの目標点の距離 (m)、車から見た角度 (°)、コマンドが違うか
+
+obs = env.reset(town_seed=town, via_nav=True, stop_at_goal=True)   # P3: 目的地で止まる
+obs["route_pts"], obs["goal_d"]       # 5、10、…、50 m 先のルートの点 (車から見た座標、10 × 2) と、目的地までの距離 (m)
+agent.act(rgb, obs["command"], obs["target_point"], v, dt, route=obs["route_pts"], goal_d=obs["goal_d"])
 ```
 
 ### スクリプト
@@ -69,7 +79,7 @@ env.guide_log                         # 毎ステップ: 町の車線のルー�
 python scripts/demo.py --agent expert --osm_town osm_sapporo --goal_latlon 43.0905 141.3700   # 札幌で、緯度経度の目的地へ
 python scripts/demo.py --agent expert --town 1010 --town_style twophase --goal 300 450         # 町の座標 (m) の目的地へ
 python scripts/demo.py --agent expert --town 1010 --town_style twophase --nav --route 1200     # ランダムな目的地へ
-python scripts/evaluate.py --agent expert --rig front --suite nav                              # 評価スイート (6 章)
+python scripts/evaluate.py --agent expert --rig front --suite nav                              # 評価スイート (7 章)
 python scripts/evaluate.py --agent expert --rig front --osm_town osm_sapporo --via_nav 1 --route_length 800
 python scripts/evaluate.py --agent expert --rig front --osm_town osm_nishioi --via_nav 1 --nav_map osm --route_length 800   # P1
 python scripts/evaluate.py --agent model --ckpt runs/keipilot.pt --osm_town osm_sapporo --via_nav 1 --reroute 1           # 外れたら選び直す
@@ -80,6 +90,14 @@ python scripts/navmap_suite.py --agent model --ckpt runs/keipilot.pt --osm_town 
 python scripts/evaluate.py --agent model --ckpt runs/keipilot.pt --suite nav --nav_map road --guide map --map_error drop=0.1
 python scripts/demo.py --agent model --ckpt runs/keipilot.pt --town 1010 --town_style twophase --nav --route 1200 \
     --nav_map road --map_error drop=0.2,shift=5 --guide map                                    # 青い線が地図の線
+# P3: ルートの形と、目的地で止まること (6 章)
+python scripts/collect.py --rig wide_narrow --route_input 1 --nav_prob 0.7 --map_guide 0.3 --map_error shift=3,drop=0.05 --out data/nav
+python scripts/train.py --data data/nav ... --init runs/keipilot_mc14/last.pt --route_input --out runs/keipilot_nav1
+python scripts/evaluate.py --agent expert --rig front --suite nav --stop_at_goal 1               # 目的地で止まる
+python scripts/navmap_suite.py --agent model --ckpt runs/keipilot_nav1/last.pt --stop_at_goal
+python scripts/demo.py --agent model --ckpt runs/keipilot_nav1/last.pt --town 1010 --town_style twophase --nav --route 1200 \
+    --stop_at_goal                                                                             # 黄色がモデルに渡すルートの点
+bash docs/multicam/rounds/nav1.sh                                                              # 学習の回 (mc14 → nav1 → nav2)
 ```
 
 評価の結果の各ルートの `nav` には、着いたか (`arrived`) が入ります。
@@ -87,6 +105,7 @@ python scripts/demo.py --agent model --ckpt runs/keipilot.pt --town 1010 --town_
 `--map_error` の地図にルートがなかったルートは、`status` が `no_route` になります。
 `--guide map` では、地図からの案内が町の車線のルートからどれだけずれていたか (`guide`) も入ります。
 `--reroute 1` では、外れて選び直したところ (`reroutes`) も入ります。
+`--stop_at_goal 1` では、止まった位置の目的地からのずれ (`stop_err`、先が正) も入り、行き過ぎたルートは `status` が `overshoot` になります。
 まとめ (`summary.nav`、`summary.guide`) には、着いたルートの数と、それぞれの合計や平均が入ります。
 
 ### ブラウザ (パイロットモード)
@@ -102,13 +121,13 @@ python scripts/demo.py --agent model --ckpt runs/keipilot.pt --town 1010 --town_
 
 ナビゲーションの地図と、車が走る世界は、別のものとして扱います。
 
-| 層 | 役目 | P0 | P1 | P2 |
-|---|---|---|---|---|
-| NavMap | ルートを探すための地図 (道のつながり、形、コスト) | `TownNavMap`: 町そのものの車線グラフ | `OsmNavMap`: OSM のデータそのもの | `WorldRoadMap`: 町そのものの道路。`perturbed`: 誤差を入れた地図 |
-| Planner | 出発点から目的地までのルートを探す | `TownNavMap.plan`: A* | `RoadNavMap.plan_map`: A* (規制つき) | 同じ |
-| NavRoute | 地図によらないルート: 経路、案内 (曲がり方と出口の向き)、目的地 | `NavRoute`、`Maneuver` | 同じ。地図の上のルートは `MapRoute` | 同じ |
-| Matcher | NavRoute を、世界の車線の上の `Route` に当てはめる | なし (TownNavMap では地図が世界そのもの) | `navigation.follow_map_route` | 同じ |
-| Guidance | NavRoute と自車の位置から、モデルへの入力を作る | 今までどおり `Route.command` と `Route.target_point_world` | 同じ | `guidance.MapGuidance`: 地図のルートから (`guide="map"`) |
+| 層 | 役目 | P0 | P1 | P2 | P3 |
+|---|---|---|---|---|---|
+| NavMap | ルートを探すための地図 (道のつながり、形、コスト) | `TownNavMap`: 町そのものの車線グラフ | `OsmNavMap`: OSM のデータそのもの | `WorldRoadMap`: 町そのものの道路。`perturbed`: 誤差を入れた地図 | 同じ |
+| Planner | 出発点から目的地までのルートを探す | `TownNavMap.plan`: A* | `RoadNavMap.plan_map`: A* (規制つき) | 同じ | 同じ |
+| NavRoute | 地図によらないルート: 経路、案内 (曲がり方と出口の向き)、目的地 | `NavRoute`、`Maneuver` | 同じ。地図の上のルートは `MapRoute` | 同じ | 同じ |
+| Matcher | NavRoute を、世界の車線の上の `Route` に当てはめる | なし (TownNavMap では地図が世界そのもの) | `navigation.follow_map_route` | 同じ | 同じ |
+| Guidance | NavRoute と自車の位置から、モデルへの入力を作る | 今までどおり `Route.command` と `Route.target_point_world` | 同じ | `guidance.MapGuidance`: 地図のルートから (`guide="map"`) | `KeiEnv.route_input`: ルートの形と目的地までの距離も (`route_input`) |
 
 地図と世界を分ける理由は、地図はいつか必ず現実とずれるからです。
 
@@ -227,7 +246,7 @@ P1 の OSM の地図は、西大井では道の 4 割が町にありません (4
 - 車線、車線変更、右折専用車線、ランプは知りません。道路の地図が知っていることだけです。
 - OSM の地図と同じ `RoadNavMap` なので、ルートの選び方 (4.2 節) も、町の車線でたどる部分 (4.3 節) も同じです。
 
-誤差のない地図で選んだルートは、町の車線で選んだルート (P0) とほとんど同じです (6 章)。
+誤差のない地図で選んだルートは、町の車線で選んだルート (P0) とほとんど同じです (7 章)。
 違うのは、コストがほとんど同じ 2 本のルートの、どちらを選ぶかだけです。
 地図は車線変更や接続車線の長さを知らないので、コストが少し違うためです。
 
@@ -242,7 +261,7 @@ P1 の OSM の地図は、西大井では道の 4 割が町にありません (4
 | `oneway=割合` | 一方通行の間違い。その割合までの道で、両方向の道を一方通行に (向きはランダム)、一方通行の道を両方向にする |
 
 - 形のずれは、地図からモデルへ出る目標点だけに足します。GPS で自分の位置を知っている車が、ずれた地図の上の点を目指すのと同じです。道のつながりと曲がり方はずれで変わらないので、ルートを選ぶところと、町の車線でたどるところでは足しません。
-- 抜けた道と一方通行の間違いは、ランダムな順に 1 つずつ入れます。入れると地図が切れるもの (U ターンせずに走って、行けない道や戻れない道ができるもの。行き止まりができるものも) は入れません。本物の地図には、そういう誤差はめったにないためです。入れなかった数は `report()` の `skipped` です。そのため、入る誤差は頼んだ割合より少なくなります (6 章)。
+- 抜けた道と一方通行の間違いは、ランダムな順に 1 つずつ入れます。入れると地図が切れるもの (U ターンせずに走って、行けない道や戻れない道ができるもの。行き止まりができるものも) は入れません。本物の地図には、そういう誤差はめったにないためです。入れなかった数は `report()` の `skipped` です。そのため、入る誤差は頼んだ割合より少なくなります (7 章)。
 - 出発点と目的地の道には誤差を入れません (`RoadNavMap.for_trip`)。車は地図が知っている道から案内を始めますし、目的地は地図の上の住所だからです。
 - 同じ町と `map_seed` なら、同じ地図です。ほかの誤差が同じなら、割合を大きくした地図は、小さい割合の誤差をすべて含みます。形のずれも、大きさが違うだけで同じ形です。
 
@@ -293,7 +312,61 @@ P1 の `nav_map="osm"` も、P2 からはこう引きます。
 表の列は、着いた数、DS、RC、地図にルートがなかった数、選び直しのあったルートの数、町の車線で選んだルートに比べた長さ、目標点のずれ (平均と 95 パーセンタイル、m)、車から見た角度 (95 パーセンタイル)、コマンドが違った時間の割合です。
 `route` と `map` の差が「道路の地図で案内すること」そのものの影響、`map` とほかの条件の差が地図の誤差の影響です。
 
-## 6. 確かめたこと
+## 6. ルートの形と、目的地で止まること (P3、`KeiEnv.route_input`、`stop_at_goal`)
+
+今のモデルが知っているのは、次に曲がる交差点のコマンドと、その出口の少し先の目標点だけです。
+そのため、2 つ先の曲がり方も、目的地がどこかも分かりません。P0 から、KeiSim の評価は目的地を通ったところで終わり、ブラウザでは車は目的地を通り過ぎて走り続けていました。
+P3 では、モデルにルートの形と目的地までの距離を足して、目的地で止まることを学ばせます。コマンドと目標点は今までどおり渡します。
+
+### 6.1 ルートの形 (`route_input`)
+
+`env.route_input(pose)` (毎ステップの `obs["route_pts"]` と `obs["goal_d"]`) は、次の 2 つを返します。
+
+- **ルートの点**: 車の位置からルートに沿って 5、10、…、50 m 先の 10 点 (`ROUTE_PTS`、`ROUTE_STEP`、`keisim/config.py`) を、車から見た座標 (前が x、左が y) で。
+  - 50 m は、40 km/h で 4.5 秒です。次の交差点の出口と、その先の曲がり方まで入ります。
+  - 町の車線のルート (`guide="route"`) では、その車線の真ん中の線です。
+  - 地図からの案内 (`guide="map"`) では、地図の線 (道路の真ん中) を地図にあるとおりに使います。形のずれた地図では、車は GPS の位置で、ずれた線の上の自分の場所を見つけ、そこから測ります。そのため、目的地も地図にあるところ (本当の目的地の手前か先) になります。
+  - コマンドと目標点の作り方は P2 のままです。ずれた線を使うのは、ルートの点と目的地までの距離だけです。
+- **目的地までの距離** (`goal_d`、m): `stop_at_goal` のときだけ、ルートに沿った目的地までの距離です (町の車線のルート、または地図の線の上で)。
+  - 目的地より先の点は、目的地に重ねます。
+  - `stop_at_goal` でないとき (止まる目的地がないとき) は inf で、点はルートの終わりのさらに先まで続きます。ランダムなルートも同じです。
+
+`collect.py` の仮想カメラのフレームでは、目標点と同じく、そのカメラから見た座標で記録します。
+
+### 6.2 目的地で止まる (`stop_at_goal`)
+
+`env.reset(..., via_nav=True, stop_at_goal=True)` (`evaluate.py --stop_at_goal 1`):
+
+- エキスパートは、車の真ん中を目的地 (ルートの終わり) で止めます (理由は `"goal"`。止まれの線と同じ `stop_profile` で減速)。
+  - 止まれと信号の規則の前に入れたので、速度を変えたときの反実仮想のラベル (`target_nolight`、`ss_go`、`keipilot.data` の `target_for_speed`) でも止まります。
+- 目的地から 3 m 以内 (`GOAL_TOL`) で止まったら (0.1 m/s 未満)、成功で終わります。`env.stop_err` は、そのときの目的地からのずれ (m、先が正) です。
+- 目的地を 10 m (`GOAL_PAST`) 過ぎたら、`overshoot` で終わります。ルートは終わりまで走ったので、RC (と DS) は 1 のままです。止まれたかどうかは、`arrived` と `overshoot` で見ます。
+- 目的地のないルートでは使えません (`ValueError`)。ランダムなルートの終わりは、交差点の中のこともあるためです。
+- `stop_at_goal` でないときは、今までどおり、ルートの終わりを通ったところで成功です。
+
+### 6.3 モデル (`KeiPilot(route_input=True)`)
+
+- ルートの 10 点 (40 m で割って ±3 で切る、目標点と同じ) と、目的地までの距離の 4 つの特徴 (100 m (`GOAL_FAR`) で切った距離、exp(−d/8)、exp(−d/30)、100 m より近いか) を、小さな MLP (24 → 256 → 256) で条件のベクトルに足します。速度の入力と同じやり方です。
+- MLP の出力の層は 0 から始まります。そのため、ルートの入力のないチェックポイント (mc14 など) を読み込んだモデルは、ルートを渡しても渡さなくても、今までとまったく同じに走ります (`load_compatible`)。
+- ルートを記録していないフレーム (今までのデータ全部) では、学習する「分からない」のベクトル (`route_unknown`) を使います。今までのデータをそのまま混ぜて学習できます。
+- エージェント: `agent.act(..., route=obs["route_pts"], goal_d=obs["goal_d"])`。ルートの入力のないモデルは、渡されても使いません。`evaluate.py`、`demo.py`、`collect.py` の DAgger は渡します。`demo.py` は、渡したルートの点を黄色で描きます (`--stop_at_goal` で目的地で止まります)。
+- ブラウザのパイロット (ONNX) は、まだルートを渡しません。そのため `export_onnx.py` は、ルートの入力のあるモデルを書き出しません (書き出すと、黙ってルートなしで走るため)。
+
+### 6.4 データ、学習、評価
+
+- `collect.py --route_input 1`: どのフレームにも、ルートの点と目的地までの距離 (`route`、`goal_d`) を記録します。
+- `--nav_prob P`: エピソードのうち P の割合を、町の車線の上のランダムな目的地へ行って止まるエピソードにします (エキスパートの理由 `"goal"` = 12)。残りは今までどおりのランダムなルートで、ルートの入力は「目的地なし」(inf) です。モデルは、止まるときと、走り続けるときの両方を見ます。
+- `--map_guide P --map_error SPEC --map_seeds N`: 目的地へのエピソードのうち P の割合を、誤差を入れた町の道路の地図で案内します (P2 の `guide="map"`)。コマンド、目標点、ルートの点は地図から、エキスパートは町の車線を走ります。地図の誤差に慣れるためです。
+- `train.py --route_input`: ルートの入力のあるモデルを学習します。理由 `"goal"` のフレームはサンプリングの重みを 2 倍にします。検証では、目的地から 30 m 以内のフレームの速度の誤差 (`speedMAE(destination)`、`goal_speed_MAE`) も出します。
+- `evaluate.py --stop_at_goal 1` (`--via_nav 1` か `--suite nav` と): 結果の `nav` に `stop_err`、まとめに `stop_err_mean`、`stop_err_max`、`overshoot` が入ります。接尾辞は `_stop` です。
+- `navmap_suite.py --stop_at_goal`: 地図の誤差のスイートを、目的地で止まるようにして走らせます。フォルダーは `<タグ>_<スイート>_stop` で、表に「止まった位置のずれ (m)」と「行き過ぎ」の列が増えます。
+- 学習の回: [multicam/rounds/nav1.sh](multicam/rounds/nav1.sh)。
+  1. mc14 を、P2 のスイートと、目的地で止まるスイートで測ります。
+  2. データを集めます (2 現示、郊外、札幌の学習用の区画、KeiView。`--nav_prob 0.7 --map_guide 0.3 --map_error shift=3,drop=0.05`)。
+  3. mc14 にルートの入力を足して学習し (nav1)、その DAgger で nav2 を作ります。
+  4. どちらも、P2 のスイート (目的地で止まる)、西大井、町のスイート、札幌で測ります。
+
+## 7. 確かめたこと
 
 ### P0: Python (`tests/test_navigation.py`、9 本)
 
@@ -446,7 +519,36 @@ nav スイートの 20 本の出発点と目的地で、ルートを選び、町
 
 モデルの表は、ここではまだ作っていません (PyTorch がない環境で作ったため)。`python scripts/navmap_suite.py --agent model --ckpt runs/keipilot.pt` で、同じ形の表ができます。
 
-## 7. 今までのものを変えないこと
+### P3: Python (`tests/test_route_input.py`、6 本)
+
+PyTorch (CPU) を入れて、torch の要るテストも走らせました。
+
+- ルートの点が、町の車線のルートの 5 m おきの点を車から見たものであること。ずらしたカメラでは、そのカメラから見たものであること。目的地の近くで点が目的地に重なること。`stop_at_goal` でないとき `goal_d` が inf であること。
+- エキスパートが目的地から 0.5 m 以内で止まり、成功で終わること。`stop_at_goal` でなければ、同じルートを走ったまま通り過ぎること。止まらない車は `overshoot` になること。
+- 形のずれた地図では、ルートの点がずれた線の上に 5 m おきに並ぶこと。
+- ルートの入力のあるモデルが、ルートの入力のないチェックポイントから始めると、ルートを渡しても渡さなくても、出力が同じであること。
+- `collect.py --route_input 1 --nav_prob 1 --map_guide 0.5` のシャードにルートが入り、目的地の手前のフレームで速度のラベルが下がること。今までのシャードと混ぜると、そちらは「分からない」になり、学習の 1 ステップが通ること。
+- エージェントがルートの入力のあるモデルにルートを渡すこと。
+
+ほかに確かめたこと:
+
+- 既定 (`--route_input 0`、`--nav_prob 0`) の `collect.py` は、P2 のコードと同じシャードを書きます (2 現示の町、300 フレーム、半分は仮想カメラ。すべての欄がビット単位で同じ)。
+- ルートの入力のないモデルは、P2 のコードと同じ初期の重みになります (3 つの設定で、すべての重みが同じ)。
+- `train.py --route_input` を CPU で 4 ステップ: ルートの入力のないチェックポイントから始めて (新しい重みは `route_` の 5 つだけ)、ルートのあるデータとないデータを混ぜて学習できます。
+- すべてのテスト (PyTorch の要るものも): 163 本通り、9 本はスキップ (mc14 のチェックポイント、onnxruntime、Node.js がないもの)。最初に走らせたとき、`test_future_aux.py` の 2 本 (サンプルの欄が今までどおりか) が落ちました。今までのデータだけのときはサンプルにルートの欄を作らないように直し、そのテストのある 4 つのファイルと `test_keisim.py` のシャードのテストを走らせ直して通りました。
+- `train.py --route_input` は、今までのデータだけでも (サンプルにルートの欄がないので「分からない」)、混ぜたデータでも学習できます。
+
+### P3: エキスパートが目的地で止まるとき (`evaluate.py --agent expert --rig front --suite nav --stop_at_goal 1`)
+
+| 条件 | 着いた | DS | 平均の速さ | 止まった位置のずれ (平均、最大) | 行き過ぎ |
+|---|---|---|---|---|---|
+| 止まらない (P2 の `route`) | 20/20 | 1.00 | 15.8 km/h | – | – |
+| 目的地で止まる | 20/20 | 1.00 | 15.6 km/h | 0.28 m、1.62 m | 0 |
+
+- 19 本は目的地の 0.18〜0.23 m 手前で止まりました (`stop_profile` は 0.25 m 手前で 0 になります)。1 本は 1.62 m 手前です。
+- モデル (KeiPilot) での学習と評価は、まだしていません (6.4 節の `nav1.sh`)。
+
+## 8. 今までのものを変えないこと
 
 - `KeiEnv.reset` は、`via_nav` も `goal` も使わないとき、今までと同じ乱数を同じ順に引きます (ルートを作るところは同じコードです)。
 - `evaluate.py` の結果の `args` には、`--via_nav` を使ったときだけ `via_nav` が入ります。結果の各ルートの `nav` も同じです。
@@ -456,22 +558,35 @@ nav スイートの 20 本の出発点と目的地で、ルートを選び、町
 - 規制のファイルは `data/osm/<名前>.json` とは別なので、町は変わりません。`osm_town` は `town.osm` に `drop_kinds` と `cache` を足すだけです。
 - 評価の結果の各ルートの `nav` には、P1 から `arrived` が入ります。
 - P2 の `guide` の既定は `"route"` で、モデルへの入力は今までどおりです。`map_error` の既定は誤差なしです。
-- P2 から、`nav_map="osm"` のルートの出発点と目的地は、町の車線で選ぶときと同じように引きます (5.4 節)。P1 の OSM の評価 (6 章) とは、引くルートが違います。
-- P2 から、`arrived` は「完走して、ルートの終わりが頼んだ目的地から 30 m 以内」です (誤差のある地図は、目的地の隣の道へ案内することがあるため)。`evaluate.py` の目的地はいつも町の車線の上に引くので、町の車線のルートでは今までと変わりません。P1 の OSM の地図でも、西大井の 20 本でルートの終わりは目的地から 3.5 m 以内で、`arrived` は完走と同じでした (6 章)。
+- P2 から、`nav_map="osm"` のルートの出発点と目的地は、町の車線で選ぶときと同じように引きます (5.4 節)。P1 の OSM の評価 (7 章) とは、引くルートが違います。
+- P2 から、`arrived` は「完走して、ルートの終わりが頼んだ目的地から 30 m 以内」です (誤差のある地図は、目的地の隣の道へ案内することがあるため)。`evaluate.py` の目的地はいつも町の車線の上に引くので、町の車線のルートでは今までと変わりません。P1 の OSM の地図でも、西大井の 20 本でルートの終わりは目的地から 3.5 m 以内で、`arrived` は完走と同じでした (7 章)。
 - `osm_navmap.OsmNavMap` の中身は `navmap.RoadNavMap` に移しました。使い方は同じです (`turn_of` も残してあります)。
+- P3 の `stop_at_goal` の既定はオフです。オフのときは、エキスパートの計画もエピソードの終わり方も今までどおりです。
+- P3 から、`obs` に `route_pts` と `goal_d` が入ります。計算するだけで、シミュレーションの乱数は引きません。
+- `collect.py` の `--route_input 0` と `--nav_prob 0` (既定) では、シャードも乱数の引き方も今までどおりです (`--nav_prob 0` では乱数を引きません。7 章)。
+- ルートの入力のないモデルは、作りも初期の重みも今までどおりです (`route_input` の層は、頼んだときだけ最後に作ります)。`train.py` の理由 12 (`"goal"`) の重みは、今までのデータにはそのフレームがないので効きません。
+- `load_shards` と `DrivingDataset` は、ルートを記録したシャードがあるときだけ、`route` と `goal_d` の欄 (1 フレーム 84 バイト。記録していないシャードでは NaN) と、サンプルの `route`、`goal_d`、`route_known` を作ります。今までのデータだけなら、サンプルは今までどおりです。
+- `MapGuidance` のコマンドと目標点は P2 と同じです。ずれた線を使うのは、ルートの点と目的地までの距離だけです。
+- P2 で、`evaluate.py --reroute 1` の結果に `reroutes` が入らなくなっていました (地図からの案内の部分の中に入れてしまっていたため)。P3 で、P1 のときの場所に戻しました。
 
-## 8. このあと
+## 9. このあと
 
 - **P1** (済み、4 章): 生の OpenStreetMap から作る地図 (`OsmNavMap`) と規制、そのルートを世界の車線の上でたどる Matcher、ルートを外れたときの選び直し、評価の「目的地に着いたか」。
 - **P2** (済み、5 章): 町そのものの道路の地図 (`WorldRoadMap`)、わざと誤差を入れた地図 (形のずれ、抜けた道、一方通行の間違い)、地図からの案内 (`guide="map"`)、その評価スイート (`scripts/navmap_suite.py`)。学習はしません。
-- **P3**: モデルの入力を広げる (自車から見たルートの形を数点、目的地で止まること)。ここで初めて再学習が要るので、P2 の結果を見てから決めます。
+- **P3** (コードは済み、6 章): モデルの入力を広げる (自車から見たルートの形、目的地までの距離)、エキスパートが目的地で止まること、そのデータと学習。学習の回 (`nav1.sh`) はまだ走らせていません。
 - **P4**: 学習した地図 (ReconView の深度と領域分割から身の回りの地図を作り、事前の地図と合わせる)。
 
 P0 で残っていること:
 
-- モデルは目的地で止まることを学んでいません。KeiSim の評価は目的地に着いたところで終わりますが、ブラウザでは車は走り続けます。
+- モデルは目的地で止まることを学んでいません。KeiSim の評価は目的地に着いたところで終わりますが、ブラウザでは車は走り続けます (P3、6 章で学ばせます)。
 - classic の町は小さいので、いちばん早いルートは 1.2 km に届きません (町 1000 で 460〜680 m)。`nav` スイートは、大きい long3 の町を使います。
-- ブラウザの車線は、書き出した町の形から作り直すので、長さが Python と少し違います。コストがほとんど同じ 2 本のルートでは、選ぶルートが分かれることがありえます (6 章の比較では 50 本すべて同じでした)。
+- ブラウザの車線は、書き出した町の形から作り直すので、長さが Python と少し違います。コストがほとんど同じ 2 本のルートでは、選ぶルートが分かれることがありえます (7 章の比較では 50 本すべて同じでした)。
+
+P3 で残っていること:
+
+- 学習と評価 (`nav1.sh`)。GPU のある PC で走らせます。まず mc14 を P2 のスイートで測り (P2 の目的)、それから nav1、nav2 を作ります。
+- ブラウザのパイロットに、ルートの点と目的地までの距離を渡すこと (`export_onnx.py` と `web/src/pilot.js`)。それまで、ルートの入力のあるモデルは書き出しません。
+- 目的地は町の車線の上 (道の真ん中) です。路肩に寄せて止めることは、まだしません。
 
 P1 で残っていること:
 
@@ -480,4 +595,4 @@ P1 で残っていること:
 - 町には規制がありません。ランダムなルートや周りの車は、地図では禁止の曲がり方もします。
 - 選び直しで分かった「町にない道」は、そのルートかぎりです。次のルートでは、また地図どおりに選びます。地図を直していくのは P4 の話です。
 - `reroute` はエキスパートでは起きないので、車を別の道に置くテストでしか確かめていません。モデルでの評価はこれからです。
-- 西大井では、地図の道の 4 割が町にないので、地図で選んだルートは、町そのものでの最短より平均 12 % 長くなります (6 章)。地図の違いとしては大きすぎるので、P2 では、町そのものの道路の地図 (`WorldRoadMap`) を基準にしました (5.1 節)。
+- 西大井では、地図の道の 4 割が町にないので、地図で選んだルートは、町そのものでの最短より平均 12 % 長くなります (7 章)。地図の違いとしては大きすぎるので、P2 では、町そのものの道路の地図 (`WorldRoadMap`) を基準にしました (5.1 節)。
