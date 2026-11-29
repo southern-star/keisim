@@ -3,8 +3,10 @@
 // two route inputs, the turn at the next junction with a choice (command) and the point 4 m past that junction's
 // exit (target point). Towns exported with KeiSim's lane graph (片側2車線 roads, ramps: src/lanes.js) use its lanes
 // instead; their routes change lanes where the next movement needs it, and take a ramp for the left turn at the
-// junctions that have one. All coordinates are KeiSim's (x east, y north, yaw counter-clockwise).
+// junctions that have one. With a destination (setGoal, keisim/navigation.py) the route takes the fastest way there
+// (src/navplan.js) instead of random turns. All coordinates are KeiSim's (x east, y north, yaw counter-clockwise).
 import { LC, Path, buildGraph, changedInto, laneMoves, measure, pickMove } from './lanes.js';
+import { NAV, createPlanner } from './navplan.js';
 
 export const CMD = { left: 0, straight: 1, right: 2 };
 const RAMP_LEAD = 120.0;                            // m: start(ramp) starts this far before the ramp's diverge
@@ -92,6 +94,11 @@ export function createNavigator(data, lanes = buildLanes(data)) {
   // ---------------------------------------------------------------- the route: a growing path of lanes (src/lanes.js)
   let path, decisions, seg;
   const want = { turn: null };                      // the driver's pick for the next decision junction
+  // the destination (setGoal): {xy, onArrive, ref: {seg, entry, r} the last plan (from lane piece seg, lane-local
+  // entry on it), at: {seg, s} once the path reaches it (lane piece, lane-local s)}
+  const planner = createPlanner(data, lanes);
+  let goal = null;
+  const onPath = (g) => !!g && path.segs.includes(g.seg);
 
   /** The movements from lane piece P at the end of its lane, made from lane-local sLo on: with siblings or ramps,
    *  keisim route.lane_moves (no change straight back after a change); else the junction's connectors. */
@@ -112,17 +119,31 @@ export function createNavigator(data, lanes = buildLanes(data)) {
   };
 
   /** Way out at the end of the last lane piece: the driver's pick at the first junction with a choice that the car
-   *  has not entered yet, otherwise a random one (the only one at a bend); on multi-lane roads the movement first,
-   *  then the lane (pickMove). */
+   *  has not entered yet, else the next move toward the destination (until the path reaches it), otherwise a random
+   *  one (the only one at a bend); on multi-lane roads the movement first, then the lane (pickMove). */
   function pick(P) {
     const L = P.lane;
     if (!L.next.length) return null;
-    const { moves, multi } = movesFrom(P, lowOn(P));
+    const sLo = lowOn(P);
+    const { moves, multi } = movesFrom(P, sLo);
     const J = junctions.get(L.to);
     if (J && J.arms >= 3 && want.turn && !decisions.some((d) => d.sIn > seg.s + 1)) {
       const ok = moves.filter((m) => m.turn === want.turn);
       want.turn = null;
       if (ok.length) return ok.find((m) => m.src === L) || ok[0];
+    }
+    if (goal && !onPath(goal.at)) {
+      const here = seg.s >= P.s0 && seg.s < P.s1;             // the car is on this piece: from where it is
+      const entry = here ? P.lo + seg.s - P.s0 : P.lo;
+      const r = planner.plan(L, entry, sLo, goal.xy, { ahead: here ? NAV.MIN_AHEAD : 0, first: moves });
+      if (r) {
+        goal.ref = { seg: P, entry, r };
+        if (!r.moves.length) {                                // the destination is on this piece: go on past it
+          goal.at = { seg: P, s: r.goalS };
+          return planner.tail(L, sLo, moves) || moves[0];
+        }
+        return moves.find((m) => planner.sameMove(m, r.moves[0])) || r.moves[0];
+      }
     }
     if (multi) return pickMove(Math.random, moves, L);
     return moves[Math.floor(Math.random() * moves.length)];
@@ -189,7 +210,59 @@ export function createNavigator(data, lanes = buildLanes(data)) {
     }
     seg.s = Math.max(seg.s, bs); seg.i = bi;
     extend(seg.s + 250);
+    if (goal && onPath(goal.at) && seg.s >= goal.at.seg.s0 + (goal.at.s - goal.at.seg.lo)) {   // arrived
+      const cb = goal.onArrive;
+      goal = null;
+      if (cb) cb();
+    }
     return best;
+  }
+
+  /** From the lane piece the car is on (or the next one, in a junction or a lane change), drop the rest of the route
+   *  and grow it again (with the destination now: the way there). */
+  function replan() {
+    const segs = path.segs;
+    let i = path.segAt(seg.s);
+    while (i < segs.length && segs[i].kind !== 'lane') i++;
+    if (i >= segs.length) return;
+    const base = segs[i];
+    const k = decisions.findIndex((d) => d.sIn >= base.s1 - 1e-6);
+    if (k >= 0) decisions.length = k;
+    path.dropAfter(base);
+    if (base.hi < base.lane.len) path.setLaneEnd(base, base.lane.len);
+    want.turn = null;
+    extend(seg.s + 250);
+  }
+
+  /** Drive to destination xy [x, y] (snapped to the nearest road, within NAV.SNAP_MAX m): the route from where the
+   *  car is is planned again; onArrive() when the car passes it, and the route goes on at random again. Returns the
+   *  point where it meets the road, or null (no road near it, or no way there). */
+  function setGoal(xy, onArrive = null) {
+    const near = planner.snap(xy);
+    if (!near.length) return null;
+    goal = { xy: [xy[0], xy[1]], onArrive, ref: null, at: null };
+    replan();
+    if (!goal.ref && !goal.at) {                    // not planned yet (the path reached 250 m ahead without a new move)
+      const P = path.last, here = seg.s >= P.s0 && seg.s < P.s1, entry = here ? P.lo + seg.s - P.s0 : P.lo;
+      const r = planner.plan(P.lane, entry, lowOn(P), goal.xy, { ahead: here ? NAV.MIN_AHEAD : 0 });
+      if (!r) { goal = null; replan(); return null; }
+      goal.ref = { seg: P, entry, r };
+      if (!r.moves.length) goal.at = { seg: P, s: r.goalS };
+    }
+    const q = near[0];
+    return { lane: q.lane.id, s: q.s, d: q.d };
+  }
+
+  function clearGoal() { if (goal) { goal = null; replan(); } }
+
+  /** The destination: {xy, left (route metres to it), line (the planned way there after the path, for the map)}. */
+  function goalInfo() {
+    if (!goal) return null;
+    if (onPath(goal.at)) return { xy: goal.xy, left: goal.at.seg.s0 + (goal.at.s - goal.at.seg.lo) - seg.s, line: [] };
+    const ref = goal.ref;
+    if (!ref || !onPath(ref)) return { xy: goal.xy, left: null, line: [] };
+    return { xy: goal.xy, left: ref.seg.s0 + (ref.entry - ref.seg.lo) + ref.r.length - seg.s,
+      get line() { return planner.line(ref.seg.lane, ref.entry, ref.r); } };     // (only when the map is redrawn)
   }
 
   /** Next junction with a real choice (or ramp) that has not been left yet (keisim Route.next_decision). */
@@ -272,7 +345,7 @@ export function createNavigator(data, lanes = buildLanes(data)) {
     });
   }
   return {
-    lanes, reset, track, inputs, request, slice, nextDecision, changes, start,
+    lanes, reset, track, inputs, request, slice, nextDecision, changes, start, setGoal, clearGoal, goalInfo, planner,
     get s() { return seg.s; },
     ramps: ramps.length,
   };

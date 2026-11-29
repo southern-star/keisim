@@ -88,6 +88,7 @@ cd web && npm install                         # three + puppeteer-core（ツー�
 node tools/check.mjs --town 1000              # GPU なしのビルド検査（モジュールごとのエラー・ポリゴン数・時間、道路の上の電柱）
 node tools/check.mjs --town 1000 ground roads houses trees signals poles roaddeco   # 路面の作り込みも
 node tools/shot.mjs --town 1000 --views 1,2,3 --out shots/t1000     # 実レンダラでスクリーンショット（--roads detail、--tdir .towns も可）
+node tools/nav_check.mjs --n 30                # 目的地までのルート（モデルもブラウザも使わない）: 4 つの町で 30 本ずつ、着くまで
 ```
 
 `shot.mjs` は Linux では SwiftShader（CPU 描画）を使うので、GPU のないクラウドコンテナでも動きます（4 コアで準備に約 30 秒、`--q medium` で 1 枚あたり約 20〜30 秒）。
@@ -145,6 +146,11 @@ cd web && node tools/serve.mjs                    # → http://localhost:5174/?p
   - v0.10 のモデルには、最後に止まってから走った距離（10 m で頭打ち）も入れます。止まれの線の手前で「まだ止まっていない」のか「止まったあとで発進した」のかは、1 枚の画像では分からないためです。`src/pilot.js` が `keipilot/data.py` の `stand_update` と同じく制御のたびに数えます（ONNX に `stand` 入力があるときだけ。前の版のモデルもそのまま動きます）。
 - 曲がる方向はキー ← ↑ →（または画面のボタン）で、次の交差点について指定します。
   - 指定しなければランダムに曲がります。
+- 左下の町の地図をクリックすると、そこが目的地になります（[docs/navigation.md](../docs/navigation.md)）。
+  - 目的地までいちばん早いルートを `src/navplan.js` が選びます（`keisim/navigation.py` と同じ A* と同じコスト）。地図には、黄色の点線でその道が出ます。HUD には「目的地まで あと ○ m」と出ます。
+  - 途中で ← ↑ → で別の方向に曲がると、そこから選び直します。
+  - 着くと「目的地に着きました」と出て、そのあとはまたランダムに曲がります。モデルは目的地で止まることを学んでいないので、車は止まらずに走り続けます。
+  - 右クリック（スマートフォンでは長押し）で目的地を消します。`?goal=x,y`（KeiSim の座標、メートル）で、最初から目的地を決めておけます。
   - Space で一時停止、R で最初から、T で周りの車の表示を切り替えます。
 - 画面の表示の意味:
   - 水色の帯は、モデルの計画です。
@@ -294,7 +300,7 @@ cd web && node tools/serve.mjs                    # → http://localhost:5174/?p
   - `?pace=0` を付けると、町は判断を待ちません（前の動き）。
 - モデルの重みは float16 で保存し、グラフの中で float32 に戻します（30 MB、計算は float32）。値は Release の重みと同じです。
 
-URL パラメータ: `?town=1001`（二段階の信号の町は `?town=1015-98782ab7`、札幌は `?town=osm_sapporo`）、`?q=low`（表示の画質。モデルの入力は常に medium）、`?ep=wasm` / `?ep=webgpu`（推論エンジンを固定）、`?pace=0.25`（モデルの判断に何秒までかかってよいか。それより長くかかるときは町の時間をゆっくり進めて待つ、既定 0.25。HUD に「スロー ×0.5」などと出る。`?pace=0` で待たない）、`?model=<URL>`、`?traffic=0`（周りの車なし）、`?cars=20`（周りの車の台数）、`?bikes=8`（自転車を出す。道路 1 km あたりの台数、最大 30。付けなければ自転車なし）、`?parked=4`（路上駐車。止められる路肩 1 km あたりの台数、最大 20。付けなければなし）、`?cardetail=0`（周りの車を簡易な形で表示）、`?overlay=swept`（計画の帯に加えて、3 秒のあいだに車体が通る範囲も表示）、`?overlay=line`（計画を帯ではなく線で表示。以前の表示）、`?tdir=.towns`（`scripts/import_osm.py` が `web/.towns` に書き出した町、例 `?tdir=.towns&town=osm_nishioi`: 一方通行の道路は中心線の上の車線 1 本で、周りの車もその向きにだけ走ります）、`?ramp=N`（ランプのある町: N 本目のランプの手前から。`-1` でふつうの出発点）、`?ort=node_modules/onnxruntime-web/dist/`（onnxruntime-web を CDN ではなくこのサイトから読む。同じサイトの相対パスだけ。CDN に出られない環境のテスト用: `npm install --no-save onnxruntime-web@1.20.1`）
+URL パラメータ: `?town=1001`（二段階の信号の町は `?town=1015-98782ab7`、札幌は `?town=osm_sapporo`）、`?q=low`（表示の画質。モデルの入力は常に medium）、`?ep=wasm` / `?ep=webgpu`（推論エンジンを固定）、`?pace=0.25`（モデルの判断に何秒までかかってよいか。それより長くかかるときは町の時間をゆっくり進めて待つ、既定 0.25。HUD に「スロー ×0.5」などと出る。`?pace=0` で待たない）、`?model=<URL>`、`?traffic=0`（周りの車なし）、`?cars=20`（周りの車の台数）、`?bikes=8`（自転車を出す。道路 1 km あたりの台数、最大 30。付けなければ自転車なし）、`?parked=4`（路上駐車。止められる路肩 1 km あたりの台数、最大 20。付けなければなし）、`?cardetail=0`（周りの車を簡易な形で表示）、`?overlay=swept`（計画の帯に加えて、3 秒のあいだに車体が通る範囲も表示）、`?overlay=line`（計画を帯ではなく線で表示。以前の表示）、`?tdir=.towns`（`scripts/import_osm.py` が `web/.towns` に書き出した町、例 `?tdir=.towns&town=osm_nishioi`: 一方通行の道路は中心線の上の車線 1 本で、周りの車もその向きにだけ走ります）、`?ramp=N`（ランプのある町: N 本目のランプの手前から。`-1` でふつうの出発点）、`?goal=x,y`（目的地。KeiSim の座標でメートル、x が東、y が北）、`?ort=node_modules/onnxruntime-web/dist/`（onnxruntime-web を CDN ではなくこのサイトから読む。同じサイトの相対パスだけ。CDN に出られない環境のテスト用: `npm install --no-save onnxruntime-web@1.20.1`）
 
 ```bash
 node tools/pilot_check.mjs --town 1000 --sec 60   # headless Chrome で 60 秒（シミュレーション時間）走らせて記録を表示
@@ -354,7 +360,9 @@ src/world/actors.js         KeiSim の車と歩行者（エゴモード、パイ
 src/world/cars.js           表示用の詳しい形の車（8 車種）
 src/ego.js                  エゴモード（1 フレーム描画・セマンティックラベル・ライティングのランダム化）
 src/pilot.js                パイロットモード（モデルの入力の描画、onnxruntime-web、制御器と車両モデル、安全層、表示）
-src/nav.js                  パイロットモードのルート、コマンド、目標点（keisim/route.py と同じ規則）
+src/nav.js                  パイロットモードのルート、コマンド、目標点（keisim/route.py と同じ規則）、目的地
+src/navplan.js              目的地までのルートの A*（keisim/navigation.py と同じ規則）
+src/navmap.js               パイロットモードの町の地図（クリックで目的地）
 src/overlay.js              パイロットモードの表示: 計画の帯と、車体が通る範囲の形（路面の上の幾何）
 src/lanes.js                KeiSim の車線グラフ（片側2車線・ランプ）、車線変更、ナビと周りの車のルートの経路
 vendor/sakuragaoka/         Sakuragaoka Station から持ってきたコード（MIT、変更点は NOTICE.md）

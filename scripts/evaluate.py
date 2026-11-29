@@ -94,6 +94,9 @@ SUITES = {
     "arrows": [(t, 9970 + e) for t in (3000, 3001, 3003, 3004, 3005, 3006, 3007, 3008, 3009) for e in range(3)],
     "ramp_routes2": [(t, 9920 + e) for t in (2000, 2001, 2002, 2003, 2005, 2008, 2010, 2011, 2012, 2014)
                      for e in range(3)],
+    # routes to a destination (keisim/navigation.py, --via_nav 1): the fastest route from a random start to a random
+    # destination about 1.2 km on, in long3's towns, episodes no other suite uses
+    "nav": [(t, 9990 + e) for t in range(1010, 1020) for e in range(2)],
 }
 CAP_SCALE = {"classic": 1, "varied": 2, "twophase": 2, "roadtypes": 2, "suburban": 2, "ramps": 2, "bigjunction": 2,
              "arrows": 2}      # NPC count caps per town style
@@ -125,6 +128,7 @@ SUITE_DEFAULTS["parked"] = {**SUITE_DEFAULTS["long3"], "town_style": "roadtypes"
 SUITE_DEFAULTS["hidden_right"] = {"route_length": 600.0, "max_steps": 6000, "town_style": "bigjunction",
                                   "jam_fixes": True, "blocked_timeout": 180.0, "via_right": 1, "crosswalks": 0.7}
 SUITE_DEFAULTS["arrows"] = {**SUITE_DEFAULTS["hidden_right"], "town_style": "arrows"}
+SUITE_DEFAULTS["nav"] = {**SUITE_DEFAULTS["long3"], "route_length": 1200.0, "max_steps": 12000, "via_nav": 1}
 SUITE_DEFAULTS["hidden_right_sub"] = {**SUITE_DEFAULTS["hidden_right"], "town_style": "suburban", "crosswalks": 0.0}
 for _s in ("suburban", "ramps", "ramp_routes"):
     SUITE_DEFAULTS[_s + "2"] = SUITE_DEFAULTS[_s]
@@ -210,7 +214,7 @@ def run_route(job):
         agent.reset()
     obs = env.reset(town_seed=osm if osm is not None else town, episode_seed=ep, route_length=args["route_length"],
                     weather=args["weather"], via_ramp=bool(args.get("via_ramp", False)),
-                    via_right=bool(args.get("via_right", False)))
+                    via_right=bool(args.get("via_right", False)), via_nav=bool(args.get("via_nav", False)))
     kv = env._keiview if cfg.renderer == "keiview" else None
     kv_ms = []                                  # KeiView: ego_server's render time per frame (ms)
     kv_town_ms = kv.town_ms if kv is not None else None
@@ -292,6 +296,9 @@ def run_route(job):
               "lane_changes": int(sum(1 for c in env.route.changes if c["s_b"] < env.s_ego)),
               "ramps": int(sum(1 for j in env.route.junctions
                                if env.world.town.lanes[j["lane"]].kind == "ramp" and j["s_out"] < env.s_ego))})
+    if env.nav is not None:       # a route to a destination (--via_nav): its planned travel time and instructions
+        m["nav"] = {"cost": round(env.nav.cost, 1), "turns": [x.kind for x in env.nav.maneuvers[:-1]],
+                    "goal": [round(v, 1) for v in env.nav.goal_xy]}
     if env.world.peds.cw_on:      # crosswalks at signals: s the expert's plan gave way at a zebra (whoever drove)
         m["crosswalk_yield_s"] = round(sum(1 for x in log if x[3] == "crosswalk") * dt, 1)
     pk = env.world.parked
@@ -507,6 +514,9 @@ def main():
     ap.add_argument("--via_right", type=int, default=None, choices=[0, 1],
                     help="routes that start before a signalised right turn across two or more oncoming lanes "
                          "(route.right_turn_route; default 0, hidden_right suites: 1)")
+    ap.add_argument("--via_nav", type=int, default=None, choices=[0, 1],
+                    help="routes to a destination: the fastest route to a random destination about --route_length "
+                         "m on (keisim/navigation.py) instead of a random walk (default 0, nav: 1); suffix _nav")
     ap.add_argument("--rig", default=None, choices=list(CAMERA_RIGS),
                     help="camera rig (keisim CAMERA_RIGS); default: the model's (front for the expert)")
     ap.add_argument("--ego_patience", type=float, default=0.0,
@@ -591,7 +601,7 @@ def main():
         SUITE_DEFAULTS["osm"] = {"town_style": "twophase", "jam_fixes": True, "blocked_timeout": 180.0}
         args.suite = "osm"
     dflt = {"route_length": 600.0, "max_steps": 4000, "town_style": "classic", "jam_fixes": 0, "blocked_timeout": 90.0,
-            "via_ramp": 0, "via_right": 0,
+            "via_ramp": 0, "via_right": 0, "via_nav": 0,
             "crosswalks": 0.0, "bicycles": 0.0, "sidewalk_bikes": 0.0, "bike_visible": 0, "npc_past_line": 0, "bike_sweep": 0,
             "npc_sweep": 0, "npc_axles": 0, "box_fix": 0, "bike_defer": 0, "bike_hook": 0,
             "parked": 0.0, "dart_out": 0.0, "cap_scale": 0, **SUITE_DEFAULTS.get(args.suite, {})}
@@ -603,6 +613,7 @@ def main():
     suite_hook = int(dflt["bike_hook"])
     suite_pk, suite_do, suite_cap = float(dflt["parked"]), float(dflt["dart_out"]), int(dflt["cap_scale"])
     suite_len = float(dflt["route_length"])
+    suite_nav = int(dflt["via_nav"])
     for k, v in dflt.items():
         if getattr(args, k) is None:
             setattr(args, k, v)
@@ -657,6 +668,7 @@ def main():
         ("" if args.dart_out == suite_do else f"_do{args.dart_out:g}") + \
         ("" if int(args.cap_scale) == suite_cap else f"_cap{args.cap_scale}") + \
         (f"_wb{args.expert_wait_back:g}" if args.expert_wait_back else "") + \
+        ("" if int(args.via_nav) == suite_nav else ("_nav" if args.via_nav else "_nonav")) + \
         (f"_delay{args.expert_delay:g}" if args.expert_delay else "") + \
         ("_act" if args.expert_delay and args.expert_delay_mode == "action" else "")
     # the failure logs of a run at another route length go to a folder of their own: the routes keep their town and
@@ -678,6 +690,7 @@ def main():
          "blocked_timeout": args.blocked_timeout, "osm_bbox": args.osm_bbox, "yield_visible": bool(args.yield_visible),
          "rig": args.rig, "ego_patience": args.ego_patience, "via_ramp": bool(args.via_ramp),
          **({"via_right": True} if args.via_right else {}),
+         **({"via_nav": True} if args.via_nav else {}),
          "npc_past_line": int(args.npc_past_line), "npc_sweep": bool(args.npc_sweep), "npc_axles": bool(args.npc_axles),
          "box_fix": bool(args.box_fix), "bike_defer": bool(args.bike_defer), "bike_hook": bool(args.bike_hook),
          "crosswalks": args.crosswalks,
