@@ -13,7 +13,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from keisim.config import EnvConfig
+from keisim.config import ROUTE_PTS, EnvConfig
 from keisim.expert import CROSSING_V, STOP_SIGN_MARGIN, STOP_SIGN_V, STOP_SIGN_ZONE, target_for_speed
 
 LABEL_KEYS = ("cmd", "tp", "path", "speed", "tl", "v", "reason", "town", "episode", "step", "weather", "virtual")
@@ -40,6 +40,11 @@ SS_STAND_PROB = 0.5     # counterfactual frames before a pending stop line: chan
 # rebuilt as 0 (standing) / STAND_CAP (moving) where that cannot change a label (towns without stop lines), else
 # unknown (NaN)
 MEM_KEYS = ("stand_m",)
+# the route ahead (route-input models, navigation P3; collect.py --route_input, KeiEnv.route_input): ROUTE_PTS points
+# in the frame of the frame's camera, and the distance to the destination the car stops at (inf: none). load_shards
+# has them when a shard has them (NaN for the shards without: the model then gets its "unknown" embedding)
+ROUTE_KEYS = ("route", "goal_d")
+GOAL_NONE = 1e4     # m: goal_d of a frame without a destination to stop at (inf in the shards)
 STAND_V = STOP_SIGN_V
 STAND_CAP = 10.0        # [m]: "not stood within the last 10 m"; the distance saturates here
 
@@ -109,7 +114,7 @@ class ShardWriter:
         self.prev.append(np.zeros(0, np.uint8) if prev is None else prev)
         for k in LABEL_KEYS:
             self.lab[k].append(labels[k])
-        for k in CF_KEYS + AUX_KEYS + SS_KEYS + MEM_KEYS:
+        for k in CF_KEYS + AUX_KEYS + SS_KEYS + MEM_KEYS + ROUTE_KEYS:
             if k in labels:
                 self.lab.setdefault(k, []).append(labels[k])
         if len(self.jpg) >= self.fps:
@@ -330,7 +335,8 @@ def load_shards(dirs, with_prev=True, mmap=False):
     xo, xbase = {k: [] for k in extra_keys}, dict.fromkeys(extra_keys, 0)
     jo, so, src = [], [], []
     po, pbase = [], 0
-    lab = {k: [] for k in LABEL_KEYS + CF_KEYS + AUX_KEYS + SS_KEYS + MEM_KEYS}
+    lab = {k: [] for k in LABEL_KEYS + CF_KEYS + AUX_KEYS + SS_KEYS + MEM_KEYS + ROUTE_KEYS}
+    n_shard = []
     cf_ok = []
     jbase = sbase = 0
     for fi, f in enumerate(files):
@@ -368,6 +374,9 @@ def load_shards(dirs, with_prev=True, mmap=False):
         for k in SS_KEYS:
             lab[k].append(z[k] if k in z else np.full(n_f, SS_DEFAULTS[k]))
         lab["stand_m"].append(z["stand_m"].astype(np.float32) if "stand_m" in z else np.full(n_f, np.nan, np.float32))
+        for k in ROUTE_KEYS:                    # None: not recorded (filled below if another shard has it)
+            lab[k].append(z[k].astype(np.float32) if k in z else None)
+        n_shard.append(n_f)
         cf_ok.append(np.full(n_f, has_cf))
     data = {
         "jpg": buf["jpg"], "jpg_off": np.concatenate(jo + [np.array([jbase])]),
@@ -381,6 +390,12 @@ def load_shards(dirs, with_prev=True, mmap=False):
         data[key], data[key + "_off"] = buf[key], np.concatenate(xo[key] + [np.array([xbase[key]])])
     for k in LABEL_KEYS + CF_KEYS + AUX_KEYS + SS_KEYS + MEM_KEYS:
         data[k] = np.concatenate(lab[k])
+    # the route ahead: only when a shard has it (the samples then carry it; NaN, "unknown", for the shards without)
+    if any(x is not None for x in lab["route"]):
+        data["route"] = np.concatenate([x if x is not None else np.full((n, ROUTE_PTS, 2), np.nan, np.float32)
+                                        for x, n in zip(lab["route"], n_shard)])
+        data["goal_d"] = np.concatenate([x if x is not None else np.full(n, np.nan, np.float32)
+                                         for x, n in zip(lab["goal_d"], n_shard)])
     data["cf_ok"] = np.concatenate(cf_ok)
     data["src"] = np.concatenate(src)
     # stand_m of shards recorded without it: where no label depends on it (no 止まれ line in the whole directory),
@@ -475,7 +490,10 @@ class DrivingDataset(Dataset):
     future frame was driven at it). Training frames take one of the look-aheads they have at random, the others
     the one closest to FUTURE_VAL_S. Without it the samples are as they were.
     Data with depth images (load_shards: data["depth"]): the samples also have "dep", the depth codes of every camera
-    at the labels' resolution ((h, w), rigs (K, h, w); int32, keisim/render/rays.py)."""
+    at the labels' resolution ((h, w), rigs (K, h, w); int32, keisim/render/rays.py).
+    Data with the route ahead (a shard of collect.py --route_input among them: data["route"]): the samples also have
+    "route" (ROUTE_PTS, 2), "goal_d" (GOAL_NONE for no destination) and "route_known" (False for the frames recorded
+    without it, which then hold zeros and GOAL_NONE)."""
 
     def __init__(self, data, indices, train=True, cf_prob=0.0, speed_drop=0.0, cf_vmax=11.5, history_drop=0.0,
                  future=False):
@@ -572,6 +590,12 @@ class DrivingDataset(Dataset):
             fut = {"fut_seg": torch.from_numpy(fut_seg.astype(np.int64)), "fut_ok": torch.tensor(fut_ok),
                    "fut_dt": torch.tensor(fut_dt, dtype=torch.float32),
                    "fut_v": torch.tensor(float(d["v"][i]), dtype=torch.float32)}
+        if "route" in d:            # the route ahead (route-input models): data with it recorded (load_shards)
+            route, goal_d = d["route"][i], float(d["goal_d"][i])
+            known = bool(np.isfinite(route).all()) and not math.isnan(goal_d)
+            fut["route"] = torch.from_numpy(route if known else np.zeros((ROUTE_PTS, 2), np.float32))
+            fut["goal_d"] = torch.tensor(min(goal_d, GOAL_NONE) if known else GOAL_NONE, dtype=torch.float32)
+            fut["route_known"] = torch.tensor(known)
         if d.get("depth"):
             keys = ["dep"] + [f"dep_c{c}" for c in range(1, n_cams)]
             deps = [cv2.imdecode(d[k][d[k + "_off"][i]:d[k + "_off"][i + 1]], cv2.IMREAD_UNCHANGED) for k in keys]

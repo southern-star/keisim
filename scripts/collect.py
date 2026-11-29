@@ -33,10 +33,11 @@ from keisim.env import KeiEnv  # noqa: E402
 from keipilot.data import STAND_CAP, ShardWriter, stand_update, write_meta  # noqa: E402
 from keisim.config import TOWN_STYLES, town_config  # noqa: E402
 from keisim.expert import LABEL_VERSION  # noqa: E402
+from keisim.navigation import NoRouteError  # noqa: E402
 from keisim.realworld import OSM_BOXES  # real towns: name -> box (south, west, north, east)  # noqa: E402
 
 REASONS = {"cruise": 0, "curve": 1, "vehicle": 2, "pedestrian": 3, "red_light": 4, "junction_blocked": 5, "yield": 6,
-           "crossing": 7, "stop_sign": 8, "crosswalk": 9, "bicycle": 10, "parked": 11}
+           "crossing": 7, "stop_sign": 8, "crosswalk": 9, "bicycle": 10, "parked": 11, "goal": 12}
 WEATHERS = {"noon": 0, "cloudy": 1, "sunset": 2, "fog": 3}
 
 
@@ -273,17 +274,20 @@ def osm_spec(spec):
 STAT_KEYS = ("steps", "steps_focus", "steps_lead_edge", "frames", "focus", "lead_edge", "lead_edge_vehicle",
              "lead_edge_tl_none", "lead_edge_tl_none_red", "steps_freeze", "freeze", "freezes", "stand_perts",
              "stand_pert", "steps_ramp", "ramp", "ramp_early_dropped",
-             "scene", "crosswalk", "crosswalk_near", "bicycle", "bicycle_near", "parked", "parked_near")
+             "scene", "crosswalk", "crosswalk_near", "bicycle", "bicycle_near", "parked", "parked_near",
+             "nav_episodes", "nav_map_episodes", "nav_no_route", "nav_arrived", "goal")
 FREEZE_REASONS = ("curve", "cruise")    # --freeze_reasons: the expert drives on along the road, no one to wait for
 
 
 def record(env, writer, rng, v_prob, weather_id, virtual_prob, offset=False, rgb=None, seg=None, prev=None,
-           stand_m=np.nan, depth=False):
+           stand_m=np.nan, depth=False, route_input=False):
     """offset=False: draw a random virtual camera for this frame; else use the given one (None = real camera).
     rgb/seg: an already rendered frame for that camera; prev: its frame `--history` s earlier.
     stand_m: metres the ego has driven since it last stood (keipilot.data.stand_update).
     Camera rigs: every camera of the rig is rendered on the same (displaced) rig and stored.
-    depth (--depth, KeiView): every camera's depth image is rendered with the frame and stored."""
+    depth (--depth, KeiView): every camera's depth image is rendered with the frame and stored.
+    route_input (--route_input): the route ahead and the distance to the destination (KeiEnv.route_input), in the
+    frame of the frame's camera, are stored too."""
     plan = env.plan
     e = env.world.ego
     if offset is False:
@@ -297,10 +301,15 @@ def record(env, writer, rng, v_prob, weather_id, virtual_prob, offset=False, rgb
         (rgb, seg), extra = views[0], views[1:]
     if offset is None:
         path, tp = plan["path"], env.target_point()
+        vp = None
     else:
         vp = env.virtual_pose(offset)
         path = env.expert.path_local(env.route, env.s_ego, vp)
         tp = env.target_point(vp)
+    route = {}
+    if route_input:
+        pts, goal_d = env.route_input(vp)
+        route = {"route": pts, "goal_d": goal_d}
     writer.add(rgb, seg, prev=prev, extra=extra, **({"dep": dep} if depth else {}),
                cmd=np.int8(env.command()), tp=np.asarray(tp, np.float32),
                path=np.asarray(path, np.float32), speed=np.float32(plan["target_speed"]),
@@ -316,7 +325,7 @@ def record(env, writer, rng, v_prob, weather_id, virtual_prob, offset=False, rgb
                # 止まれ: the pending stop line ahead and the target without it (counterfactual standing frames)
                ss_d=np.float32(plan.get("ss_d", np.nan)), ss_go=np.float32(plan.get("ss_go", np.nan)),
                # the ego's memory of its last stop (memory-input models)
-               stand_m=np.float32(stand_m))
+               stand_m=np.float32(stand_m), **route)
 
 
 def worker(wid, args, quota, out_dir, counter):
@@ -426,7 +435,21 @@ def worker(wid, args, quota, out_dir, counter):
         if in_scene:
             from keisim.curve_course import scene_route
             route = scene_route(town, rng, rng.uniform(args.route_min, args.route_max))
-        env.reset(town_seed=town, episode_seed=ep_seed, render=False, via_ramp=via, route=route)
+        # --nav_prob: to a random destination on the town's lanes, stopping there (navigation P3); --map_guide of
+        # those guided by the town's road map with --map_error's errors (one of --map_seeds maps per town)
+        nav = {}
+        if args.nav_prob > 0 and not in_scene and bool(rng.random() < args.nav_prob):
+            nav = {"via_nav": True, "stop_at_goal": True, "via_ramp": False}
+            if args.map_guide > 0 and bool(rng.random() < args.map_guide):
+                nav.update(nav_map="road", guide="map", map_error=args.map_error or None,
+                           map_seed=int(rng.integers(args.map_seeds)))
+        try:
+            env.reset(town_seed=town, episode_seed=ep_seed, render=False, **{"via_ramp": via, "route": route, **nav})
+        except NoRouteError:
+            stats["nav_no_route"] += 1
+            continue
+        stats["nav_episodes"] += int(bool(nav))
+        stats["nav_map_episodes"] += int("guide" in nav)
         env._step = 0
         weather_id = WEATHERS.get(env.weather.name, 0)
         pert = Perturbation(rng) if args.mode == "expert" else None
@@ -454,7 +477,9 @@ def worker(wid, args, quota, out_dir, counter):
             else:
                 views = env.render_cameras(want_seg=False)
                 rgb = [v[0] for v in views] if len(views) > 1 else views[0][0]
-                a, p_model = agent.act(rgb, env.command(), env.target_point(), env.world.ego.v, dt)
+                pts, goal_d = env.route_input()
+                a, p_model = agent.act(rgb, env.command(), env.target_point(), env.world.ego.v, dt, route=pts,
+                                       goal_d=goal_d)
                 v_model, tl_model = p_model["target_speed"], p_model["tl"]
                 # beta-mixture: short expert takeovers keep episodes progressing
                 if not beta_on and rng.random() < args.beta_rate * dt:
@@ -517,6 +542,7 @@ def worker(wid, args, quota, out_dir, counter):
                     stats["bicycle_near"] += int(bk_near if args.focus_bicycle > 0 else
                                                  env.world.bikes is not None and bicycle_near(env, plan, BK_FOCUS_AHEAD))
                     stats["parked"] += int(plan["reason"] == "parked")
+                    stats["goal"] += int(plan["reason"] == "goal")
                     stats["parked_near"] += int(pk_near if args.focus_parked > 0 else
                                                 env.world.parked is not None and parked_near(env, plan, PK_FOCUS_AHEAD))
                     if edge:
@@ -534,16 +560,18 @@ def worker(wid, args, quota, out_dir, counter):
                     frames.pop(env._step - hist - args.every, None)
                     if keep:
                         record(env, writer, rng, None, weather_id, args.virtual_prob, offset=seg_off, rgb=rgb, seg=seg,
-                               prev=frames.get(env._step - hist), stand_m=stand)
+                               prev=frames.get(env._step - hist), stand_m=stand, route_input=bool(args.route_input))
                         n += 1
                 elif keep:
-                    record(env, writer, rng, None, weather_id, args.virtual_prob, stand_m=stand, depth=bool(args.depth))
+                    record(env, writer, rng, None, weather_id, args.virtual_prob, stand_m=stand, depth=bool(args.depth),
+                           route_input=bool(args.route_input))
                     n += 1
                 if writer.k != shards_saved:                        # a shard was written: its counts with it
                     shards_saved = writer.k
                     save_stats()
             _, _, done, info = env.step(a)
             env._step += 1
+        stats["nav_arrived"] += int(bool(nav) and env.status == "success")
         with counter.get_lock():
             counter.value += 0
         if wid == 0:
@@ -594,6 +622,10 @@ def report(out_dir):
         print(f"parked cars: {tot['parked']} frames ({tot['parked'] / fr:.1%}) with the expert's reason parked, "
               f"{tot['parked_near']} ({tot['parked_near'] / fr:.1%}) by parked cars or a child running out "
               f"(parked_near: within --focus_parked m, {PK_FOCUS_AHEAD:g} m without it)")
+    if tot.get("nav_episodes") or tot.get("nav_no_route"):
+        print(f"to a destination (--nav_prob): {tot['nav_episodes']} episodes ({tot['nav_map_episodes']} guided by the "
+              f"road map), {tot['nav_arrived']} stood at it, {tot['nav_no_route']} drawn without a route; "
+              f"{tot['goal']} frames ({tot['goal'] / fr:.1%}) slowing for it (the expert's reason goal)")
     return tot
 
 
@@ -727,6 +759,19 @@ def parse_args(argv=None):
     ap.add_argument("--ramp_early_drop", type=int, default=0, choices=[0, 1],
                     help="drop the frames where the ego is ahead of the route's path into a ramp (moved over in the "
                          "taper): their label leads back out of the ramp (ramp_state)")
+    ap.add_argument("--nav_prob", type=float, default=0.0,
+                    help="share of the episodes that drive to a random destination on the town's lanes and stop there "
+                         "(KeiEnv.reset via_nav, stop_at_goal; navigation P3). The expert's reason there is 'goal'")
+    ap.add_argument("--map_guide", type=float, default=0.0,
+                    help="share of the --nav_prob episodes whose command, target point and route input come from the "
+                         "town's road map (nav_map 'road', guide 'map', keisim/guidance.py); the expert still drives "
+                         "the town's lanes")
+    ap.add_argument("--map_error", default="",
+                    help="errors put into that map (keisim.navmap.MapError, e.g. 'shift=3,drop=0.1'; '' none)")
+    ap.add_argument("--map_seeds", type=int, default=4, help="--map_error: one of this many maps of a town per episode")
+    ap.add_argument("--route_input", type=int, default=0, choices=[0, 1],
+                    help="store the route ahead and the distance to the destination with every frame (KeiEnv."
+                         "route_input; route-input models, train.py --route_input)")
     ap.add_argument("--osm_seed0", type=int, default=1000, help="seeds of the real towns' variants (per worker)")
     ap.add_argument("--allow_eval_town", action="store_true", help="let --osm_towns include osm_sapporo (tests only)")
     ap.add_argument("--history", type=float, default=0.0, help="also store the frame this many s earlier (multi-frame)")
@@ -749,6 +794,19 @@ def parse_args(argv=None):
         ap.error("--curve_scenes is a probability")
     if args.depth and (args.renderer != "keiview" or args.history > 0):
         ap.error("--depth needs --renderer keiview (KeiSim's own renderer draws no depth) and no --history")
+    if not (0.0 <= args.nav_prob <= 1.0 and 0.0 <= args.map_guide <= 1.0):
+        ap.error("--nav_prob and --map_guide are probabilities")
+    if (args.map_guide > 0 or args.map_error) and args.nav_prob <= 0:
+        ap.error("--map_guide and --map_error are for the --nav_prob episodes")
+    if args.map_error and args.map_guide <= 0:
+        ap.error("--map_error needs --map_guide (the episodes guided by the map)")
+    if args.map_error:
+        from keisim.navmap import MapError
+        MapError.parse(args.map_error)
+    if args.mode == "dagger":
+        from keipilot.agent import load_model
+        if getattr(load_model(args.ckpt, "cpu"), "route_input", False) and not args.route_input:
+            ap.error("--ckpt has the route input: record it too (--route_input 1)")
     return args
 
 
@@ -792,6 +850,10 @@ def main():
                **({"rig": args.rig, "cameras": [asdict(c) for c in set_camera_rig(EnvConfig(), args.rig).cameras]}
                   if args.rig != "front" else {}),
                **({"curve_scenes": args.curve_scenes} if args.curve_scenes else {}),
+               **({"nav_prob": args.nav_prob} if args.nav_prob > 0 else {}),
+               **({"map_guide": args.map_guide, "map_error": args.map_error, "map_seeds": args.map_seeds}
+                  if args.map_guide > 0 else {}),
+               **({"route_input": 1} if args.route_input else {}),
                **({"depth": 1} if args.depth else {}))
     ctx = mp.get_context("spawn" if args.mode == "dagger" else "fork")
     counter = ctx.Value("i", 0)

@@ -6,7 +6,7 @@ from collections import OrderedDict
 
 import numpy as np
 
-from .config import EnvConfig, TL_RED
+from .config import ROUTE_PTS, ROUTE_STEP, EnvConfig, TL_RED
 from .control import PlanFollower
 from .expert import Expert
 from .geometry import world_to_local
@@ -25,6 +25,9 @@ CW_FAIL = 1.5      # s: crosswalks at signals: the ego's front entering a zebra 
 #                    gets there within this long (Pedestrians.crosswalk_blocked) is a "crosswalk" infraction
 REJOIN_D = 2.0     # m: reset(reroute=True): off its route, the car is on a road lane this close to it (heading its way)
 REJOIN_AHEAD = 5.0  # m: ... and the route planned from there ends at a destination at least this far along that lane
+GOAL_TOL = 3.0     # m: reset(stop_at_goal=True): the car arrives standing (below GOAL_STAND_V) with its centre this close
+GOAL_STAND_V = 0.1  # m/s   to the destination along the route ...
+GOAL_PAST = 10.0   # m: ... and the episode ends ("overshoot") when its centre gets this far past it
 
 
 class TownAssets:
@@ -110,7 +113,8 @@ class KeiEnv:
 
     # ------------------------------------------------------------------ reset
     def reset(self, town_seed=0, episode_seed=None, route_length=None, weather=None, render=True, via_ramp=False,
-              route=None, via_right=False, via_nav=False, goal=None, nav_map="town", reroute=False):
+              route=None, via_right=False, via_nav=False, goal=None, nav_map="town", reroute=False, map_error=None,
+              map_seed=0, guide="route", stop_at_goal=False):
         """town_seed: a procedural town's seed, or a Town (keisim/realworld.py) to drive in. via_ramp: a route that
         takes one of the town's ramps (route.ramp_route; towns without ramps: a random route). via_right: a route
         that starts before a signalised right turn across two or more oncoming lanes (route.right_turn_route; none
@@ -118,9 +122,17 @@ class KeiEnv:
         keisim/curve_course.py). via_nav: the fastest route to a random destination about route_length m away
         instead of a random walk; goal: (x, y), the fastest route from a random start to there
         (keisim/navigation.py; self.nav holds the NavRoute, None otherwise). nav_map: the map those are planned on,
-        "town" (the town's own lanes) or "osm" (a real town's OpenStreetMap data, keisim/osm_navmap.py). reroute: when
-        the car leaves a route to a destination (route_deviation), plan again from the road it is on instead of
-        ending the episode (self.reroutes)."""
+        "town" (the town's own lanes), "road" (the town's own roads as a road-level map, keisim/navmap.py) or "osm" (a
+        real town's OpenStreetMap data, keisim/osm_navmap.py); on the last two the trip (start, destination) is drawn
+        as on the town's lanes, the same whatever the map, then planned on the map (navigation.NoRouteError if the
+        map has no route). map_error, map_seed: errors put into that map (navmap.MapError, "shift=5,drop=0.1").
+        guide: where the model's command and target point come from, "route" (the world's route, as always) or "map"
+        (the map's route, keisim/guidance.py; self.guide_log: how far that is from the world's). reroute: when the car
+        leaves a route to a destination (route_deviation), plan again from the road it is on instead of ending the
+        episode (self.reroutes). stop_at_goal (navigation P3; a route to a destination only): the expert stops the
+        car at the destination, and the episode ends there once the car stands within GOAL_TOL m of it (success) or
+        when it has driven GOAL_PAST m past it ("overshoot"); route_input() then gives the distance to it. Otherwise
+        the episode ends as the car passes the route's end, as always."""
         cfg = self.cfg
         self.assets = get_assets(town_seed, cfg)
         town = self.assets.town
@@ -128,22 +140,39 @@ class KeiEnv:
         rng = np.random.default_rng(episode_seed)
         self.rng = rng
         L = route_length if route_length is not None else rng.uniform(*cfg.route_length)
-        self.nav = self.nav0 = None
+        self.nav = self.nav0 = self.trip = self._guide = None
         self.reroutes, self._reroute, self._done_before = [], bool(reroute), 0.0
+        self.guide_log = []
+        self.stop_at_goal = bool(stop_at_goal)
+        self.stop_err = None              # stop_at_goal: where the car stood at the end, m past the destination
+        if guide not in ("route", "map"):
+            raise ValueError(f"guide {guide!r}: 'route' or 'map'")
         if route is not None:
             self.route = route
         elif via_nav or goal is not None:
-            from .navigation import nav_map_of, nav_route
-            self._nav_map = nav_map_of(town, nav_map)
-            self.nav = nav_route(town, rng, L, goal=goal, nav=self._nav_map)
+            from .navigation import NoRouteError, nav_map_of, nav_route, trip_route
+            self._nav_map = nav_map_of(town, nav_map, map_error, map_seed)
+            if nav_map == "town":
+                self.nav = nav_route(town, rng, L, goal=goal, nav=self._nav_map)
+            else:
+                self.trip, self.nav, self._nav_map = trip_route(town, rng, L, goal=goal, nav=self._nav_map)
             self.nav0 = self.nav                  # as planned at the start (self.nav: the last one, after a reroute)
             if self.nav is None:
-                raise ValueError(f"no route to {'a destination' if goal is None else goal} in town {town.name}")
+                raise NoRouteError(f"no route to {'a destination' if goal is None else goal} in town {town.name}"
+                                   + ("" if self.trip is None else f" on the map ({nav_map}"
+                                      f"{'' if map_error is None else ', ' + str(map_error)})"))
             self.route = self.nav.route
+            if guide == "map":
+                from .guidance import MapGuidance
+                self._guide = MapGuidance(self.nav, self._nav_map.shift if hasattr(self._nav_map, "shift") else None)
         else:
             r = right_turn_route(town, rng, L) if via_right else None
             self.route = r if r is not None else \
                 ramp_route(town, rng, L) if via_ramp and town.ramps else random_route(town, rng, L)
+        if guide == "map" and self._guide is None:
+            raise ValueError("guide='map' needs a route to a destination (via_nav or goal) on a road-level map")
+        if self.stop_at_goal and self.nav is None:
+            raise ValueError("stop_at_goal needs a route to a destination (via_nav or goal)")
         p = self.route.poly.interp(self.route.s_start)
         h = float(self.route.poly.heading(self.route.s_start))
         self.world = World(town, cfg, rng, (p[0], p[1], h), self.route)
@@ -151,6 +180,8 @@ class KeiEnv:
         self.follower.reset()
         self.s_ego = self.route.s_start
         self.lat = 0.0
+        if self._guide is not None:
+            self._guide.update(self.world.ego.xy, self.s_ego)
         self.progress = self.route.s_start
         self.last_progress = self.route.s_start
         self.last_progress_t = self.world.t
@@ -178,17 +209,58 @@ class KeiEnv:
         s, lat = self.route.poly.project(e.xy, self.s_ego - 4.0, self.s_ego + 25.0)
         self.s_ego, self.lat = s, lat
         self.world.ego_s = s
+        if self._guide is not None:
+            self._guide.update(e.xy, s)
 
     @property
     def elapsed(self):
         return self.world.t - self.t0
 
     def command(self):
+        """The model's command: the world route's turn at its next junction with a choice, or (guide="map") the
+        map's (keisim/guidance.py)."""
+        if self._guide is not None:
+            return self._guide.command()
         return self.route.command(self.s_ego)
+
+    def target_point_world(self):
+        if self._guide is not None:
+            return self._guide.target_point_world()
+        return self.route.target_point_world(self.s_ego)
 
     def target_point(self, pose=None):
         pose = pose or self.world.ego.pose
-        return world_to_local(self.route.target_point_world(self.s_ego), *pose)
+        return world_to_local(self.target_point_world(), *pose)
+
+    def route_input(self, pose=None):
+        """The route ahead for a route-input model (navigation P3): (points (ROUTE_PTS, 2) float32 in the frame of
+        `pose` (the car's by default), goal_d float32). The points are ROUTE_STEP, 2 ROUTE_STEP, ... m along the route
+        from the car: the world's route (its lane's centre), or (guide="map") the map's line as the map has it. With
+        stop_at_goal they end at the destination (the rest at it) and goal_d is the distance to it along the route,
+        the world's or the map's; otherwise goal_d is inf (no destination to stop at) and the world's points go on
+        past the route's end as the route does."""
+        pose = pose or self.world.ego.pose
+        ds = ROUTE_STEP * np.arange(1, ROUTE_PTS + 1)
+        if self._guide is not None:
+            pts, goal_d = self._guide.route_ahead(ds), self._guide.goal_dist()
+        else:
+            r = self.route
+            end = r.s_end if self.stop_at_goal else r.poly.length
+            pts, goal_d = r.poly.interp(np.minimum(self.s_ego + ds, end)), max(0.0, r.s_end - self.s_ego)
+        if not self.stop_at_goal:
+            goal_d = math.inf
+        return world_to_local(pts, *pose).astype(np.float32), np.float32(goal_d)
+
+    def _log_guide(self):
+        """guide="map": how far the map's guidance is from the world route's, now (self.guide_log): (distance m
+        between the target points, the angle deg between them seen from the car, the commands differ). The world's
+        command for a junction past the destination (the route goes on past it, Route) counts as straight on, as the
+        map's is."""
+        from .guidance import guidance_error, route_command
+        d, ang = guidance_error(self._guide.target_point_world(), self.route.target_point_world(self.s_ego),
+                                self.world.ego.xy)
+        self.guide_log.append((round(d, 2), round(ang, 2),
+                               self._guide.command() != route_command(self.route, self.s_ego)))
 
     def render_camera(self, offset=None, want_rgb=True, want_seg=True):
         if self.cfg.renderer == "keiview":
@@ -228,10 +300,13 @@ class KeiEnv:
 
     def _obs(self):
         e = self.world.ego
+        route_pts, goal_d = self.route_input()
         obs = {
             "speed": e.v,
             "command": self.command(),
             "target_point": self.target_point(),
+            "route_pts": route_pts,              # route-input models (navigation P3)
+            "goal_d": goal_d,
             "expert": self.plan,
             "pose": e.pose,
             "t": self.elapsed,
@@ -333,7 +408,16 @@ class KeiEnv:
             if abs(self.lat) > cfg.route_deviation and not self._rejoin():
                 self._finish("route_deviation")
                 break
-            if self.progress >= self.route.s_end - 0.5:
+            if self.stop_at_goal:
+                past = self.s_ego - self.route.s_end
+                if e.v < GOAL_STAND_V and abs(past) <= GOAL_TOL:
+                    self.stop_err = round(float(past), 2)
+                    self._finish("success")
+                    break
+                if past > GOAL_PAST:
+                    self._finish("overshoot")
+                    break
+            elif self.progress >= self.route.s_end - 0.5:
                 self._finish("success")
                 break
             if self.world.t - self.last_progress_t > cfg.blocked_timeout:
@@ -342,6 +426,8 @@ class KeiEnv:
         reward += 0.05 * (self.progress - prev_progress)
         if not self.done:
             self.plan = self.expert.plan()
+            if self._guide is not None:
+                self._log_guide()
         obs = self._obs() if not self.done else {"speed": e.v}
         info = self.metrics()
         return obs, reward, self.done, info
@@ -368,6 +454,9 @@ class KeiEnv:
         self.nav, self.route = nr, nr.route
         self.world.route = nr.route
         self.world.darts = []             # the hidden children's lines were on the old route
+        if self._guide is not None:
+            from .guidance import MapGuidance
+            self._guide = MapGuidance(nr, self._guide.shift)
         self.s_ego = nr.route.s_start
         self._track()
         self.progress = self.last_progress = nr.route.s_start

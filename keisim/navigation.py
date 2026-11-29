@@ -10,8 +10,11 @@ the path, the manoeuvres with the direction of each junction exit, the destinati
 drives (keisim.route.Route). The navigation map and the world the car drives in are kept apart on purpose: a map
 built from OpenStreetMap, a map with errors put in, or a map learned from the cameras will not share the world's
 lane ids. TownNavMap is the one map that is the world itself (the town's own lane graph), so its routes carry their
-Route. A route planned on another map is followed on the world's lanes by follow_map_route (the matcher): the OSM map
-of a real town, keisim/osm_navmap.py OsmNavMap, plans and matches that way (nav_map_of(town, "osm")).
+Route. A route planned on another map is followed on the world's lanes by follow_map_route (the matcher): the
+road-level maps of keisim/navmap.py plan and match that way, the town's own roads (WorldRoadMap,
+nav_map_of(town, "road")), the OSM map of a real town (keisim/osm_navmap.py OsmNavMap, "osm"), and either with errors
+put in (navmap.perturbed, nav_map_of(town, kind, error="drop=0.1")). keisim/guidance.py gives a driving model its
+command and target point from such a map's route instead of from the world's lanes.
 
 TownNavMap.plan is an A* search over the town's road lanes. Its moves at the end of a lane are those of
 route.lane_moves (junction connectors, lane changes into a sibling first, right-turn lanes, ramps), so every route
@@ -75,8 +78,9 @@ class NavRoute:
     TownNavMap; a route from another map has None until it is matched onto them). goal: the destination asked for;
     goal_xy, goal_lane: where it meets the road. cost: travel time [s] (NavCost; from another map, that map's
     estimate when the route was planned); length: metres from the start to the destination. events: where the world
-    could not follow another map's route and the route was planned again (OsmNavMap.plan); map_routes: those plans
-    on the map (the first one, then one per event)."""
+    could not follow another map's route and the route was planned again (navmap.RoadNavMap.plan); map_routes: those
+    plans on the map (the first one, then one per event); map_switch: the route arc length where each of them takes
+    over (the first: the start)."""
     maneuvers: list
     goal: tuple
     goal_xy: tuple
@@ -87,6 +91,7 @@ class NavRoute:
     route: Route | None = None
     events: list = field(default_factory=list)
     map_routes: list = field(default_factory=list)
+    map_switch: list = field(default_factory=list)
 
     def remaining(self, s):
         """Metres left to the destination from route arc length s."""
@@ -384,22 +389,43 @@ def follow_map_route(tnav, mr, cur, entry, s_lo, ahead=0.0):
     raise RuntimeError("follow_map_route: no end")
 
 
-NAV_MAPS = ("town", "osm")
+NAV_MAPS = ("town", "road", "osm")
 
 
-def nav_map_of(town, kind="town"):
+class NoRouteError(ValueError):
+    """KeiEnv.reset: no route to the destination (on a map with errors, the map may have none)."""
+
+
+def nav_map_of(town, kind="town", error=None, seed=0):
     """The navigation map `kind` of a town, kept on the town (the OSM one takes a moment to build): "town"
-    (TownNavMap, the town's own lanes) or "osm" (keisim/osm_navmap.py OsmNavMap, towns from realworld.osm_town)."""
+    (TownNavMap, the town's own lanes), "road" (keisim/navmap.py WorldRoadMap, the town's own roads as a road-level
+    map) or "osm" (keisim/osm_navmap.py OsmNavMap, towns from realworld.osm_town). error: a navmap.MapError (or its
+    string, "shift=5,drop=0.1") to put into a road-level map (navmap.perturbed, with `seed`)."""
     maps = town.__dict__.setdefault("_nav_maps", {})
-    if kind not in maps:
-        if kind == "town":
+    if error is not None:
+        from .navmap import MapError
+        error = MapError.parse(error)
+        if error.none:
+            error = None
+    key = kind if error is None else (kind, str(error), int(seed))
+    if key not in maps:
+        if error is not None:
+            if kind == "town":
+                raise ValueError("map errors are for the road-level maps (nav_map 'road' or 'osm'): the town's own "
+                                 "lanes are the world itself")
+            from .navmap import perturbed
+            maps[key] = perturbed(nav_map_of(town, kind), error, seed)
+        elif kind == "town":
             maps[kind] = TownNavMap(town)
+        elif kind == "road":
+            from .navmap import WorldRoadMap
+            maps[kind] = WorldRoadMap(town, world=nav_map_of(town, "town"))
         elif kind == "osm":
             from .osm_navmap import OsmNavMap
-            maps[kind] = OsmNavMap(town)
+            maps[kind] = OsmNavMap(town, world=nav_map_of(town, "town"))
         else:
             raise ValueError(f"nav_map {kind!r}: one of {NAV_MAPS}")
-    return maps[kind]
+    return maps[key]
 
 
 # ---------------------------------------------------------------------- routes for episodes
@@ -442,3 +468,20 @@ def nav_route(town, rng, length, goal=None, start=None, tries=NAV_TRIES, nav=Non
         if err <= NAV_TOL:
             break
     return None if best is None else best[1]
+
+
+def trip_route(town, rng, length, goal=None, nav=None):
+    """(trip, route, map): the trip (start and destination) of an episode drawn as nav_route draws it on the town's
+    own lanes, so that it is the same trip whatever map then plans it; the NavRoute map `nav` plans for it (None if
+    it has none; trip None: no destination could be reached at all); and the map it was planned on (a map with
+    errors: the one for that trip, navmap.RoadNavMap.for_trip)."""
+    town_map = nav_map_of(town, "town")
+    trip = nav_route(town, rng, length, goal=goal, nav=town_map)
+    if trip is None or nav is None or nav is town_map:
+        return trip, trip, town_map
+    r = trip.route
+    start = LanePos(int(r.lanes[0]), float(r.s_start))
+    if hasattr(nav, "for_trip"):
+        p = r.poly.interp(r.s_start)
+        nav = nav.for_trip((float(p[0]), float(p[1]), float(r.poly.heading(r.s_start))), trip.goal)
+    return trip, nav.plan(start, trip.goal), nav
