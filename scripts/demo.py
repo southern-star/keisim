@@ -7,6 +7,7 @@
   python scripts/demo.py --agent model --ckpt runs/keipilot_mc.pt --osm_town osm_sapporo --episode 110 --route 600   # KeiPilot Mc
   python scripts/demo.py --agent expert --osm_town osm_sapporo --goal_latlon 43.0905 141.3700   # to a destination
   python scripts/demo.py --agent expert --town 1010 --town_style twophase --nav --route 1200   # to a random one
+  python scripts/demo.py --agent expert --osm_town osm_nishioi --nav --nav_map osm --route 800   # planned on OSM
 """
 from __future__ import annotations
 
@@ -68,7 +69,14 @@ def main():
                     help="--osm_town: the destination as latitude / longitude")
     ap.add_argument("--nav", action="store_true",
                     help="drive to a random destination about --route m away (the fastest route there)")
+    ap.add_argument("--nav_map", default="town", choices=["town", "osm"],
+                    help="--goal / --goal_latlon / --nav: plan on the town's own lanes, or (--osm_town) on its "
+                         "OpenStreetMap data, then follow that on the town's lanes (keisim/osm_navmap.py)")
+    ap.add_argument("--reroute", action="store_true",
+                    help="--goal / --goal_latlon / --nav: off the route, plan again from the road the car is on")
     args = ap.parse_args()
+    if args.nav_map == "osm" and not args.osm_town:
+        ap.error("--nav_map osm needs --osm_town (only real towns have OpenStreetMap data)")
     if args.goal_latlon and not args.osm_town:
         ap.error("--goal_latlon needs --osm_town (only real towns have latitudes and longitudes)")
     if args.osm_town and args.osm_bbox is None:
@@ -109,7 +117,7 @@ def main():
         goal = TownNavMap(town).xy_of_latlon(*args.goal_latlon)
     try:
         obs = env.reset(town_seed=town, episode_seed=args.episode, route_length=args.route, weather=args.weather,
-                        via_nav=args.nav, goal=goal)
+                        via_nav=args.nav, goal=goal, nav_map=args.nav_map, reroute=args.reroute)
     except ValueError as e:                 # a destination off the roads (or none reachable)
         ap.error(str(e))
     if env.nav is not None:
@@ -118,6 +126,9 @@ def main():
         print(f"route to ({nr.goal_xy[0]:.0f}, {nr.goal_xy[1]:.0f}): {nr.length:.0f} m, about {nr.cost / 60:.1f} min; "
               + ", ".join(f"{m.kind}{' (ramp)' if m.ramp else ''} at {m.s - env.route.s_start:.0f} m" for m in turns)
               + f" (straight on at {len(nr.maneuvers) - len(turns)} junctions)")
+        if nr.events:                       # --nav_map osm: where the town could not follow the map's route
+            print(f"  planned again {len(nr.events)} time(s) where the town has no road the map has: "
+                  + ", ".join(f"{e['kind']} at ({e['pos'][0]:.0f}, {e['pos'][1]:.0f})" for e in nr.events))
     agent = None
     if args.agent == "model":
         from keipilot.agent import KeiPilotAgent

@@ -23,6 +23,8 @@ PENALTY = {"vehicle": 0.60, "parked": 0.60, "pedestrian": 0.50, "static": 0.65, 
            "bicycle": 0.50}
 CW_FAIL = 1.5      # s: crosswalks at signals: the ego's front entering a zebra while someone is on its stretch of it or
 #                    gets there within this long (Pedestrians.crosswalk_blocked) is a "crosswalk" infraction
+REJOIN_D = 2.0     # m: reset(reroute=True): off its route, the car is on a road lane this close to it (heading its way)
+REJOIN_AHEAD = 5.0  # m: ... and the route planned from there ends at a destination at least this far along that lane
 
 
 class TownAssets:
@@ -108,14 +110,17 @@ class KeiEnv:
 
     # ------------------------------------------------------------------ reset
     def reset(self, town_seed=0, episode_seed=None, route_length=None, weather=None, render=True, via_ramp=False,
-              route=None, via_right=False, via_nav=False, goal=None):
+              route=None, via_right=False, via_nav=False, goal=None, nav_map="town", reroute=False):
         """town_seed: a procedural town's seed, or a Town (keisim/realworld.py) to drive in. via_ramp: a route that
         takes one of the town's ramps (route.ramp_route; towns without ramps: a random route). via_right: a route
         that starts before a signalised right turn across two or more oncoming lanes (route.right_turn_route; none
         found: a random route). route: a given Route in that town instead of a random one (e.g.
         keisim/curve_course.py). via_nav: the fastest route to a random destination about route_length m away
         instead of a random walk; goal: (x, y), the fastest route from a random start to there
-        (keisim/navigation.py; self.nav holds the NavRoute, None otherwise)."""
+        (keisim/navigation.py; self.nav holds the NavRoute, None otherwise). nav_map: the map those are planned on,
+        "town" (the town's own lanes) or "osm" (a real town's OpenStreetMap data, keisim/osm_navmap.py). reroute: when
+        the car leaves a route to a destination (route_deviation), plan again from the road it is on instead of
+        ending the episode (self.reroutes)."""
         cfg = self.cfg
         self.assets = get_assets(town_seed, cfg)
         town = self.assets.town
@@ -123,12 +128,15 @@ class KeiEnv:
         rng = np.random.default_rng(episode_seed)
         self.rng = rng
         L = route_length if route_length is not None else rng.uniform(*cfg.route_length)
-        self.nav = None
+        self.nav = self.nav0 = None
+        self.reroutes, self._reroute, self._done_before = [], bool(reroute), 0.0
         if route is not None:
             self.route = route
         elif via_nav or goal is not None:
-            from .navigation import nav_route
-            self.nav = nav_route(town, rng, L, goal=goal)
+            from .navigation import nav_map_of, nav_route
+            self._nav_map = nav_map_of(town, nav_map)
+            self.nav = nav_route(town, rng, L, goal=goal, nav=self._nav_map)
+            self.nav0 = self.nav                  # as planned at the start (self.nav: the last one, after a reroute)
             if self.nav is None:
                 raise ValueError(f"no route to {'a destination' if goal is None else goal} in town {town.name}")
             self.route = self.nav.route
@@ -322,7 +330,7 @@ class KeiEnv:
                         self._finish("collision_" + kind)
             if self.done:
                 break
-            if abs(self.lat) > cfg.route_deviation:
+            if abs(self.lat) > cfg.route_deviation and not self._rejoin():
                 self._finish("route_deviation")
                 break
             if self.progress >= self.route.s_end - 0.5:
@@ -338,9 +346,37 @@ class KeiEnv:
         info = self.metrics()
         return obs, reward, self.done, info
 
+    def _rejoin(self):
+        """reset(reroute=True), the car away from its route to a destination: plan again from the road lane it is on
+        (heading its way) to the same destination, and drive on with that route; while it is still in a junction,
+        wait. False (the episode ends with route_deviation, as without): rerouting off, no destination, the car on
+        no lane, or no route from there."""
+        if not self._reroute or self.nav is None:
+            return False
+        from .navigation import nav_map_of
+        town, e = self.world.town, self.world.ego
+        near = nav_map_of(town, "town").snap(e.xy, heading=e.yaw, max_dist=REJOIN_D)
+        if not near:
+            return any(float(np.hypot(*(e.xy - J.pos))) <= J.radius + 2.0 for J in town.junctions)
+        nr = self._nav_map.plan(near[0][1], self.nav.goal, ahead=REJOIN_AHEAD)
+        if nr is None:
+            return False
+        self.reroutes.append({"t": round(self.elapsed, 2), "pos": [round(float(v), 1) for v in e.xy],
+                              "s": round(self._done_before + self.progress - self.route.s_start, 1),
+                              "length": round(nr.length, 1)})
+        self._done_before += max(0.0, self.progress - self.route.s_start)
+        self.nav, self.route = nr, nr.route
+        self.world.route = nr.route
+        self.world.darts = []             # the hidden children's lines were on the old route
+        self.s_ego = nr.route.s_start
+        self._track()
+        self.progress = self.last_progress = nr.route.s_start
+        self.last_progress_t = self.world.t
+        return True
+
     def _infraction(self, kind, idx):
         self.infractions.append({"type": kind, "t": round(self.elapsed, 2), "id": int(idx),
-                                 "s": round(self.progress - self.route.s_start, 1)})
+                                 "s": round(self._done_before + self.progress - self.route.s_start, 1)})
 
     def _finish(self, status):
         if not self.done:
@@ -348,7 +384,8 @@ class KeiEnv:
             self.status = status
 
     def metrics(self):
-        rc = float(np.clip((self.progress - self.route.s_start) / max(self.route.length, 1e-6), 0, 1))
+        done = self._done_before                # the routes before a reroute (reset reroute=True)
+        rc = float(np.clip((done + self.progress - self.route.s_start) / max(done + self.route.length, 1e-6), 0, 1))
         if self.status == "success":
             rc = 1.0
         pen = 1.0
