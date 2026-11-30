@@ -88,7 +88,7 @@ cd web && npm install                         # three + puppeteer-core（ツー�
 node tools/check.mjs --town 1000              # GPU なしのビルド検査（モジュールごとのエラー・ポリゴン数・時間、道路の上の電柱）
 node tools/check.mjs --town 1000 ground roads houses trees signals poles roaddeco   # 路面の作り込みも
 node tools/shot.mjs --town 1000 --views 1,2,3 --out shots/t1000     # 実レンダラでスクリーンショット（--roads detail、--tdir .towns も可）
-node tools/nav_check.mjs --n 30                # 目的地までのルート（モデルもブラウザも使わない）: 4 つの町で 30 本ずつ、着くまで
+node tools/nav_check.mjs --n 30                # 目的地までのルート（モデルもブラウザも使わない）: 4 つの町で 30 本ずつ、着くまで。止まる目的地も 10 本ずつ
 ```
 
 `shot.mjs` は Linux では SwiftShader（CPU 描画）を使うので、GPU のないクラウドコンテナでも動きます（4 コアで準備に約 30 秒、`--q medium` で 1 枚あたり約 20〜30 秒）。
@@ -149,7 +149,8 @@ cd web && node tools/serve.mjs                    # → http://localhost:5174/?p
 - 左下の町の地図をクリックすると、そこが目的地になります（[docs/navigation.md](../docs/navigation.md)）。
   - 目的地までいちばん早いルートを `src/navplan.js` が選びます（`keisim/navigation.py` と同じ A* と同じコスト）。地図には、黄色の点線でその道が出ます。HUD には「目的地まで あと ○ m」と出ます。
   - 途中で ← ↑ → で別の方向に曲がると、そこから選び直します。
-  - 着くと「目的地に着きました」と出て、そのあとはまたランダムに曲がります。モデルは目的地で止まることを学んでいないので、車は止まらずに走り続けます。
+  - 着くと「目的地に着きました」と出て、そのあとはまたランダムに曲がります。今のモデルは目的地で止まることを学んでいないので、車は止まらずに走り続けます。
+  - ルートの入力のあるモデル（ONNX に `route` の入力があるもの。ナビゲーションの P3、[../docs/navigation.md](../docs/navigation.md) 6.5 節）は、ルートの形と目的地までの距離をもらって、目的地で止まります。着いたあとも目的地は残り、車はそこで待ちます。次の目的地を選ぶか、目的地を消すと走り出します。目的地を 10 m 過ぎたら、もう一度その目的地への道を選びます。
   - 右クリック（スマートフォンでは長押し）で目的地を消します。`?goal=x,y`（KeiSim の座標、メートル）で、最初から目的地を決めておけます。
   - Space で一時停止、R で最初から、T で周りの車の表示を切り替えます。
 - 画面の表示の意味:
@@ -341,6 +342,7 @@ node tools/pilot_check.mjs --pilot mc --town curve_weak_w1 --sec 90   # headless
 - 安全層は、BrakeHold / RedHold に譲りのための YieldHold を加えたものです（`keipilot/agent.py`）。保持しているあいだ、HUD の目標速度の横に「（譲り待ち）」と出ます。
 - HUD のリンクで、同じ町の単眼版（`?pilot=1`）と行き来できます。
 - ONNX の画像の入力は `imgs`（1 × カメラの数 × 3 × 160 × 320）です。単眼のモデルは `img` で、どちらも同じ `src/pilot.js` で動きます。
+- ルートの入力のあるモデル（`train.py --route_input`）の ONNX には、`route`（1 × 24）の入力があります。`src/pilot.js` は、それがあるときだけルートの点と目的地までの距離を渡し、目的地で止めます（例 `?pilot=mc&model=models/keipilot_nav2.onnx`）。
 
 ## 構成
 

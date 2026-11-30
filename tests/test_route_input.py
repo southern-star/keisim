@@ -208,3 +208,45 @@ def test_the_agent_feeds_the_route_to_a_route_input_model(tmp_path, env, town):
     action, _ = agent.act(img, obs["command"], obs["target_point"], 5.0, 0.1, route=obs["route_pts"],
                           goal_d=obs["goal_d"])
     assert np.isfinite(action).all()
+
+
+def test_a_route_input_model_exports_to_onnx_with_the_route(tmp_path):
+    """scripts/export_onnx.py of a route-input model (the browser pilot, web/src/pilot.js): a 'route' input of
+    KeiPilot.encode_route's features after the others, and the graph uses it as KeiPilot.forward does (needs onnx and
+    onnxruntime)."""
+    ort = pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnx")
+    import subprocess
+
+    import torch
+
+    from keipilot.model import KeiPilot
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cfg = {"speed_input": True, "route_input": True}           # no memory: route comes right after speed
+    torch.manual_seed(0)
+    model = KeiPilot(pretrained=False, **cfg).eval()
+    with torch.no_grad():
+        model.route_enc[2].weight.normal_(0, 0.5)
+    ck, dst = tmp_path / "route.pt", str(tmp_path / "route.onnx")
+    torch.save({"model": model.state_dict(), "model_cfg": cfg}, ck)
+    r = subprocess.run([sys.executable, os.path.join(root, "scripts", "export_onnx.py"), str(ck), dst, "--fp32"],
+                       capture_output=True, text=True, cwd=root)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    s = ort.InferenceSession(dst)
+    assert [(i.name, i.shape) for i in s.get_inputs()] == [("img", [1, 3, 160, 320]), ("cond", [1, 7]),
+                                                           ("speed", [1, 3]), ("route", [1, 2 * ROUTE_PTS + 4])]
+    img = torch.from_numpy(np.random.default_rng(1).integers(0, 256, (1, 3, 160, 320)).astype(np.float32))
+    cmd, tp, v = torch.tensor([2]), torch.tensor([[12.0, -6.0]]), torch.tensor([3.0])
+    paths = []
+    for pts, gd in [(np.stack([np.arange(1, 11) * 5.0, np.zeros(10)], -1), math.inf),
+                    (np.stack([np.arange(1, 11) * 2.0, np.arange(1, 11) * 3.0], -1), 4.0)]:
+        pts, gd = torch.tensor(pts[None], dtype=torch.float32), torch.tensor([gd])
+        out = s.run(None, {"img": img.numpy(), "cond": model.encode_cond(cmd, tp).numpy(),
+                           "speed": model.encode_speed(v).numpy(), "route": model.encode_route(pts, gd).numpy()})
+        with torch.no_grad():
+            ref = model(img, cmd, tp, with_seg=False, speed=v, route=pts, goal_d=gd)
+        assert np.abs(out[0] - ref["path"].numpy()).max() < 1e-3
+        assert np.abs(out[1] - ref["speed_logits"].softmax(-1).numpy()).max() < 1e-4
+        paths.append(out[0])
+    assert np.abs(paths[0] - paths[1]).max() > 0.05          # the route is used
