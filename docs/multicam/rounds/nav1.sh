@@ -17,6 +17,7 @@
 # 3. nav1's DAgger on the same towns (it gets the route input; --freeze_takeover as round 13) -> nav2.
 # 4. nav1 and nav2: the map-error suite with --stop_at_goal (nav suite and Nishioi), the plain nav suite (no stop:
 #    the route input with goal_d inf), and the town suites and Sapporo to see nothing else got worse.
+# 5. nav1 and nav2 to ONNX for the browser pilot (web/models/keipilot_nav1.onnx, keipilot_nav2.onnx).
 # Written without a GPU and not run end to end: the KeiSim collect.py commands of step 1 were tried on 300 frames each
 # (none of those reached a destination: 300 frames are about one 300-600 m trip), step 3's DAgger on 200 frames with a
 # random two-camera route-input model on the CPU, train.py --route_input on 4 CPU iterations (one camera, tiny data).
@@ -142,5 +143,11 @@ for n in nav1 nav2; do
   f=runs/eval/osm_sapporo/${TAG}_pat3
   [ -f $f.json ] || $E --osm_town osm_sapporo --routes 20 --ego_patience 3 --out $f.json || exit 1
   echo NAV_EVAL_${n}_DONE
+done
+# ---- 5. both for the browser (web/src/pilot.js gives a model with the 'route' input the route ahead and stops it at
+# the destination: ?pilot=mc&model=models/keipilot_nav2.onnx; docs/navigation.md 6.5)
+for n in nav1 nav2; do
+  [ -f web/models/keipilot_$n.onnx ] || uv run --with onnx --with onnxruntime scripts/export_onnx.py \
+      runs/keipilot_$n/last.pt web/models/keipilot_$n.onnx || exit 1
 done
 echo NAV_ROUND1_DONE

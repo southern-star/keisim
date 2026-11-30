@@ -2,10 +2,14 @@
 // or a browser: in each town, routes to random destinations, the car moved along the route 1.5 m at a time (no
 // physics) until src/nav.js says it has arrived. Some of them with the driver taking another turn at the first junction
 // (the route is planned again from there), some with the destination set after 100 m of random driving. Prints one
-// line per town and exits 1 on a failure.
+// line per town and exits 1 on a failure. Then destinations the car stops at (route-input models, navigation P3,
+// checkStops): the car moved along the route until it is at the destination and stands there (it must have arrived,
+// with the route input's points all at the destination and its distance 0), and once more driven past it (it must
+// overshoot GOAL.PAST m past it, the destination dropped); on the way the route input's points are ROUTE.STEP m
+// apart along the route and its distance is the route's.
 //   node tools/nav_check.mjs [--towns town_1015-98782ab7,town_osm_sapporo] [--n 30]
-// The checks themselves (checkTown) also run in a page: import this module and pass the town's JSON.
-import { buildLanes, createNavigator } from '../src/nav.js';
+// The checks themselves (checkTown, checkStops) also run in a page: import this module and pass the town's JSON.
+import { GOAL, ROUTE, buildLanes, createNavigator } from '../src/nav.js';
 import { NAV } from '../src/navplan.js';
 
 const STEP = 1.5;            // m per move of the car
@@ -85,6 +89,71 @@ export function checkTown(data, n = 30, seed = 1) {
   return out;
 }
 
+/** n destinations the car stops at (setGoal stop) in the town of `data`. Returns {routes, arrived, overshot, failures,
+ *  worstStopM (farthest it stood from the destination along the route), worstPtsM (route input points off the route
+ *  at ROUTE.STEP m steps), worstGoalM (its distance off the route's)}. */
+export function checkStops(data, n = 10, seed = 2) {
+  const lanes = buildLanes(data);
+  const nav = createNavigator(data, lanes);
+  const rnd = rng(seed);
+  const roads = lanes.filter((L) => L.kind !== 'ramp' && L.len > 30);
+  const out = { routes: 0, arrived: 0, overshot: 0, failures: [], worstStopM: 0, worstPtsM: 0, worstGoalM: 0 };
+  const at = (s) => nav.slice(s, s)[0];
+  const step = (v, d = STEP) => { const p = at(nav.s + d); nav.track(p[0], p[1], v); };
+  for (let i = 0; i < n; i++) {
+    const A = roads[Math.floor(rnd() * roads.length)], B = roads[Math.floor(rnd() * roads.length)];
+    const goal = B.pts[Math.floor(B.pts.length / 2)];
+    const s0 = 5 + rnd() * Math.max(1, A.len - 30);
+    nav.reset(A, s0);
+    let stood = null, over = false;
+    out.routes++;
+    if (!nav.setGoal(goal, (e) => { stood = e; }, { stop: true, onOvershoot: () => { over = true; } })) {
+      out.failures.push({ i, why: 'no route' });
+      continue;
+    }
+    let driven = 0, bad = null;
+    for (;;) {                                // at 5 m/s up to the destination, then standing at it
+      const gi = nav.goalInfo(), ri = nav.routeInput();
+      if (!gi || gi.left == null || driven > MAX_DRIVE) { bad = 'did not get there'; break; }
+      if (gi.left < ROUTE.GOAL_FAR) {         // the destination on the route: the points stop at it
+        const gs = nav.s + gi.left;
+        ri.pts.forEach((p, k) => {
+          const q = at(Math.min(nav.s + (k + 1) * ROUTE.STEP, gs));
+          out.worstPtsM = Math.max(out.worstPtsM, Math.hypot(p[0] - q[0], p[1] - q[1]));
+        });
+        out.worstGoalM = Math.max(out.worstGoalM, Math.abs(ri.goalD - Math.max(0, gi.left)));
+      }
+      if (over || stood !== null) { bad = over ? 'overshot at 5 m/s' : 'arrived moving'; break; }
+      if (gi.left <= STEP) { step(0, gi.left); break; }
+      step(5);
+      driven += STEP;
+    }
+    if (bad) { out.failures.push({ i, why: bad }); continue; }
+    const gi = nav.goalInfo(), ri = nav.routeInput(), g = at(nav.s);
+    if (stood === null || !gi || !gi.reached) { out.failures.push({ i, why: 'not arrived standing' }); continue; }
+    if (ri.goalD > 1e-6 || ri.pts.some((p) => Math.hypot(p[0] - g[0], p[1] - g[1]) > 0.05)) out.failures.push({ i, why: 'route input not at the destination' });
+    out.worstStopM = Math.max(out.worstStopM, Math.abs(stood));
+    out.arrived++;
+    // standing there stays arrived; moving on does not drop it
+    for (let k = 0; k < 20; k++) step(k < 10 ? 0 : 3, k < 10 ? 0 : 1);
+    if (!nav.goalInfo() || !nav.goalInfo().reached || over) out.failures.push({ i, why: 'arrival not kept' });
+    // the same destination driven past: overshoot GOAL.PAST m past it
+    nav.reset(A, s0);
+    stood = null; over = false;
+    nav.setGoal(goal, (e) => { stood = e; }, { stop: true, onOvershoot: () => { over = true; } });
+    let past = null;
+    for (let d = 0; d < MAX_DRIVE && !over; d += STEP) {
+      const gi2 = nav.goalInfo();
+      if (gi2 && gi2.left != null && gi2.left < 0) past = -gi2.left;
+      step(5);
+    }
+    if (!over || nav.goalInfo() !== null || stood !== null || past === null || past > GOAL.PAST + 0.01) {
+      out.failures.push({ i, why: `no overshoot (${over}, past ${past})` });
+    } else out.overshot++;
+  }
+  return out;
+}
+
 async function main() {
   const fs = await import('node:fs');
   const path = await import('node:path');
@@ -99,6 +168,10 @@ async function main() {
     bad += r.failures.length;
     console.log(`${t}: ${r.arrived}/${r.routes} arrived, ${r.meanM.toFixed(0)} m on average, farthest end ${r.worstEndM.toFixed(1)} m, ` +
       `${r.rerouted} rerouted, ${r.msPlan.toFixed(1)} ms per destination${r.failures.length ? `\n  ${JSON.stringify(r.failures)}` : ''}`);
+    const q = checkStops(data, Math.max(1, Math.round(Number(args.n || 30) / 3)));
+    bad += q.failures.length;
+    console.log(`  stopping: ${q.arrived}/${q.routes} stood at the destination (farthest ${q.worstStopM.toFixed(2)} m), ${q.overshot} overshot ` +
+      `when driven past, route input off by ${q.worstPtsM.toFixed(3)} m / ${q.worstGoalM.toFixed(3)} m${q.failures.length ? `\n  ${JSON.stringify(q.failures)}` : ''}`);
   }
   process.exit(bad ? 1 : 0);
 }
