@@ -1,0 +1,2900 @@
+{
+ "summary": {
+  "routes": 27,
+  "DS": 0.7603615304077548,
+  "RC": 0.8270281970744214,
+  "IS": 0.9333333333333335,
+  "success_rate": 0.7407407407407407,
+  "km": 13.5824,
+  "avg_speed_kmh": 9.209529688498444,
+  "lights_passed": 73,
+  "lane_changes": 39,
+  "crosswalk_yield_s": 50.9,
+  "routes_with_crosswalk_yield": 17,
+  "infractions_per_km": {
+   "red_light": 0.22087407232889622,
+   "crosswalk": 0.22087407232889622
+  },
+  "infraction_counts": {
+   "red_light": 3,
+   "crosswalk": 3
+  },
+  "status": {
+   "blocked": 6,
+   "success": 20,
+   "timeout": 1
+  },
+  "blocked_by": {
+   "traffic": 3,
+   "standoff": 3,
+   "model": 1
+  },
+  "standoffs": {
+   "routes": 3,
+   "in_junction": 3,
+   "mutual": 3
+  }
+ },
+ "results": [
+  {
+   "status": "blocked",
+   "RC": 0.11490653990583909,
+   "IS": 1.0,
+   "DS": 0.11490653990583909,
+   "infractions": [],
+   "time": 190.3,
+   "distance": 69.2,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.27817555672229743,
+   "town": 3000,
+   "episode": 9970,
+   "steps": 1903,
+   "wall": 187.52394127845764,
+   "avg_speed": 0.36345762703956147,
+   "weather": "noon",
+   "lights_passed": 0,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.0,
+   "keiview_ms": {
+    "town": 15241.0,
+    "frames": 1903,
+    "mean": 47.533105622701,
+    "p90": 55.8
+   },
+   "junction_passes": [
+    {
+     "junction": 14,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 134.8,
+     "s_out": 161.4,
+     "reached": false,
+     "yields": true
+    },
+    {
+     "junction": 18,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 254.5,
+     "s_out": 284.2,
+     "reached": false,
+     "yields": false
+    },
+    {
+     "junction": 17,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 457.1,
+     "s_out": 475.2,
+     "reached": false,
+     "yields": true
+    },
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 565.2,
+     "s_out": 596.7,
+     "reached": false,
+     "yields": true
+    }
+   ],
+   "blocked_by": {
+    "cause": "traffic",
+    "expert_go_s": 0.0,
+    "expert_reasons": {
+     "vehicle": 1796
+    }
+   }
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 0.7,
+   "DS": 0.7,
+   "infractions": [
+    {
+     "type": "red_light",
+     "t": 165.9,
+     "id": 6,
+     "s": 605.2
+    }
+   ],
+   "time": 166.55,
+   "distance": 607.5,
+   "route_length": 607.5,
+   "off_lane_ratio": 0.0,
+   "town": 3000,
+   "episode": 9971,
+   "steps": 1666,
+   "wall": 164.95861768722534,
+   "avg_speed": 3.6481136388948086,
+   "weather": "fog",
+   "lights_passed": 3,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.0,
+   "keiview_ms": {
+    "town": 14956.0,
+    "frames": 1666,
+    "mean": 47.06170468187274,
+    "p90": 55.2
+   },
+   "junction_passes": [
+    {
+     "junction": 6,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 67.1,
+     "s_out": 92.1,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "pedestrian": 37,
+      "red_light": 169,
+      "curve": 34,
+      "yield": 66
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 19.1,
+     "needless_s": 0.1,
+     "s_first_stop": 56.7
+    },
+    {
+     "junction": 5,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 264.4,
+     "s_out": 285.3,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 32,
+      "red_light": 118,
+      "pedestrian": 90,
+      "junction_blocked": 13,
+      "curve": 65
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 19.7,
+     "needless_s": 0.0,
+     "s_first_stop": 254.1
+    },
+    {
+     "junction": 1,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 409.6,
+     "s_out": 427.2,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 5,
+      "curve": 54
+     },
+     "expert_stop": false,
+     "v_min": 4.3,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    }
+   ]
+  },
+  {
+   "status": "blocked",
+   "RC": 0.1397267033998216,
+   "IS": 1.0,
+   "DS": 0.1397267033998216,
+   "infractions": [],
+   "time": 216.2,
+   "distance": 83.7,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.0,
+   "town": 3000,
+   "episode": 9972,
+   "steps": 2162,
+   "wall": 215.66288924217224,
+   "avg_speed": 0.3871329943953688,
+   "weather": "cloudy",
+   "lights_passed": 1,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.0,
+   "keiview_ms": {
+    "town": 15276.0,
+    "frames": 2162,
+    "mean": 47.36322849213691,
+    "p90": 55.3
+   },
+   "junction_passes": [
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 78.2,
+     "s_out": 104.1,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 217,
+      "cruise": 24,
+      "yield": 58,
+      "vehicle": 1770
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 199.8,
+     "needless_s": 0.1,
+     "s_first_stop": 68.1
+    },
+    {
+     "junction": 17,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "left",
+     "s_in": 194.1,
+     "s_out": 207.9,
+     "reached": false,
+     "yields": false
+    },
+    {
+     "junction": 18,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "left",
+     "s_in": 380.8,
+     "s_out": 398.7,
+     "reached": false,
+     "yields": false
+    },
+    {
+     "junction": 14,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 492.3,
+     "s_out": 520.5,
+     "reached": false,
+     "yields": true
+    }
+   ],
+   "blocked_by": {
+    "cause": "standoff",
+    "expert_go_s": 0.0,
+    "expert_reasons": {
+     "yield": 28,
+     "vehicle": 1770
+    },
+    "standoff": {
+     "cars": [
+      [
+       174,
+       205,
+       2.5,
+       163
+      ]
+     ],
+     "in_junction": true,
+     "junction": 13,
+     "mutual": true,
+     "reason": "vehicle"
+    }
+   }
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 147.85,
+   "distance": 634.5,
+   "route_length": 634.3,
+   "off_lane_ratio": 0.0,
+   "town": 3001,
+   "episode": 9970,
+   "steps": 1479,
+   "wall": 121.70201635360718,
+   "avg_speed": 4.291992207140463,
+   "weather": "sunset",
+   "lights_passed": 3,
+   "lane_changes": 2,
+   "ramps": 0,
+   "crosswalk_yield_s": 5.8,
+   "keiview_ms": {
+    "town": 10893.0,
+    "frames": 1479,
+    "mean": 38.30209601081812,
+    "p90": 45.720000000000006
+   },
+   "junction_passes": [
+    {
+     "junction": 7,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 142.3,
+     "s_out": 169.8,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 73,
+      "crosswalk": 43,
+      "yield": 15,
+      "vehicle": 4,
+      "curve": 124
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 13.3,
+     "needless_s": 7.1,
+     "s_first_stop": 132.2
+    },
+    {
+     "junction": 8,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 304.1,
+     "s_out": 329.4,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "curve": 68
+     },
+     "expert_stop": false,
+     "v_min": 4.22,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 493.6,
+     "s_out": 510.9,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 14,
+      "curve": 48
+     },
+     "expert_stop": false,
+     "v_min": 4.54,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    }
+   ]
+  },
+  {
+   "status": "blocked",
+   "RC": 0.15722986191247035,
+   "IS": 1.0,
+   "DS": 0.15722986191247035,
+   "infractions": [],
+   "time": 202.5,
+   "distance": 95.8,
+   "route_length": 608.8,
+   "off_lane_ratio": 0.11776117159578857,
+   "town": 3001,
+   "episode": 9971,
+   "steps": 2025,
+   "wall": 187.16812753677368,
+   "avg_speed": 0.4729270389637909,
+   "weather": "noon",
+   "lights_passed": 1,
+   "lane_changes": 2,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.2,
+   "keiview_ms": {
+    "town": 10468.0,
+    "frames": 2025,
+    "mean": 41.55501234567901,
+    "p90": 49.5
+   },
+   "junction_passes": [
+    {
+     "junction": 8,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 89.9,
+     "s_out": 115.2,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 76,
+      "pedestrian": 2,
+      "crosswalk": 2,
+      "yield": 117,
+      "vehicle": 1726
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 185.8,
+     "needless_s": 0.1,
+     "s_first_stop": 79.5
+    },
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 279.4,
+     "s_out": 296.7,
+     "reached": false,
+     "yields": false
+    },
+    {
+     "junction": 12,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 425.0,
+     "s_out": 455.0,
+     "reached": false,
+     "yields": true
+    }
+   ],
+   "blocked_by": {
+    "cause": "standoff",
+    "expert_go_s": 0.0,
+    "expert_reasons": {
+     "yield": 71,
+     "vehicle": 1726
+    },
+    "standoff": {
+     "cars": [
+      [
+       59,
+       119,
+       2.5,
+       167
+      ]
+     ],
+     "in_junction": true,
+     "junction": 8,
+     "mutual": true,
+     "reason": "vehicle"
+    }
+   }
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 0.7,
+   "DS": 0.7,
+   "infractions": [
+    {
+     "type": "crosswalk",
+     "t": 77.95,
+     "id": 3,
+     "s": 124.3
+    }
+   ],
+   "time": 279.55,
+   "distance": 611.3,
+   "route_length": 611.2,
+   "off_lane_ratio": 0.010242552163484157,
+   "town": 3001,
+   "episode": 9972,
+   "steps": 2796,
+   "wall": 244.4927957057953,
+   "avg_speed": 2.1886771832964698,
+   "weather": "noon",
+   "lights_passed": 3,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.0,
+   "keiview_ms": {
+    "town": 10593.0,
+    "frames": 2796,
+    "mean": 41.418669527896995,
+    "p90": 49.1
+   },
+   "junction_passes": [
+    {
+     "junction": 7,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 99.6,
+     "s_out": 125.9,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 262,
+      "curve": 247,
+      "pedestrian": 96,
+      "yield": 53,
+      "vehicle": 6
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 53.0,
+     "needless_s": 20.3,
+     "s_first_stop": 89.6
+    },
+    {
+     "junction": 2,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 280.7,
+     "s_out": 306.8,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "curve": 83
+     },
+     "expert_stop": false,
+     "v_min": 0.56,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 3,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 442.7,
+     "s_out": 459.8,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 91,
+      "junction_blocked": 72,
+      "curve": 7
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 4.6,
+     "needless_s": 0.4,
+     "s_first_stop": 434.0
+    }
+   ]
+  },
+  {
+   "status": "blocked",
+   "RC": 0.9435919223637765,
+   "IS": 1.0,
+   "DS": 0.9435919223637765,
+   "infractions": [],
+   "time": 443.6,
+   "distance": 596.6,
+   "route_length": 632.7,
+   "off_lane_ratio": 0.0,
+   "town": 3003,
+   "episode": 9970,
+   "steps": 4436,
+   "wall": 390.3203806877136,
+   "avg_speed": 1.3450244461817362,
+   "weather": "noon",
+   "lights_passed": 3,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.0,
+   "keiview_ms": {
+    "town": 10651.0,
+    "frames": 4436,
+    "mean": 40.33045536519387,
+    "p90": 47.5
+   },
+   "junction_passes": [
+    {
+     "junction": 4,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 77.5,
+     "s_out": 103.2,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 90,
+      "pedestrian": 118,
+      "curve": 176,
+      "yield": 53,
+      "vehicle": 8
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 30.1,
+     "needless_s": 10.7,
+     "s_first_stop": 67.3
+    },
+    {
+     "junction": 3,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 266.2,
+     "s_out": 294.6,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 89,
+      "curve": 15
+     },
+     "expert_stop": false,
+     "v_min": 1.03,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 0,
+     "kind": "bend",
+     "arms": 2,
+     "turn": "right",
+     "s_in": 439.4,
+     "s_out": 452.0,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 13,
+      "curve": 37
+     },
+     "expert_stop": false,
+     "v_min": 4.04,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 1,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 591.3,
+     "s_out": 620.7,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 1795,
+      "junction_blocked": 100,
+      "red_light": 149,
+      "pedestrian": 91,
+      "yield": 83
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 212.5,
+     "needless_s": 0.2,
+     "s_first_stop": 582.7
+    }
+   ],
+   "blocked_by": {
+    "cause": "standoff",
+    "expert_go_s": 0.0,
+    "expert_reasons": {
+     "yield": 28,
+     "vehicle": 1770
+    },
+    "standoff": {
+     "cars": [
+      [
+       43,
+       69,
+       2.5,
+       171
+      ]
+     ],
+     "in_junction": true,
+     "junction": 1,
+     "mutual": true,
+     "reason": "vehicle"
+    }
+   }
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 0.7,
+   "DS": 0.7,
+   "infractions": [
+    {
+     "type": "red_light",
+     "t": 223.35,
+     "id": 2,
+     "s": 580.2
+    }
+   ],
+   "time": 231.4,
+   "distance": 627.5,
+   "route_length": 628.9,
+   "off_lane_ratio": 0.0,
+   "town": 3003,
+   "episode": 9971,
+   "steps": 2314,
+   "wall": 205.85035300254822,
+   "avg_speed": 2.7127623208638263,
+   "weather": "fog",
+   "lights_passed": 3,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.0,
+   "keiview_ms": {
+    "town": 10620.0,
+    "frames": 2314,
+    "mean": 39.14649956784788,
+    "p90": 46.4
+   },
+   "junction_passes": [
+    {
+     "junction": 4,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 73.7,
+     "s_out": 99.5,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 206,
+      "pedestrian": 76,
+      "curve": 156,
+      "yield": 53,
+      "vehicle": 9
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 38.8,
+     "needless_s": 11.5,
+     "s_first_stop": 63.6
+    },
+    {
+     "junction": 3,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 262.5,
+     "s_out": 290.9,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "junction_blocked": 2,
+      "curve": 80,
+      "vehicle": 9
+     },
+     "expert_stop": false,
+     "v_min": 0.38,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 0,
+     "kind": "bend",
+     "arms": 2,
+     "turn": "right",
+     "s_in": 435.7,
+     "s_out": 448.2,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "curve": 50
+     },
+     "expert_stop": false,
+     "v_min": 4.05,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 1,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 587.5,
+     "s_out": 616.9,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 158,
+      "junction_blocked": 16,
+      "red_light": 20,
+      "curve": 19
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 9.7,
+     "needless_s": 0.0,
+     "s_first_stop": 578.1
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 163.85,
+   "distance": 614.0,
+   "route_length": 614.5,
+   "off_lane_ratio": 0.0,
+   "town": 3003,
+   "episode": 9972,
+   "steps": 1639,
+   "wall": 145.44341206550598,
+   "avg_speed": 3.7484216641812944,
+   "weather": "noon",
+   "lights_passed": 2,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.5,
+   "keiview_ms": {
+    "town": 10846.0,
+    "frames": 1639,
+    "mean": 41.04270896888347,
+    "p90": 48.02
+   },
+   "junction_passes": [
+    {
+     "junction": 10,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 80.3,
+     "s_out": 106.1,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "curve": 64,
+      "red_light": 299,
+      "yield": 56,
+      "vehicle": 3
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 30.5,
+     "needless_s": 0.7,
+     "s_first_stop": 70.2
+    },
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 251.7,
+     "s_out": 278.1,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "red_light": 130,
+      "pedestrian": 126,
+      "curve": 67,
+      "crosswalk": 5
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 21.1,
+     "needless_s": 0.1,
+     "s_first_stop": 241.3
+    },
+    {
+     "junction": 12,
+     "kind": "bend",
+     "arms": 2,
+     "turn": "right",
+     "s_in": 449.0,
+     "s_out": 462.7,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "curve": 52
+     },
+     "expert_stop": false,
+     "v_min": 4.03,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    }
+   ]
+  },
+  {
+   "status": "timeout",
+   "RC": 0.8912598627155593,
+   "IS": 1.0,
+   "DS": 0.8912598627155593,
+   "infractions": [],
+   "time": 600.0,
+   "distance": 565.2,
+   "route_length": 633.5,
+   "off_lane_ratio": 0.0,
+   "town": 3004,
+   "episode": 9970,
+   "steps": 6000,
+   "wall": 591.0606682300568,
+   "avg_speed": 0.9425577339130815,
+   "weather": "cloudy",
+   "lights_passed": 3,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.0,
+   "keiview_ms": {
+    "town": 9569.0,
+    "frames": 6000,
+    "mean": 45.39001666666666,
+    "p90": 52.4
+   },
+   "junction_passes": [
+    {
+     "junction": 8,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 93.1,
+     "s_out": 121.7,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 286,
+      "junction_blocked": 31,
+      "yield": 125,
+      "vehicle": 17,
+      "curve": 46
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 35.7,
+     "needless_s": 6.3,
+     "s_first_stop": 82.9
+    },
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 248.3,
+     "s_out": 274.4,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 116,
+      "curve": 122,
+      "pedestrian": 220
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 32.2,
+     "needless_s": 16.2,
+     "s_first_stop": 271.2
+    },
+    {
+     "junction": 12,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "straight",
+     "s_in": 459.1,
+     "s_out": 477.7,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 99,
+      "junction_blocked": 4,
+      "red_light": 289,
+      "pedestrian": 124,
+      "cruise": 166
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 56.5,
+     "needless_s": 10.1,
+     "s_first_stop": 449.6
+    },
+    {
+     "junction": 11,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 590.7,
+     "s_out": 621.5,
+     "reached": false,
+     "yields": true
+    }
+   ],
+   "blocked_by": {
+    "cause": "model",
+    "expert_go_s": 7.6,
+    "expert_reasons": {
+     "vehicle": 760,
+     "red_light": 286,
+     "pedestrian": 105,
+     "junction_blocked": 1,
+     "cruise": 101
+    }
+   }
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 207.55,
+   "distance": 599.1,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.030670074801961333,
+   "town": 3004,
+   "episode": 9971,
+   "steps": 2076,
+   "wall": 183.39232802391052,
+   "avg_speed": 2.8880694600926144,
+   "weather": "noon",
+   "lights_passed": 4,
+   "lane_changes": 2,
+   "ramps": 0,
+   "crosswalk_yield_s": 9.6,
+   "keiview_ms": {
+    "town": 9560.0,
+    "frames": 2076,
+    "mean": 40.21753371868979,
+    "p90": 47.5
+   },
+   "junction_passes": [
+    {
+     "junction": 6,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 61.5,
+     "s_out": 88.2,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "yield": 32,
+      "vehicle": 7,
+      "curve": 73
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 1.2,
+     "needless_s": 0.9,
+     "s_first_stop": 65.1
+    },
+    {
+     "junction": 1,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 203.3,
+     "s_out": 230.1,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "pedestrian": 2,
+      "red_light": 85,
+      "junction_blocked": 32,
+      "curve": 31,
+      "vehicle": 57
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 8.0,
+     "needless_s": 0.0,
+     "s_first_stop": 192.8
+    },
+    {
+     "junction": 2,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 340.6,
+     "s_out": 358.5,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "junction_blocked": 55,
+      "red_light": 229,
+      "curve": 37,
+      "crosswalk": 60,
+      "vehicle": 13,
+      "pedestrian": 16
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 30.3,
+     "needless_s": 2.5,
+     "s_first_stop": 331.2
+    },
+    {
+     "junction": 7,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 482.1,
+     "s_out": 513.5,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 87,
+      "red_light": 224,
+      "pedestrian": 119,
+      "cruise": 3,
+      "crosswalk": 36,
+      "curve": 54
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 37.2,
+     "needless_s": 0.2,
+     "s_first_stop": 468.1
+    },
+    {
+     "junction": 6,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 607.0,
+     "s_out": 633.6,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 6,
+      "curve": 2,
+      "yield": 10
+     },
+     "expert_stop": false,
+     "v_min": 3.23,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 202.75,
+   "distance": 599.7,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.0,
+   "town": 3004,
+   "episode": 9972,
+   "steps": 2028,
+   "wall": 175.42252659797668,
+   "avg_speed": 2.960403601828346,
+   "weather": "noon",
+   "lights_passed": 3,
+   "lane_changes": 2,
+   "ramps": 0,
+   "crosswalk_yield_s": 2.3,
+   "keiview_ms": {
+    "town": 9597.0,
+    "frames": 2028,
+    "mean": 39.31854043392505,
+    "p90": 46.3
+   },
+   "junction_passes": [
+    {
+     "junction": 8,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 103.8,
+     "s_out": 132.4,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "yield": 1,
+      "vehicle": 8,
+      "crosswalk": 23,
+      "curve": 45
+     },
+     "expert_stop": true,
+     "v_min": 2.62,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 259.0,
+     "s_out": 285.2,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "red_light": 80,
+      "junction_blocked": 27,
+      "curve": 73
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 8.3,
+     "needless_s": 0.2,
+     "s_first_stop": 248.6
+    },
+    {
+     "junction": 12,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 469.8,
+     "s_out": 487.0,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 33,
+      "curve": 74,
+      "yield": 54
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 7.0,
+     "needless_s": 6.8,
+     "s_first_stop": 467.7
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 93.7,
+   "distance": 600.0,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.03358574758052657,
+   "town": 3005,
+   "episode": 9970,
+   "steps": 937,
+   "wall": 77.54888582229614,
+   "avg_speed": 6.403927845063524,
+   "weather": "noon",
+   "lights_passed": 2,
+   "lane_changes": 2,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.8,
+   "keiview_ms": {
+    "town": 10453.0,
+    "frames": 937,
+    "mean": 37.51750266808965,
+    "p90": 43.8
+   },
+   "junction_passes": [
+    {
+     "junction": 7,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 146.2,
+     "s_out": 172.3,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "crosswalk": 7,
+      "yield": 19,
+      "vehicle": 1,
+      "curve": 62
+     },
+     "expert_stop": false,
+     "v_min": 0.35,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 8,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 338.3,
+     "s_out": 378.2,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 83,
+      "curve": 1
+     },
+     "expert_stop": false,
+     "v_min": 3.47,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 11,
+     "kind": "bend",
+     "arms": 2,
+     "turn": "right",
+     "s_in": 538.0,
+     "s_out": 550.2,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 31,
+      "curve": 25
+     },
+     "expert_stop": false,
+     "v_min": 4.03,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 0.7,
+   "DS": 0.7,
+   "infractions": [
+    {
+     "type": "crosswalk",
+     "t": 142.45,
+     "id": 2,
+     "s": 499.1
+    }
+   ],
+   "time": 156.0,
+   "distance": 599.8,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.04649758378851788,
+   "town": 3005,
+   "episode": 9971,
+   "steps": 1560,
+   "wall": 127.73652291297913,
+   "avg_speed": 3.846541979657778,
+   "weather": "noon",
+   "lights_passed": 3,
+   "lane_changes": 3,
+   "ramps": 0,
+   "crosswalk_yield_s": 5.6,
+   "keiview_ms": {
+    "town": 10187.0,
+    "frames": 1560,
+    "mean": 38.41801282051282,
+    "p90": 44.7
+   },
+   "junction_passes": [
+    {
+     "junction": 4,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 90.8,
+     "s_out": 119.1,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "pedestrian": 26,
+      "red_light": 81,
+      "crosswalk": 56,
+      "curve": 106
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 9.2,
+     "needless_s": 2.0,
+     "s_first_stop": 80.4
+    },
+    {
+     "junction": 7,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 270.7,
+     "s_out": 296.8,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 230,
+      "curve": 92,
+      "pedestrian": 154
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 32.4,
+     "needless_s": 0.3,
+     "s_first_stop": 260.5
+    },
+    {
+     "junction": 6,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 467.7,
+     "s_out": 500.7,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "red_light": 175,
+      "curve": 60,
+      "pedestrian": 49
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 15.9,
+     "needless_s": 0.1,
+     "s_first_stop": 457.3
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 0.7,
+   "DS": 0.7,
+   "infractions": [
+    {
+     "type": "crosswalk",
+     "t": 102.75,
+     "id": 7,
+     "s": 346.7
+    }
+   ],
+   "time": 245.2,
+   "distance": 600.4,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.0,
+   "town": 3005,
+   "episode": 9972,
+   "steps": 2452,
+   "wall": 226.51427698135376,
+   "avg_speed": 2.448995649585248,
+   "weather": "noon",
+   "lights_passed": 3,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.3,
+   "keiview_ms": {
+    "town": 10453.0,
+    "frames": 2452,
+    "mean": 41.425693311582386,
+    "p90": 48.2
+   },
+   "junction_passes": [
+    {
+     "junction": 7,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 140.3,
+     "s_out": 167.7,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 94,
+      "curve": 148,
+      "yield": 61,
+      "vehicle": 4
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 17.3,
+     "needless_s": 8.5,
+     "s_first_stop": 130.0
+    },
+    {
+     "junction": 4,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 319.0,
+     "s_out": 348.3,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "red_light": 318,
+      "junction_blocked": 9,
+      "curve": 54,
+      "pedestrian": 36,
+      "crosswalk": 3
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 30.3,
+     "needless_s": 0.0,
+     "s_first_stop": 308.6
+    },
+    {
+     "junction": 5,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 526.0,
+     "s_out": 553.7,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 80
+     },
+     "expert_stop": false,
+     "v_min": 3.66,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 452.7,
+   "distance": 600.6,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.0,
+   "town": 3006,
+   "episode": 9970,
+   "steps": 4527,
+   "wall": 352.4738745689392,
+   "avg_speed": 1.3275202518812357,
+   "weather": "noon",
+   "lights_passed": 3,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.1,
+   "keiview_ms": {
+    "town": 6359.0,
+    "frames": 4527,
+    "mean": 32.74466534128562,
+    "p90": 38.8
+   },
+   "junction_passes": [
+    {
+     "junction": 4,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 95.4,
+     "s_out": 122.4,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 183,
+      "pedestrian": 61,
+      "junction_blocked": 8,
+      "crosswalk": 1,
+      "yield": 63,
+      "vehicle": 6,
+      "curve": 125
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 30.3,
+     "needless_s": 5.8,
+     "s_first_stop": 85.3
+    },
+    {
+     "junction": 5,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 246.2,
+     "s_out": 276.0,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 42,
+      "curve": 40
+     },
+     "expert_stop": false,
+     "v_min": 3.32,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 8,
+     "kind": "bend",
+     "arms": 2,
+     "turn": "right",
+     "s_in": 393.5,
+     "s_out": 404.1,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 18,
+      "curve": 29
+     },
+     "expert_stop": false,
+     "v_min": 4.15,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 7,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 524.6,
+     "s_out": 551.6,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 32,
+      "junction_blocked": 123,
+      "red_light": 181,
+      "pedestrian": 139,
+      "yield": 28,
+      "curve": 84
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 41.8,
+     "needless_s": 2.6,
+     "s_first_stop": 515.2
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 197.9,
+   "distance": 597.8,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.010703431508313264,
+   "town": 3006,
+   "episode": 9971,
+   "steps": 1979,
+   "wall": 136.2763078212738,
+   "avg_speed": 3.0223796894320616,
+   "weather": "cloudy",
+   "lights_passed": 3,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 1.6,
+   "keiview_ms": {
+    "town": 6360.0,
+    "frames": 1979,
+    "mean": 28.34744820616473,
+    "p90": 33.4
+   },
+   "junction_passes": [
+    {
+     "junction": 4,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 67.9,
+     "s_out": 96.7,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 133,
+      "pedestrian": 175,
+      "curve": 96,
+      "yield": 4
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 25.3,
+     "needless_s": 0.3,
+     "s_first_stop": 57.7
+    },
+    {
+     "junction": 3,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 159.3,
+     "s_out": 192.6,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "curve": 71
+     },
+     "expert_stop": false,
+     "v_min": 4.83,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 0,
+     "kind": "bend",
+     "arms": 2,
+     "turn": "right",
+     "s_in": 347.9,
+     "s_out": 359.5,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "curve": 48
+     },
+     "expert_stop": false,
+     "v_min": 4.02,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 1,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 454.2,
+     "s_out": 483.5,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 112,
+      "red_light": 244,
+      "cruise": 45,
+      "crosswalk": 16,
+      "pedestrian": 31,
+      "curve": 21
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 33.4,
+     "needless_s": 0.4,
+     "s_first_stop": 444.8
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 0.7,
+   "DS": 0.7,
+   "infractions": [
+    {
+     "type": "red_light",
+     "t": 77.0,
+     "id": 32,
+     "s": 131.0
+    }
+   ],
+   "time": 256.05,
+   "distance": 599.7,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.004957399315845217,
+   "town": 3006,
+   "episode": 9972,
+   "steps": 2561,
+   "wall": 199.7067461013794,
+   "avg_speed": 2.345208160506063,
+   "weather": "noon",
+   "lights_passed": 3,
+   "lane_changes": 2,
+   "ramps": 0,
+   "crosswalk_yield_s": 1.6,
+   "keiview_ms": {
+    "town": 6630.0,
+    "frames": 2561,
+    "mean": 33.3502538071066,
+    "p90": 40.5
+   },
+   "junction_passes": [
+    {
+     "junction": 4,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 138.4,
+     "s_out": 167.2,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 49,
+      "junction_blocked": 101,
+      "red_light": 236,
+      "curve": 85,
+      "pedestrian": 57,
+      "yield": 8
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 41.0,
+     "needless_s": 6.0,
+     "s_first_stop": 129.3
+    },
+    {
+     "junction": 3,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 229.7,
+     "s_out": 263.1,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 166
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 2.4,
+     "needless_s": 0.0,
+     "s_first_stop": 251.2
+    },
+    {
+     "junction": 0,
+     "kind": "bend",
+     "arms": 2,
+     "turn": "right",
+     "s_in": 418.3,
+     "s_out": 430.0,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 317,
+      "curve": 9
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 21.5,
+     "needless_s": 0.0,
+     "s_first_stop": 407.7
+    },
+    {
+     "junction": 1,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 524.7,
+     "s_out": 554.0,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 144,
+      "red_light": 138,
+      "junction_blocked": 19,
+      "cruise": 36,
+      "crosswalk": 16,
+      "pedestrian": 79,
+      "curve": 20
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 29.4,
+     "needless_s": 0.4,
+     "s_first_stop": 509.7
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 144.15,
+   "distance": 600.2,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.0,
+   "town": 3007,
+   "episode": 9970,
+   "steps": 1442,
+   "wall": 143.09898447990417,
+   "avg_speed": 4.1675622381537165,
+   "weather": "cloudy",
+   "lights_passed": 4,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 2.8,
+   "keiview_ms": {
+    "town": 14482.0,
+    "frames": 1442,
+    "mean": 47.07676837725382,
+    "p90": 53.2
+   },
+   "junction_passes": [
+    {
+     "junction": 9,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 64.8,
+     "s_out": 91.2,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 112,
+      "crosswalk": 28,
+      "yield": 52,
+      "vehicle": 9,
+      "curve": 46,
+      "pedestrian": 16
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 12.4,
+     "needless_s": 0.1,
+     "s_first_stop": 54.7
+    },
+    {
+     "junction": 10,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 174.4,
+     "s_out": 202.7,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 136
+     },
+     "expert_stop": false,
+     "v_min": 0.17,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 14,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "left",
+     "s_in": 323.8,
+     "s_out": 334.9,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 15,
+      "curve": 33,
+      "pedestrian": 49
+     },
+     "expert_stop": false,
+     "v_min": 0.0,
+     "stood_s": 0.5,
+     "needless_s": 0.0,
+     "s_first_stop": 329.7
+    },
+    {
+     "junction": 15,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 532.2,
+     "s_out": 553.8,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "cruise": 9,
+      "curve": 47
+     },
+     "expert_stop": false,
+     "v_min": 5.58,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    }
+   ]
+  },
+  {
+   "status": "blocked",
+   "RC": 0.036227280074682205,
+   "IS": 1.0,
+   "DS": 0.036227280074682205,
+   "infractions": [],
+   "time": 185.25,
+   "distance": 21.7,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.0,
+   "town": 3007,
+   "episode": 9971,
+   "steps": 1853,
+   "wall": 192.65921568870544,
+   "avg_speed": 0.11730749165224072,
+   "weather": "noon",
+   "lights_passed": 0,
+   "lane_changes": 0,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.0,
+   "keiview_ms": {
+    "town": 14184.0,
+    "frames": 1853,
+    "mean": 52.20491095520777,
+    "p90": 62.779999999999994
+   },
+   "junction_passes": [
+    {
+     "junction": 5,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 87.6,
+     "s_out": 117.2,
+     "reached": false,
+     "yields": true
+    },
+    {
+     "junction": 4,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 242.5,
+     "s_out": 270.0,
+     "reached": false,
+     "yields": false
+    },
+    {
+     "junction": 0,
+     "kind": "bend",
+     "arms": 2,
+     "turn": "right",
+     "s_in": 461.4,
+     "s_out": 475.1,
+     "reached": false,
+     "yields": false
+    },
+    {
+     "junction": 1,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 604.4,
+     "s_out": 631.2,
+     "reached": false,
+     "yields": true
+    }
+   ],
+   "blocked_by": {
+    "cause": "traffic",
+    "expert_go_s": 0.0,
+    "expert_reasons": {
+     "vehicle": 1795
+    }
+   }
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 130.55,
+   "distance": 600.5,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.0,
+   "town": 3007,
+   "episode": 9972,
+   "steps": 1306,
+   "wall": 130.7732458114624,
+   "avg_speed": 4.603874479507851,
+   "weather": "noon",
+   "lights_passed": 3,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.3,
+   "keiview_ms": {
+    "town": 14109.0,
+    "frames": 1306,
+    "mean": 47.729938744257275,
+    "p90": 57.8
+   },
+   "junction_passes": [
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 70.9,
+     "s_out": 100.2,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 216,
+      "pedestrian": 28,
+      "junction_blocked": 18,
+      "cruise": 84,
+      "yield": 5
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 22.8,
+     "needless_s": 0.0,
+     "s_first_stop": 60.7
+    },
+    {
+     "junction": 12,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "left",
+     "s_in": 231.9,
+     "s_out": 243.0,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "red_light": 155,
+      "cruise": 23,
+      "curve": 26,
+      "pedestrian": 59,
+      "crosswalk": 3
+     },
+     "expert_stop": false,
+     "v_min": 0.0,
+     "stood_s": 15.5,
+     "needless_s": 0.6,
+     "s_first_stop": 221.7
+    },
+    {
+     "junction": 16,
+     "kind": "bend",
+     "arms": 2,
+     "turn": "left",
+     "s_in": 410.3,
+     "s_out": 418.1,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "curve": 45
+     },
+     "expert_stop": false,
+     "v_min": 3.18,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 17,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "straight",
+     "s_in": 562.5,
+     "s_out": 591.5,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "cruise": 46
+     },
+     "expert_stop": false,
+     "v_min": 8.7,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    }
+   ]
+  },
+  {
+   "status": "blocked",
+   "RC": 0.04681915063722838,
+   "IS": 1.0,
+   "DS": 0.04681915063722838,
+   "infractions": [],
+   "time": 186.1,
+   "distance": 28.1,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.0,
+   "town": 3008,
+   "episode": 9970,
+   "steps": 1861,
+   "wall": 196.42685270309448,
+   "avg_speed": 0.15096213342460904,
+   "weather": "noon",
+   "lights_passed": 0,
+   "lane_changes": 0,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.0,
+   "keiview_ms": {
+    "town": 15736.0,
+    "frames": 1861,
+    "mean": 53.088124664159054,
+    "p90": 62.9
+   },
+   "junction_passes": [
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 93.9,
+     "s_out": 121.5,
+     "reached": false,
+     "yields": true
+    },
+    {
+     "junction": 18,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 207.1,
+     "s_out": 234.8,
+     "reached": false,
+     "yields": false
+    },
+    {
+     "junction": 17,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 396.9,
+     "s_out": 425.4,
+     "reached": false,
+     "yields": true
+    },
+    {
+     "junction": 12,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 499.4,
+     "s_out": 528.7,
+     "reached": false,
+     "yields": true
+    }
+   ],
+   "blocked_by": {
+    "cause": "traffic",
+    "expert_go_s": 0.0,
+    "expert_reasons": {
+     "vehicle": 1795
+    }
+   }
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 181.6,
+   "distance": 600.2,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.03366084607428432,
+   "town": 3008,
+   "episode": 9971,
+   "steps": 1816,
+   "wall": 189.5449297428131,
+   "avg_speed": 3.3063909699227816,
+   "weather": "sunset",
+   "lights_passed": 4,
+   "lane_changes": 3,
+   "ramps": 0,
+   "crosswalk_yield_s": 6.0,
+   "keiview_ms": {
+    "town": 15659.0,
+    "frames": 1816,
+    "mean": 52.98805066079295,
+    "p90": 61.8
+   },
+   "junction_passes": [
+    {
+     "junction": 17,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 123.3,
+     "s_out": 152.1,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "curve": 63,
+      "red_light": 244,
+      "pedestrian": 58,
+      "crosswalk": 42,
+      "yield": 36
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 32.5,
+     "needless_s": 2.3,
+     "s_first_stop": 113.1
+    },
+    {
+     "junction": 18,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "left",
+     "s_in": 315.2,
+     "s_out": 332.6,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "red_light": 163,
+      "pedestrian": 59,
+      "curve": 67
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 20.5,
+     "needless_s": 0.1,
+     "s_first_stop": 304.9
+    },
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 418.4,
+     "s_out": 451.2,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 180,
+      "pedestrian": 62,
+      "junction_blocked": 49,
+      "curve": 109,
+      "vehicle": 9,
+      "crosswalk": 18
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 28.6,
+     "needless_s": 2.0,
+     "s_first_stop": 408.1
+    },
+    {
+     "junction": 14,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 522.8,
+     "s_out": 554.0,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "curve": 78
+     },
+     "expert_stop": false,
+     "v_min": 2.73,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 294.2,
+   "distance": 598.8,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.02881768242188284,
+   "town": 3008,
+   "episode": 9972,
+   "steps": 2942,
+   "wall": 323.12808322906494,
+   "avg_speed": 2.0365816654898454,
+   "weather": "cloudy",
+   "lights_passed": 4,
+   "lane_changes": 2,
+   "ramps": 0,
+   "crosswalk_yield_s": 1.8,
+   "keiview_ms": {
+    "town": 15718.0,
+    "frames": 2942,
+    "mean": 55.96254248810334,
+    "p90": 63.7
+   },
+   "junction_passes": [
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 104.8,
+     "s_out": 132.4,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 59,
+      "crosswalk": 3,
+      "yield": 65,
+      "vehicle": 2,
+      "curve": 123,
+      "pedestrian": 10
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 12.4,
+     "needless_s": 6.7,
+     "s_first_stop": 94.4
+    },
+    {
+     "junction": 18,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 218.0,
+     "s_out": 245.7,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "red_light": 56,
+      "curve": 72,
+      "pedestrian": 1
+     },
+     "expert_stop": false,
+     "v_min": 0.0,
+     "stood_s": 3.8,
+     "needless_s": 0.1,
+     "s_first_stop": 207.7
+    },
+    {
+     "junction": 17,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 407.7,
+     "s_out": 436.3,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 30,
+      "curve": 70
+     },
+     "expert_stop": false,
+     "v_min": 1.87,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 12,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 510.3,
+     "s_out": 539.5,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 8,
+      "junction_blocked": 121,
+      "red_light": 347,
+      "curve": 181,
+      "crosswalk": 15
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 52.9,
+     "needless_s": 9.4,
+     "s_first_stop": 505.0
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 218.2,
+   "distance": 606.9,
+   "route_length": 607.1,
+   "off_lane_ratio": 0.0,
+   "town": 3009,
+   "episode": 9970,
+   "steps": 2182,
+   "wall": 210.95700478553772,
+   "avg_speed": 2.782296954452944,
+   "weather": "sunset",
+   "lights_passed": 4,
+   "lane_changes": 1,
+   "ramps": 0,
+   "crosswalk_yield_s": 8.2,
+   "keiview_ms": {
+    "town": 9115.0,
+    "frames": 2182,
+    "mean": 44.886159486709445,
+    "p90": 53.5
+   },
+   "junction_passes": [
+    {
+     "junction": 6,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 76.2,
+     "s_out": 104.1,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 241,
+      "curve": 126,
+      "yield": 8,
+      "vehicle": 10,
+      "crosswalk": 80
+     },
+     "expert_stop": false,
+     "v_min": 0.0,
+     "stood_s": 34.9,
+     "needless_s": 12.5,
+     "s_first_stop": 66.0
+    },
+    {
+     "junction": 7,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "straight",
+     "s_in": 267.3,
+     "s_out": 301.0,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "pedestrian": 63,
+      "red_light": 55,
+      "cruise": 65
+     },
+     "expert_stop": false,
+     "v_min": 0.0,
+     "stood_s": 10.2,
+     "needless_s": 0.1,
+     "s_first_stop": 256.6
+    },
+    {
+     "junction": 8,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 396.5,
+     "s_out": 432.3,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "pedestrian": 56,
+      "red_light": 101,
+      "junction_blocked": 14,
+      "yield": 37,
+      "curve": 19,
+      "crosswalk": 2,
+      "vehicle": 31
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 12.7,
+     "needless_s": 0.0,
+     "s_first_stop": 385.8
+    },
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 489.5,
+     "s_out": 507.7,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 19,
+      "curve": 47,
+      "pedestrian": 5
+     },
+     "expert_stop": false,
+     "v_min": 3.06,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 223.8,
+   "distance": 625.1,
+   "route_length": 624.5,
+   "off_lane_ratio": 0.0,
+   "town": 3009,
+   "episode": 9971,
+   "steps": 2238,
+   "wall": 216.65905833244324,
+   "avg_speed": 2.794257053045652,
+   "weather": "noon",
+   "lights_passed": 5,
+   "lane_changes": 3,
+   "ramps": 0,
+   "crosswalk_yield_s": 3.4,
+   "keiview_ms": {
+    "town": 9295.0,
+    "frames": 2238,
+    "mean": 43.089142091152816,
+    "p90": 51.4
+   },
+   "junction_passes": [
+    {
+     "junction": 8,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 67.4,
+     "s_out": 103.2,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "cruise": 1,
+      "curve": 94,
+      "red_light": 201,
+      "pedestrian": 66,
+      "crosswalk": 5,
+      "yield": 61,
+      "vehicle": 1
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 28.3,
+     "needless_s": 2.7,
+     "s_first_stop": 57.2
+    },
+    {
+     "junction": 13,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 160.4,
+     "s_out": 178.6,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "red_light": 184,
+      "curve": 73,
+      "pedestrian": 26
+     },
+     "expert_stop": false,
+     "v_min": 0.0,
+     "stood_s": 17.9,
+     "needless_s": 1.1,
+     "s_first_stop": 150.2
+    },
+    {
+     "junction": 12,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 283.0,
+     "s_out": 314.3,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "vehicle": 22,
+      "junction_blocked": 90,
+      "red_light": 138,
+      "pedestrian": 155,
+      "crosswalk": 29,
+      "yield": 14,
+      "curve": 70
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 34.8,
+     "needless_s": 0.2,
+     "s_first_stop": 273.9
+    },
+    {
+     "junction": 7,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "left",
+     "s_in": 405.3,
+     "s_out": 420.7,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "red_light": 55,
+      "pedestrian": 101,
+      "junction_blocked": 17,
+      "curve": 63
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 15.1,
+     "needless_s": 0.0,
+     "s_first_stop": 395.0
+    },
+    {
+     "junction": 6,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 584.2,
+     "s_out": 612.5,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "red_light": 21,
+      "junction_blocked": 1,
+      "curve": 71,
+      "pedestrian": 104
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 6.2,
+     "needless_s": 0.0,
+     "s_first_stop": 573.9
+    }
+   ]
+  },
+  {
+   "status": "success",
+   "RC": 1.0,
+   "IS": 1.0,
+   "DS": 1.0,
+   "infractions": [],
+   "time": 158.95,
+   "distance": 598.5,
+   "route_length": 600.0,
+   "off_lane_ratio": 0.07415441238883003,
+   "town": 3009,
+   "episode": 9972,
+   "steps": 1590,
+   "wall": 160.13598823547363,
+   "avg_speed": 3.768126185171418,
+   "weather": "sunset",
+   "lights_passed": 3,
+   "lane_changes": 2,
+   "ramps": 0,
+   "crosswalk_yield_s": 0.0,
+   "keiview_ms": {
+    "town": 9115.0,
+    "frames": 1590,
+    "mean": 43.81578616352201,
+    "p90": 52.7
+   },
+   "junction_passes": [
+    {
+     "junction": 7,
+     "kind": "signalised",
+     "arms": 4,
+     "turn": "right",
+     "s_in": 117.1,
+     "s_out": 146.4,
+     "reached": true,
+     "yields": true,
+     "expert_reasons": {
+      "red_light": 280,
+      "curve": 134,
+      "junction_blocked": 13,
+      "pedestrian": 25
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 33.0,
+     "needless_s": 6.2,
+     "s_first_stop": 106.9
+    },
+    {
+     "junction": 6,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 309.7,
+     "s_out": 337.9,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "curve": 64
+     },
+     "expert_stop": false,
+     "v_min": 5.65,
+     "stood_s": 0.0,
+     "needless_s": 0.0,
+     "s_first_stop": null
+    },
+    {
+     "junction": 1,
+     "kind": "signalised",
+     "arms": 3,
+     "turn": "right",
+     "s_in": 496.3,
+     "s_out": 524.5,
+     "reached": true,
+     "yields": false,
+     "expert_reasons": {
+      "vehicle": 10,
+      "red_light": 245,
+      "junction_blocked": 22,
+      "curve": 53,
+      "pedestrian": 110
+     },
+     "expert_stop": true,
+     "v_min": 0.0,
+     "stood_s": 30.4,
+     "needless_s": 0.3,
+     "s_first_stop": 487.5
+    }
+   ]
+  }
+ ],
+ "args": {
+  "agent": "model",
+  "ckpt": "runs/keipilot_mc15/last.pt",
+  "suite": "arrows",
+  "workers": 3,
+  "route_length": 600.0,
+  "weather": "random",
+  "max_steps": 6000,
+  "videos": 0,
+  "video_dir": "runs/videos",
+  "tag": null,
+  "dense": false,
+  "renderer": "keiview",
+  "keiview_roads": "plain",
+  "keiview_peds": "plain",
+  "out": "runs/eval/keipilot_mc15_hold_red_yh_4_1_3.5_4_0.5_0.5_10_arrows_keiview.json",
+  "yield_visible": 0,
+  "hidden_cars": 0,
+  "brake_hold": true,
+  "red_hold": true,
+  "yield_hold": [
+   4.0,
+   1.0,
+   3.5,
+   4.0,
+   0.5,
+   0.5,
+   10.0
+  ],
+  "town_style": "arrows",
+  "blocked_timeout": 180.0,
+  "jam_fixes": true,
+  "osm_town": null,
+  "osm_bbox": null,
+  "routes": 20,
+  "episode0": 100,
+  "via_ramp": 0,
+  "via_right": 1,
+  "rig": "wide_narrow",
+  "ego_patience": 0.0,
+  "npc_past_line": 0,
+  "npc_sweep": 0,
+  "npc_axles": 0,
+  "box_fix": 0,
+  "bike_defer": 0,
+  "bike_hook": 0,
+  "bike_ego_sides": 0,
+  "crosswalks": 0.7,
+  "bicycles": 0.0,
+  "sidewalk_bikes": 0.0,
+  "bike_two_stage": 0.0,
+  "bike_overtake": 0,
+  "bike_visible": 0,
+  "bike_sweep": 0,
+  "cap_scale": 0,
+  "parked": 0.0,
+  "dart_out": 0.0,
+  "expert_wait_back": 0.0,
+  "expert_delay": 0.0,
+  "expert_delay_mode": "speed",
+  "only": null
+ },
+ "time": 2052.693149328232
+}
