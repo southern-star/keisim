@@ -47,6 +47,7 @@ nr.to_dict(proj=town.proj)                          # 経路と案内 (緯度経
 - `nav_map="road"`: どの町でも、町そのものの道路を地図にしたもの (`WorldRoadMap`) の上でルートを選びます (5.1 節)。
 - `map_error="shift=5,drop=0.1,oneway=0.1"`、`map_seed=0`: `"road"` か `"osm"` の地図に誤差を入れます (5.2 節)。
 - `guide="map"`: モデルへのコマンドと目標点を、町の車線のルートからではなく、地図のルートから作ります (5.3 節)。既定は `"route"` (今までどおり)。
+- `guide="fused"` (P4a): 地図のルートを、車が見た地面に重ねて直してから作ります。地図にない交差点を案内に入れ、地図にあって町にない道は手前で見て選び直します ([learned_map.md](learned_map.md))。
 - `reroute=True`: 車がルートを外れたら (`route_deviation`)、エピソードを終わらせずに、いま走っている道から同じ目的地へのルートを選び直します (4.4 節)。
 - `stop_at_goal=True`: エキスパートが目的地で止まり、止まったところでエピソードが終わります (6.2 節)。
 - `obs["route_pts"]`、`obs["goal_d"]` (`env.route_input()`): ルートの入力のあるモデルに渡す、車から見たルートの形と目的地までの距離 (6.1 節)。
@@ -134,6 +135,8 @@ uv run --with onnx --with onnxruntime scripts/export_onnx.py runs/keipilot_nav2/
 | NavRoute | 地図によらないルート: 経路、案内 (曲がり方と出口の向き)、目的地 | `NavRoute`、`Maneuver` | 同じ。地図の上のルートは `MapRoute` | 同じ | 同じ |
 | Matcher | NavRoute を、世界の車線の上の `Route` に当てはめる | なし (TownNavMap では地図が世界そのもの) | `navigation.follow_map_route` | 同じ | 同じ |
 | Guidance | NavRoute と自車の位置から、モデルへの入力を作る | 今までどおり `Route.command` と `Route.target_point_world` | 同じ | `guidance.MapGuidance`: 地図のルートから (`guide="map"`) | `KeiEnv.route_input`: ルートの形と目的地までの距離も (`route_input`) |
+
+P4 ([learned_map.md](learned_map.md)) では、この層に、車が見た地面 (LocalMap) と、それと地図との重ね合わせ (`guide="fused"`) を足します。
 
 地図と世界を分ける理由は、地図はいつか必ず現実とずれるからです。
 
@@ -621,7 +624,7 @@ Node.js のない環境なので、ヘッドレスの Chrome とアプリの中�
 - **P1** (済み、4 章): 生の OpenStreetMap から作る地図 (`OsmNavMap`) と規制、そのルートを世界の車線の上でたどる Matcher、ルートを外れたときの選び直し、評価の「目的地に着いたか」。
 - **P2** (済み、5 章): 町そのものの道路の地図 (`WorldRoadMap`)、わざと誤差を入れた地図 (形のずれ、抜けた道、一方通行の間違い)、地図からの案内 (`guide="map"`)、その評価スイート (`scripts/navmap_suite.py`)。学習はしません。
 - **P3** (コードは済み、6 章): モデルの入力を広げる (自車から見たルートの形、目的地までの距離)、エキスパートが目的地で止まること、そのデータと学習。学習の回 (`nav1.sh`) はまだ走らせていません。
-- **P4**: 学習した地図 (ReconView の深度と領域分割から身の回りの地図を作り、事前の地図と合わせる)。
+- **P4** ([learned_map.md](learned_map.md)): 学習した地図 (ReconView の深度と領域分割から身の回りの地図を作り、事前の地図と合わせる)。P4a (見えた地図はオラクル、重ね合わせ、直した案内) は済み。覚えた地図 (P4b)、カメラから作る見えた地図 (P4c)、ブラウザ (P4d) はこれからです。
 
 P0 で残っていること:
 

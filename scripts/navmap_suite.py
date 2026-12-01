@@ -6,6 +6,7 @@ the command and target point from a road-level map, clean and with errors put in
   python scripts/navmap_suite.py --agent model --ckpt runs/keipilot.pt --osm_town osm_nishioi   # a real town
   python scripts/navmap_suite.py --report runs/eval/navmap/keipilot_nav                # the table only
   python scripts/navmap_suite.py --agent model --ckpt runs/keipilot_nav1/last.pt --stop_at_goal   # stop there (P3)
+  python scripts/navmap_suite.py --agent model --ckpt runs/keipilot.pt --guide fused   # the map fitted onto the ground
 
 Each condition is one scripts/evaluate.py run (its other arguments, --workers, --ckpt, --rig, ..., are passed on), into
 runs/eval/navmap/<tag>_<suite or town>/<condition>.json; a run whose file is there already is not run again (--force).
@@ -14,7 +15,9 @@ had no route for, the routes the world could not follow the map on (replanned), 
 on the town's own lanes, and how far the map's guidance was from the world route's (target point m, the angle to it
 from the car, the share of the time the command differed). --stop_at_goal (navigation P3): the cars stop at the
 destination (evaluate.py --stop_at_goal 1), into <tag>_<suite or town>_stop; the table then also has how far from it
-they stood (mean of |m|) and the routes that drove on past it (overshoot).
+they stood (mean of |m|) and the routes that drove on past it (overshoot). --guide fused (navigation P4a,
+docs/learned_map.md): the map's conditions with the map fitted onto the ground the car sees (evaluate.py --guide fused),
+into <tag>_<suite or town>_fused (and _stop); the condition route is the world route's guidance as always.
 """
 from __future__ import annotations
 
@@ -88,6 +91,8 @@ def main():
     ap.add_argument("--tag", default=None, help="the runs' folder name (default: the agent's or checkpoint's)")
     ap.add_argument("--force", action="store_true", help="run the conditions whose results are there again")
     ap.add_argument("--stop_at_goal", action="store_true", help="the cars stop at the destination (navigation P3)")
+    ap.add_argument("--guide", default="map", choices=["map", "fused"],
+                    help="the map's guidance as it is (P2), or fitted onto the ground the car sees (P4a)")
     ap.add_argument("--report", default=None, help="only write the table of the results in this folder")
     args, rest = ap.parse_known_args()
     if args.report:
@@ -102,7 +107,8 @@ def main():
                        os.path.basename(os.path.dirname(args.ckpt)) if os.path.basename(args.ckpt) in ("last.pt", "best.pt")
                        else os.path.splitext(os.path.basename(args.ckpt))[0])
     where = args.osm_town or "nav"
-    folder = os.path.join("runs", "eval", "navmap", f"{tag}_{where}" + ("_stop" if args.stop_at_goal else ""))
+    folder = os.path.join("runs", "eval", "navmap", f"{tag}_{where}" + ("_fused" if args.guide == "fused" else "")
+                          + ("_stop" if args.stop_at_goal else ""))
     os.makedirs(folder, exist_ok=True)
     base = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "evaluate.py"),
             "--agent", args.agent, *(["--ckpt", args.ckpt] if args.ckpt else [])]
@@ -114,7 +120,9 @@ def main():
         if os.path.exists(out) and not args.force:
             print(f"{c}: {out} is there", flush=True)
             continue
-        cmd = base + CONDITIONS[c] + rest + ["--out", out]
+        cond = [("fused" if a == "map" and k and CONDITIONS[c][k - 1] == "--guide" else a)
+                for k, a in enumerate(CONDITIONS[c])] if args.guide == "fused" else CONDITIONS[c]
+        cmd = base + cond + rest + ["--out", out]
         print(f"{c}:", " ".join(cmd), flush=True)
         subprocess.run(cmd, check=True)
     print(report(folder, conds), end="")

@@ -320,6 +320,9 @@ def run_route(job):
                 m["nav"]["length_ratio"] = round(nv.length / max(env.trip.length, 1e-6), 3)
         if args.get("reroute"):   # --reroute 1: plans from where the car went off its route
             m["nav"]["reroutes"] = env.reroutes
+        if args.get("guide") == "fused":   # what the fusion found, the replans it made (navigation P4a)
+            m["nav"]["fused"] = {"found": env._guide.st.found if env._guide is not None else [],
+                                 "replans": env.fused_replans}
         if env.stop_at_goal:      # --stop_at_goal 1: where the car stood at the end, m past the destination (or the end)
             m["nav"]["stop_err"] = env.stop_err
     if env.guide_log:             # --guide map: how far the map's guidance was from the world route's, every step
@@ -494,7 +497,10 @@ def summarize(results):
                        if any("map_events" in x for x in nav) else {}),
                     **({"reroutes": int(sum(len(x["reroutes"]) for x in nav)),
                         "routes_rerouted": int(sum(bool(x["reroutes"]) for x in nav))}
-                       if any("reroutes" in x for x in nav) else {})}
+                       if any("reroutes" in x for x in nav) else {}),
+                    **({"fused_replans": int(sum(len(x["fused"]["replans"]) for x in nav if "fused" in x)),
+                        "fused_found": int(sum(len(x["fused"]["found"]) for x in nav if "fused" in x))}
+                       if any("fused" in x for x in nav) else {})}
         se = [abs(x["stop_err"]) for x in nav if x.get("stop_err") is not None]
         if any("stop_err" in x for x in nav):        # --stop_at_goal 1: how far from the destination the cars stood
             s["nav"].update({"stop_err_mean": round(float(np.mean(se)), 2) if se else None,
@@ -590,10 +596,12 @@ def main():
                          "'shift=5' (m, its geometry), 'drop=0.1' (roads missing), 'oneway=0.1' (wrong one-ways), "
                          "combined with commas; suffix _me<...>")
     ap.add_argument("--map_seed", type=int, default=0, help="--map_error: which map with those errors; suffix _ms<n>")
-    ap.add_argument("--guide", default="route", choices=["route", "map"],
+    ap.add_argument("--guide", default="route", choices=["route", "map", "fused"],
                     help="the model's command and target point: from the world's route, or from the map's route "
-                         "(keisim/guidance.py; the results get 'guide': how far that was from the world's); "
-                         "suffix _guidemap")
+                         "(keisim/guidance.py; the results get 'guide': how far that was from the world's), or "
+                         "(fused) from the map's route fitted onto the ground the car sees (keisim/fusion.py, "
+                         "navigation P4a; the results' nav get 'fused': what it found, the replans); "
+                         "suffix _guidemap / _guidefused")
     ap.add_argument("--reroute", type=int, default=0, choices=[0, 1],
                     help="routes to a destination: a car off its route gets a new route from the road it is on "
                          "instead of the episode ending (route_deviation); suffix _reroute")
@@ -680,7 +688,7 @@ def main():
         MapError.parse(args.map_error or None)
     except ValueError as ex:
         ap.error(f"--map_error: {ex}")
-    if (map_error_tag(args.map_error) or args.guide == "map") and args.nav_map == "town":
+    if (map_error_tag(args.map_error) or args.guide != "route") and args.nav_map == "town":
         ap.error("--map_error and --guide map are for the road-level maps: add --nav_map road (or osm)")
     if args.rig is None:
         from keipilot.agent import checkpoint_rig
@@ -710,7 +718,7 @@ def main():
     for k, v in dflt.items():
         if getattr(args, k) is None:
             setattr(args, k, v)
-    if (map_error_tag(args.map_error) or args.guide == "map") and not args.via_nav:
+    if (map_error_tag(args.map_error) or args.guide != "route") and not args.via_nav:
         ap.error("--map_error and --guide map are for routes to a destination: add --via_nav 1 (or --suite nav)")
     if args.stop_at_goal and not args.via_nav:
         ap.error("--stop_at_goal is for routes to a destination: add --via_nav 1 (or --suite nav)")
@@ -769,7 +777,7 @@ def main():
         ("" if int(args.via_nav) == suite_nav else ("_nav" if args.via_nav else "_nonav")) + \
         ("" if args.nav_map == "town" else f"_nav{args.nav_map}") + ("_reroute" if args.reroute else "") + \
         (f"_me{map_error_tag(args.map_error)}" if map_error_tag(args.map_error) else "") + \
-        (f"_ms{args.map_seed}" if args.map_seed else "") + ("_guidemap" if args.guide == "map" else "") + \
+        (f"_ms{args.map_seed}" if args.map_seed else "") + ("" if args.guide == "route" else f"_guide{args.guide}") + \
         ("_stop" if args.stop_at_goal else "") + \
         (f"_delay{args.expert_delay:g}" if args.expert_delay else "") + \
         ("_act" if args.expert_delay and args.expert_delay_mode == "action" else "")

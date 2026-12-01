@@ -114,7 +114,7 @@ class KeiEnv:
     # ------------------------------------------------------------------ reset
     def reset(self, town_seed=0, episode_seed=None, route_length=None, weather=None, render=True, via_ramp=False,
               route=None, via_right=False, via_nav=False, goal=None, nav_map="town", reroute=False, map_error=None,
-              map_seed=0, guide="route", stop_at_goal=False):
+              map_seed=0, guide="route", stop_at_goal=False, local_map="oracle"):
         """town_seed: a procedural town's seed, or a Town (keisim/realworld.py) to drive in. via_ramp: a route that
         takes one of the town's ramps (route.ramp_route; towns without ramps: a random route). via_right: a route
         that starts before a signalised right turn across two or more oncoming lanes (route.right_turn_route; none
@@ -126,8 +126,11 @@ class KeiEnv:
         real town's OpenStreetMap data, keisim/osm_navmap.py); on the last two the trip (start, destination) is drawn
         as on the town's lanes, the same whatever the map, then planned on the map (navigation.NoRouteError if the
         map has no route). map_error, map_seed: errors put into that map (navmap.MapError, "shift=5,drop=0.1").
-        guide: where the model's command and target point come from, "route" (the world's route, as always) or "map"
-        (the map's route, keisim/guidance.py; self.guide_log: how far that is from the world's). reroute: when the car
+        guide: where the model's command and target point come from, "route" (the world's route, as always), "map"
+        (the map's route, keisim/guidance.py; self.guide_log: how far that is from the world's) or "fused" (the map's
+        route fitted onto what the car sees of the ground, keisim/fusion.py, navigation P4a: local_map, where that
+        comes from, "oracle" for now; where the fusion finds an exit ahead the world does not have, the route is planned
+        again from where the car is, self.fused_replans). reroute: when the car
         leaves a route to a destination (route_deviation), plan again from the road it is on instead of ending the
         episode (self.reroutes). stop_at_goal (navigation P3; a route to a destination only): the expert stops the
         car at the destination, and the episode ends there once the car stands within GOAL_TOL m of it (success) or
@@ -142,11 +145,15 @@ class KeiEnv:
         L = route_length if route_length is not None else rng.uniform(*cfg.route_length)
         self.nav = self.nav0 = self.trip = self._guide = None
         self.reroutes, self._reroute, self._done_before = [], bool(reroute), 0.0
+        self.fused_replans = []
         self.guide_log = []
         self.stop_at_goal = bool(stop_at_goal)
         self.stop_err = None              # stop_at_goal: where the car stood at the end, m past the destination
-        if guide not in ("route", "map"):
-            raise ValueError(f"guide {guide!r}: 'route' or 'map'")
+        if guide not in ("route", "map", "fused"):
+            raise ValueError(f"guide {guide!r}: 'route', 'map' or 'fused'")
+        if guide == "fused" and local_map != "oracle":
+            raise ValueError(f"local_map {local_map!r}: only 'oracle' so far (navigation P4a)")
+        self._guide_kind = guide
         if route is not None:
             self.route = route
         elif via_nav or goal is not None:
@@ -162,15 +169,14 @@ class KeiEnv:
                                    + ("" if self.trip is None else f" on the map ({nav_map}"
                                       f"{'' if map_error is None else ', ' + str(map_error)})"))
             self.route = self.nav.route
-            if guide == "map":
-                from .guidance import MapGuidance
-                self._guide = MapGuidance(self.nav, self._nav_map.shift if hasattr(self._nav_map, "shift") else None)
+            if guide in ("map", "fused") and self.trip is not None:
+                self._guide = self._new_guide(self.nav, None)
         else:
             r = right_turn_route(town, rng, L) if via_right else None
             self.route = r if r is not None else \
                 ramp_route(town, rng, L) if via_ramp and town.ramps else random_route(town, rng, L)
-        if guide == "map" and self._guide is None:
-            raise ValueError("guide='map' needs a route to a destination (via_nav or goal) on a road-level map")
+        if guide in ("map", "fused") and self._guide is None:
+            raise ValueError(f"guide={guide!r} needs a route to a destination (via_nav or goal) on a road-level map")
         if self.stop_at_goal and self.nav is None:
             raise ValueError("stop_at_goal needs a route to a destination (via_nav or goal)")
         p = self.route.poly.interp(self.route.s_start)
@@ -181,7 +187,7 @@ class KeiEnv:
         self.s_ego = self.route.s_start
         self.lat = 0.0
         if self._guide is not None:
-            self._guide.update(self.world.ego.xy, self.s_ego)
+            self._update_guide(self.world.ego, self.s_ego)
         self.progress = self.route.s_start
         self.last_progress = self.route.s_start
         self.last_progress_t = self.world.t
@@ -210,6 +216,25 @@ class KeiEnv:
         self.s_ego, self.lat = s, lat
         self.world.ego_s = s
         if self._guide is not None:
+            self._update_guide(e, s)
+
+    def _new_guide(self, nav, old):
+        """The guidance from NavRoute nav's map routes (guide "map" or "fused"; old: the one it takes over from, whose
+        findings a fused one carries on with)."""
+        from .guidance import MapGuidance
+        shift = getattr(self._nav_map, "shift", None)
+        if self._guide_kind == "fused":
+            from .fusion import FusedGuidance
+            from .localmap import OracleLocalMap
+            if old is None:
+                return FusedGuidance(nav, self._nav_map, OracleLocalMap(self.assets.town), shift)
+            return FusedGuidance(nav, self._nav_map, old.lm, shift, old.st)
+        return MapGuidance(nav, shift)
+
+    def _update_guide(self, e, s):
+        if self._guide_kind == "fused":
+            self._guide.update(e.xy, s, e.yaw)
+        else:
             self._guide.update(e.xy, s)
 
     @property
@@ -252,10 +277,10 @@ class KeiEnv:
         return world_to_local(pts, *pose).astype(np.float32), np.float32(goal_d)
 
     def _log_guide(self):
-        """guide="map": how far the map's guidance is from the world route's, now (self.guide_log): (distance m
-        between the target points, the angle deg between them seen from the car, the commands differ). The world's
-        command for a junction past the destination (the route goes on past it, Route) counts as straight on, as the
-        map's is."""
+        """guide="map" (or "fused"): how far the map's guidance is from the world route's, now (self.guide_log):
+        (distance m between the target points, the angle deg between them seen from the car, the commands differ). The
+        world's command for a junction past the destination (the route goes on past it, Route) counts as straight on,
+        as the map's is."""
         from .guidance import guidance_error, route_command
         d, ang = guidance_error(self._guide.target_point_world(), self.route.target_point_world(self.s_ego),
                                 self.world.ego.xy)
@@ -370,6 +395,8 @@ class KeiEnv:
             s_front_prev = self.s_ego + e.LENGTH / 2
             self.world.step(a, cfg.dt)
             self._track()
+            if self._guide_kind == "fused" and self._guide.want_ban is not None:
+                self._fused_replan()
             self.distance += e.v * cfg.dt
             s_front = self.s_ego + e.LENGTH / 2
             # red lights
@@ -450,18 +477,40 @@ class KeiEnv:
         self.reroutes.append({"t": round(self.elapsed, 2), "pos": [round(float(v), 1) for v in e.xy],
                               "s": round(self._done_before + self.progress - self.route.s_start, 1),
                               "length": round(nr.length, 1)})
+        self._take_route(nr)
+        return True
+
+    def _fused_replan(self):
+        """guide="fused": the fusion has found an exit ahead that the world does not have (keisim/fusion.py,
+        FusedGuidance.want_ban): plan again from the road lane the car is on to the same destination, without that turn
+        (and those banned before), and drive on with that route. In a junction, once the car is on a road again."""
+        g, town, e = self._guide, self.world.town, self.world.ego
+        lane = town.lanes[self.route.lane_at(self.s_ego)]
+        if lane.kind != "road":
+            return
+        from .navigation import LanePos
+        ban, g.want_ban = g.want_ban, None
+        nr = self._nav_map.plan(LanePos(lane.id, self.route.local_s(self.s_ego)), self.nav.goal, ahead=0.0,
+                                bans=set(g.st.bans))
+        self.fused_replans.append({"t": round(self.elapsed, 2), "pos": [round(float(v), 1) for v in e.xy],
+                                   "s": round(self._done_before + self.progress - self.route.s_start, 1),
+                                   "ban": [int(v) for v in ban] if isinstance(ban, tuple) else int(ban),
+                                   "length": None if nr is None else round(nr.length, 1)})
+        if nr is not None:
+            self._take_route(nr)
+
+    def _take_route(self, nr):
+        """Drive on with NavRoute nr from where the car is (a reroute or a fused replan)."""
         self._done_before += max(0.0, self.progress - self.route.s_start)
         self.nav, self.route = nr, nr.route
         self.world.route = nr.route
         self.world.darts = []             # the hidden children's lines were on the old route
         if self._guide is not None:
-            from .guidance import MapGuidance
-            self._guide = MapGuidance(nr, self._guide.shift)
+            self._guide = self._new_guide(nr, self._guide)
         self.s_ego = nr.route.s_start
         self._track()
         self.progress = self.last_progress = nr.route.s_start
         self.last_progress_t = self.world.t
-        return True
 
     def _infraction(self, kind, idx):
         self.infractions.append({"type": kind, "t": round(self.elapsed, 2), "id": int(idx),
