@@ -343,11 +343,12 @@ class RoadNavMap:
         return MapRoute(pieces, turns, path, float(labels[found][3]), g_xy, mans, decs)
 
     # ------------------------------------------------------------------ the route on the world's lanes
-    def plan(self, start, goal, ahead=MIN_AHEAD):
+    def plan(self, start, goal, ahead=MIN_AHEAD, bans=()):
         """The fastest route on the map from `start` (LanePos on the world's lanes, or a pose) to `goal` (x, y),
         followed on the world's lanes: a NavRoute (source: the map's, route set; events: the mismatches on the way
         and what was banned for them; map_routes: the map's plans, the first and one per event; map_switch: the
-        route arc length where each of them takes over), or None."""
+        route arc length where each of them takes over), or None. bans: turns ((arc, node, arc)) or arcs to plan
+        without from the start (what the car has found out already: keisim/fusion.py)."""
         town, lanes = self.town, self.town.lanes
         if not isinstance(start, LanePos):
             near = self.world.snap(start[:2], heading=float(start[2]))
@@ -357,7 +358,7 @@ class RoadNavMap:
         L0 = lanes[start.lane]
         s_start = float(np.clip(start.s, 0.0, L0.length - 1.0))
         cur, entry, s_lo = start.lane, s_start, s_start + LC_START_MARGIN
-        seq, bans, events, plans = [cur], set(), [], []
+        seq, bans, events, plans = [cur], set(bans), [], []
         switch = [(0, s_start)]               # (index in seq, lane-local s) where each map plan starts
         first = True
         p0 = L0.poly.interp(s_start)
