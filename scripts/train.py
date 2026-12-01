@@ -19,7 +19,8 @@ from torch.utils.data import DataLoader, WeightedRandomSampler
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from keipilot.data import FUTURE_HORIZONS, STEP_S, DrivingDataset, future_index, load_shards  # noqa: E402
+from keipilot.data import (FUTURE_HORIZONS, N_TL_VISIBLE, STEP_S, DrivingDataset, future_index,  # noqa: E402
+                           load_shards)
 from keipilot.model import KeiPilot, channels_last, compute_loss  # noqa: E402
 from keisim.config import N_SEM, SEM  # noqa: E402
 from keisim.expert import YELLOW_VERSION  # noqa: E402
@@ -65,6 +66,7 @@ def evaluate(model, loader, device):
     spd_err_blind = 0.0
     stop_ok = 0
     tl_ok = 0
+    tl_conf = 0                                         # rows: label, columns: prediction
     conf = torch.zeros(N_SEM, N_SEM, dtype=torch.long)
     fut_n = 0
     fut_conf = {}       # future head: (who, frames) -> confusion matrix; who: head / persist, frames: all / moving / <dt>s
@@ -117,6 +119,9 @@ def evaluate(model, loader, device):
             spd_err_blind += (model.decode_speed(blind["speed_logits"])[0] - b["speed"]).abs().sum().item()
         stop_ok += ((v < 0.05) == (b["speed"] < 0.05)).sum().item()
         tl_ok += (out["tl_logits"].argmax(-1) == b["tl"]).sum().item()
+        n_tl = out["tl_logits"].shape[-1]
+        tl_conf += torch.bincount((b["tl"].long() * n_tl + out["tl_logits"].argmax(-1)).cpu(),
+                                  minlength=n_tl * n_tl).view(n_tl, n_tl)
         seg = torch.nn.functional.interpolate(out["seg"].float(), size=b["seg"].shape[-2:], mode="bilinear",
                                               align_corners=False).argmax(1)
         idx = b["seg"].flatten() * N_SEM + seg.flatten()
@@ -133,6 +138,7 @@ def evaluate(model, loader, device):
     present = conf.sum(1) > 0
     iou = (inter / union.clamp(min=1))
     res.update({"ADE_m": ade / n, "speed_MAE": spd_err / n, "stop_acc": stop_ok / n, "tl_acc": tl_ok / n,
+                "tl_conf": tl_conf.tolist(),
                 "seg_mIoU": iou[present].mean().item(), "iou": iou.tolist()})
     if model.speed_input:
         res["speed_MAE_no_speed"] = spd_err_blind / n
@@ -199,6 +205,9 @@ def main():
                     help="the future head's look-aheads in control steps (10 Hz); even ones, as collect.py records "
                          "every second step")
     ap.add_argument("--device", default="cuda", help="cpu: for a few iterations on tiny data (tests)")
+    ap.add_argument("--tl_visible", action="store_true",
+                    help="round 15's light labels: only lamps the cameras show, red + right arrow as a 5th class "
+                         "(keipilot.data.visible_tl); the model gets 5 light classes")
     ap.add_argument("--mmap", action="store_true",
                     help="leave the shards' image bytes on disk (np.memmap) instead of reading them all into memory; "
                          "same frames and batches, the page cache holds what fits")
@@ -240,12 +249,12 @@ def main():
             sys.exit("--future_weight: no training frame has a future frame (odd --future_horizons?)")
     ds_tr = DrivingDataset(data, tr_idx, train=True, cf_prob=args.cf_prob if args.speed_input else 0.0,
                            speed_drop=args.speed_drop if args.speed_input else 0.0, history_drop=args.history_drop,
-                           future=future)
+                           future=future, tl_visible=args.tl_visible)
     if args.speed_input:
         print(f"frames with light-decision inputs (counterfactual speeds): {int(data['cf_ok'][tr_idx].sum())}", flush=True)
     if args.mem_input:
         print(f"frames with stand_m: {int(np.isfinite(data['stand_m'][tr_idx]).sum())} / {len(tr_idx)}", flush=True)
-    ds_va = DrivingDataset(data, va_idx, train=False, future=future)
+    ds_va = DrivingDataset(data, va_idx, train=False, future=future, tl_visible=args.tl_visible)
     w = sample_weights(data, args.dagger_weight, args.kv_weight)
     w[data["cf_ok"]] *= args.cf_weight
     for spec in args.dir_weight:
@@ -290,6 +299,8 @@ def main():
         model_cfg["aux_future"] = True
     if data["n_cams"] > 1:
         model_cfg["n_cams"] = data["n_cams"]
+    if args.tl_visible:
+        model_cfg["n_tl"] = N_TL_VISIBLE
     model = KeiPilot(pretrained=args.init is None, **model_cfg)
     print("backbone init:", model.init_info, "| model_cfg:", model_cfg, flush=True)
     if sd:

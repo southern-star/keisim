@@ -69,8 +69,11 @@ class KeiPilot(nn.Module):
     def __init__(self, n_sem=13, d=256, n_layers=3, n_heads=8, pretrained=True, img_hw=(160, 320), speed_input=False,
                  history=False, history_dt=0.4, history_mode="frame", aux_yield=False, mem_input=False, n_cams=1,
                  aux_future=False, aux_depth=False, depth_width=(48, 32, 16, 24), depth_rig="wide_narrow",
-                 route_input=False):
+                 n_tl=N_TL, route_input=False):
         super().__init__()
+        # light classes: N_TL (red, yellow, green, none: the expert's light), or 5 with round 15's visible-only labels
+        # (keipilot.data.visible_tl: none also for a light the cameras do not show, 4 = red with a lit right arrow)
+        self.n_tl = n_tl
         # camera rigs (keisim CAMERA_RIGS): every camera's image goes through the same trunk; its tokens get the
         # camera's own position embeddings (pos3[k], pos4[k]), and the decoder reads the tokens of all of them
         self.n_cams = n_cams
@@ -129,7 +132,7 @@ class KeiPilot(nn.Module):
 
         self.path_head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 2))
         self.speed_head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 128), nn.GELU(), nn.Linear(128, len(SPEED_BINS)))
-        self.tl_head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, N_TL))
+        self.tl_head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, n_tl))
         # optional auxiliary head on the speed token: earliest arrival [s] of a car with priority at the next right
         # turn that gives way (the quantity the expert's wait / go decision is made from; needs the oncoming speed)
         self.aux_yield = aux_yield
@@ -367,6 +370,12 @@ class KeiPilot(nn.Module):
         for k in ("pos3", "pos4"):                  # one camera's positions -> every camera of a rig starts with them
             if k in sd and sd[k].shape[0] == 1 and own[k].shape[0] > 1:
                 sd[k] = sd[k].expand_as(own[k]).clone()
+        for k in ("tl_head.1.weight", "tl_head.1.bias"):    # 4 light classes -> more: the new ones start as red
+            if k in sd and sd[k].shape[0] < own[k].shape[0]:
+                w = own[k].clone()
+                w[:sd[k].shape[0]] = sd[k]
+                w[sd[k].shape[0]:] = sd[k][0]
+                sd[k] = w
         w = sd.get("stem.0.weight")
         if w is not None and w.shape != own["stem.0.weight"].shape:       # single-frame stem -> history stem
             pad = torch.zeros_like(own["stem.0.weight"])
@@ -394,7 +403,7 @@ def two_hot(v, bins):
     return t
 
 
-TL_WEIGHTS = torch.tensor([2.0, 3.0, 1.5, 0.5])
+TL_WEIGHTS = torch.tensor([2.0, 3.0, 1.5, 0.5, 3.0])     # red, yellow, green, none, red + right arrow
 
 
 YIELD_TTA_MAX = 8.0
@@ -443,7 +452,8 @@ def compute_loss(model, out, batch, w_seg=0.5, w_tl=0.5, w_aux=0.0, w_future=0.0
     path_l = F.l1_loss(out["path"], batch["path"])
     tgt = two_hot(batch["speed"], model.speed_bins)
     speed_l = -(tgt * out["speed_logits"].log_softmax(-1)).sum(-1).mean()
-    tl_l = F.cross_entropy(out["tl_logits"], batch["tl"].long(), weight=TL_WEIGHTS.to(out["tl_logits"].device))
+    n_tl = out["tl_logits"].shape[-1]
+    tl_l = F.cross_entropy(out["tl_logits"], batch["tl"].long(), weight=TL_WEIGHTS[:n_tl].to(out["tl_logits"].device))
     loss = path_l + speed_l + w_tl * tl_l
     logs = {"path": path_l.item(), "speed": speed_l.item(), "tl": tl_l.item()}
     if w_aux > 0 and "yield_tta" in out and "yield_tta" in batch:

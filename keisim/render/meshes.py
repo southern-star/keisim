@@ -123,8 +123,20 @@ LAMP_COLORS_ON = {0: np.array([40, 40, 255.0]), 1: np.array([0, 190, 255.0]), 2:
 LAMP_OFF = np.array([38, 40, 44.0])
 
 
+# signal heads: "large" = KeiSim's heads up to mc15 (0.60 m lamps in a 2.1 x 0.76 m housing: about twice the real
+# size, so that 320 px cameras read them); "real" = Japanese 300 mm lamps (a 1.24 x 0.44 m housing, the right arrow
+# a 0.44 m square under the red lamp)
+SIGNAL_GEOMS = {
+    "large": dict(hw=1.05, hh=0.38, hd=0.18, lamp_r=0.30, lamp_dy=0.68, arrow_half=(0.3, 0.25), arrow_gap=0.27,
+                  arrow_k=1.0),
+    "real": dict(hw=0.62, hh=0.22, hd=0.12, lamp_r=0.15, lamp_dy=0.40, arrow_half=(0.22, 0.22), arrow_gap=0.23,
+                 arrow_k=0.62),
+}
+
+
 class StaticScene:
-    def __init__(self, town):
+    def __init__(self, town, signal="large"):
+        sg = SIGNAL_GEOMS.get(signal)          # "none": no signal heads at all (the lights still work)
         fb = FaceBuffer()
         objs = []  # (cx, cy, radius, f0, f1)
         rng = np.random.default_rng(town.seed + 99)
@@ -194,7 +206,7 @@ class StaticScene:
         # signal heads: pole + arm + housing + three lamp decals (JP order: green, yellow, red from left)
         grey = np.array([150, 150, 150.0])
         dark = np.array([55, 55, 60.0])
-        for hi, sh in enumerate(town.signal_heads):
+        for hi, sh in enumerate(town.signal_heads if sg is not None else ()):
             f0 = len(fb)
             px, py = sh["pole"]
             hx, hy = sh["head"]
@@ -210,30 +222,33 @@ class StaticScene:
             for f in arm.values():
                 fb.add(transform(f, px, py, ayaw), grey, SEM["pole"], 1.0)
             yaw = sh["yaw"]  # housing faces incoming traffic (its +x points at the driver)
-            hw_, hh_, hd_ = 1.05, 0.38, 0.18
+            hw_, hh_, hd_ = sg["hw"], sg["hh"], sg["hd"]
             hous = box_faces(-hd_, hd_, -hw_, hw_, zc - hh_, zc + hh_)
             for f in hous.values():
                 fb.add(transform(f, hx, hy, yaw), dark, SEM["pole"], 2.0)
             # lamps on +x face. driver's left = housing's local -y (housing faces the driver)
             u = np.array([0.0, 1.0, 0.0])
             v = np.array([0.0, 0.0, 1.0])
-            for slot, yl in enumerate((-0.68 * side, 0.0, 0.68 * side)):
+            for slot, yl in enumerate((-sg["lamp_dy"] * side, 0.0, sg["lamp_dy"] * side)):
                 # slot 0=green (driver's left in JP), 1=yellow, 2=red
                 c = np.array([hd_ + 0.02, yl, zc])
-                poly = ngon(c, u, v, 0.30, 8)
+                poly = ngon(c, u, v, sg["lamp_r"], 8)
                 poly = _orient(poly, np.array([1.0, 0, 0]))
                 fb.add(transform(poly, hx, hy, yaw), LAMP_OFF, SEM["pole"], 2.5, emissive=True, lamp=hi * 3 + slot)
             if sh.get("arrow"):     # right arrow (TownConfig.right_arrow): a small housing under the red lamp, a
                 #                     green arrow pointing to the driver's right (lamp 3 * n_heads + head)
-                ya, za = 0.68 * side, zc - hh_ - 0.27
-                ah = box_faces(-hd_, hd_, ya - 0.3, ya + 0.3, za - 0.25, za + 0.25)
+                ya, za = sg["lamp_dy"] * side, zc - hh_ - sg["arrow_gap"]
+                ahw, ahh = sg["arrow_half"]
+                ah = box_faces(-hd_, hd_, ya - ahw, ya + ahw, za - ahh, za + ahh)
                 for f in ah.values():
                     fb.add(transform(f, hx, hy, yaw), dark, SEM["pole"], 2.0)
-                r = side                                    # the driver's right, in the housing's local y
+                r = side * sg["arrow_k"]                    # the driver's right, in the housing's local y
                 x0 = hd_ + 0.02
-                shaft = np.array([[x0, ya - 0.17 * r, za - 0.05], [x0, ya + 0.02 * r, za - 0.05],
-                                  [x0, ya + 0.02 * r, za + 0.05], [x0, ya - 0.17 * r, za + 0.05]])
-                tip = np.array([[x0, ya + 0.02 * r, za - 0.14], [x0, ya + 0.19 * r, za], [x0, ya + 0.02 * r, za + 0.14]])
+                k = sg["arrow_k"]
+                shaft = np.array([[x0, ya - 0.17 * r, za - 0.05 * k], [x0, ya + 0.02 * r, za - 0.05 * k],
+                                  [x0, ya + 0.02 * r, za + 0.05 * k], [x0, ya - 0.17 * r, za + 0.05 * k]])
+                tip = np.array([[x0, ya + 0.02 * r, za - 0.14 * k], [x0, ya + 0.19 * r, za],
+                                [x0, ya + 0.02 * r, za + 0.14 * k]])
                 for poly in (shaft, tip):
                     poly = _orient(poly, np.array([1.0, 0, 0]))
                     fb.add(transform(poly, hx, hy, yaw), LAMP_OFF, SEM["pole"], 2.5, emissive=True,

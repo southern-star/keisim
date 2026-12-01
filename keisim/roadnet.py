@@ -687,6 +687,8 @@ class Town:
         ramp_skip = self._plan_ramps()               # (approach lane, exit lane) of the left turns ramps take over
         scramble = self._plan_scrambles()            # junction -> green of its phases (TownConfig.scramble)
         arrows = self._plan_arrows(scramble)         # junctions with a right-arrow phase (TownConfig.right_arrow)
+        unsig = self._plan_unsignalized(scramble, arrows)    # priority crossings instead (TownConfig.unsignalized)
+        self.stop_signs = self.stop_signs or bool(unsig)
 
         # ---- junction connectors + polygons + signals
         def connect(J, lin, lout, turn):
@@ -755,6 +757,9 @@ class Town:
                     J.yellow = cfg.signal_yellow
                     J.allred = cfg.signal_allred
                 J.offset = float(rng.uniform(0, J.cycle))
+                if J.id in unsig:       # a priority crossing: no lights (the draws above are made all the same)
+                    J.signalized = False
+                    continue
                 J.groups = list(group)
                 for k, arm in enumerate(J.arms):
                     for lid in arm["ins"]:
@@ -963,6 +968,25 @@ class Town:
             return set()
         rng = np.random.default_rng([self.seed, 0x6172726F])
         return {J.id for J in self.junctions if J.signalized and J.id not in scramble and rng.random() < cfg.right_arrow}
+
+    def _plan_unsignalized(self, scramble, arrows):
+        """Junctions that become priority crossings without lights (TownConfig.unsignalized): signalised 3+-arm
+        junctions that are no scramble, have no right arrow and no ramp. The minor road gets 止まれ (stop_signs) and
+        gives way, as in the towns from a graph (_make_yields). Own random stream (one draw per signalised junction,
+        whatever the chance), so the rest of the town is that of unsignalized 0."""
+        cfg = self.cfg
+        if getattr(cfg, "unsignalized", 0.0) <= 0.0:
+            return set()
+        rng = np.random.default_rng([self.seed, 0x756E7367])
+        ramp_j = {p[0] for p in getattr(self, "_ramp_plans", ())}
+        out = set()
+        for J in self.junctions:
+            if not J.signalized:
+                continue
+            u = rng.random()
+            if u < cfg.unsignalized and J.id not in scramble and J.id not in arrows and J.id not in ramp_j:
+                out.add(J.id)
+        return out
 
     def _make_ramps(self):
         """The planned ramps (_plan_ramps): a 'ramp' lane each (no predecessor or successor: cars change into it from

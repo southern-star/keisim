@@ -51,7 +51,7 @@ class TownAssets:
     def cameras(self):
         """Renderers of every camera of the rig (cfg.cameras)."""
         if self._cams is None:
-            self._static = StaticScene(self.town)
+            self._static = StaticScene(self.town, getattr(self.cfg, "signal_heads", "large"))
             self._cams = [make_renderer(self.town, self.tex, self._static, c) for c in self.cfg.cameras]
         return self._cams
 
@@ -71,9 +71,9 @@ def get_assets(seed, cfg: EnvConfig, max_cache=3) -> TownAssets:
     cams = tuple(map(id, cfg.cameras))
     if isinstance(seed, Town):
         town, seed = seed, seed.seed
-        key = (id(town), cams)
+        key = (id(town), cams, cfg.signal_heads)
     else:
-        key = (int(seed), id(cfg.town), cams)
+        key = (int(seed), id(cfg.town), cams, cfg.signal_heads)
     if key in _CACHE:
         _CACHE.move_to_end(key)
         return _CACHE[key]

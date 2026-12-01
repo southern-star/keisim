@@ -19,8 +19,9 @@ only holds plain tensor ops:
   route (1,24) float32  KeiPilot.encode_route(pts, goal_d)  (route-input models only, navigation P3: the route ahead,
                         ROUTE_PTS points in the car's frame, and the distance along it to the destination the car stops
                         at, inf for none; keisim KeiEnv.route_input, web/src/nav.js routeInput)
-outputs: path (1,10,2) ego-frame waypoints [m], speed_probs (1,12) over 0..11 m/s, tl_probs (1,4) red/yellow/green/none,
-seg (K,40,80) int64 class ids (quarter resolution, one per camera), and for models with the yield head
+outputs: path (1,10,2) ego-frame waypoints [m], speed_probs (1,12) over 0..11 m/s, tl_probs (1,4) red/yellow/green/none
+(round 15's models: (1,5), + red with a right arrow), seg (K,40,80) int64 class ids (quarter resolution, one per
+camera), and for models with the yield head
 (train.py --aux_weight) yield_tta (1,) [s], the input of keipilot.agent.YieldHold.
 Models with the depth head (train_depth.py; ReconView, docs/recon_view.md) add a last output, depth (K,80,160) float32:
 metres from each camera's centre along the lines of sight of its half-resolution pixels, 0 where there is no surface.
