@@ -145,10 +145,13 @@ class KeiPilotAgent:
         return img.contiguous(memory_format=torch.channels_last)
 
     @torch.no_grad()
-    def plan(self, rgb_bgr, command, target_point, with_seg=False, speed=None, prev_bgr=None, stand_m=None):
+    def plan(self, rgb_bgr, command, target_point, with_seg=False, speed=None, prev_bgr=None, stand_m=None,
+             route=None, goal_d=None):
         """rgb_bgr: the camera image, or the list of a rig's images (obs["rgbs"]) for multi-camera models.
         prev_bgr: for history models, the frame `history_dt` s earlier (None: not available yet).
-        stand_m: for memory-input models, metres since the ego last stood (None: unknown)."""
+        stand_m: for memory-input models, metres since the ego last stood (None: unknown).
+        route, goal_d: for route-input models, the route ahead (ROUTE_PTS, 2) and the distance to the destination
+        (obs["route_pts"], obs["goal_d"]; KeiEnv.route_input); None: unknown. Other models ignore them."""
         if self.model.n_cams != (len(rgb_bgr) if isinstance(rgb_bgr, (list, tuple)) else 1):
             raise ValueError(f"the model takes {self.model.n_cams} camera images")
         img = self._tensor(rgb_bgr)
@@ -156,13 +159,17 @@ class KeiPilotAgent:
         tp = torch.tensor(np.asarray(target_point, np.float32)[None], device=self.device)
         spd = None if speed is None else torch.tensor([float(speed)], device=self.device)
         stand = None if stand_m is None else torch.tensor([float(stand_m)], device=self.device)
+        rt = gd = None
+        if self.model.route_input and route is not None:
+            rt = torch.tensor(np.asarray(route, np.float32)[None], device=self.device)
+            gd = torch.tensor([float("inf") if goal_d is None else float(goal_d)], device=self.device)
         prev = has_prev = None
         if self.model.history:
             prev = self._tensor(prev_bgr) if prev_bgr is not None else torch.zeros_like(img)
             has_prev = torch.tensor([prev_bgr is not None], device=self.device)
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.amp):
             out = self.model(img, cmd, tp, with_seg=with_seg, speed=spd, img_prev=prev, has_prev=has_prev,
-                             stand_m=stand)
+                             stand_m=stand, route=rt, goal_d=gd)
         v, p = self.model.decode_speed(out["speed_logits"])
         res = {
             "path": out["path"][0].float().cpu().numpy(),
@@ -177,7 +184,7 @@ class KeiPilotAgent:
             res["yield_tta"] = float(out["yield_tta"][0])
         return res
 
-    def act(self, rgb_bgr, command, target_point, speed, dt, with_seg=False):
+    def act(self, rgb_bgr, command, target_point, speed, dt, with_seg=False, route=None, goal_d=None):
         prev = None
         if self.model.history:
             if self.frames is None:
@@ -187,7 +194,7 @@ class KeiPilotAgent:
                 prev = self.frames[0]
         self.stand_m = stand_update(self.stand_m, speed, dt)
         p = self.plan(rgb_bgr, command, target_point, with_seg=with_seg, speed=speed, prev_bgr=prev,
-                      stand_m=self.stand_m)
+                      stand_m=self.stand_m, route=route, goal_d=goal_d)
         if self.hold or self.red_hold or self.yield_hold:
             p["target_speed_raw"] = p["target_speed"]
         if self.hold:

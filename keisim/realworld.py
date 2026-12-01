@@ -72,17 +72,33 @@ def overpass_query(bbox):
             f"way[\"building\"]{box};);(._;>;);out body;")
 
 
+def restrictions_query(bbox):
+    s, w, n, e = bbox
+    return f"[out:json][timeout:120];relation[\"type\"=\"restriction\"]({s},{w},{n},{e});out body;"
+
+
 def fetch_osm(bbox, cache=None, servers=OVERPASS_SERVERS):
     """Overpass JSON of the highways, traffic signals and buildings in bbox = (south, west, north, east), cached in
     `cache` (a JSON file) when given."""
+    return _overpass(overpass_query(bbox), cache, servers)
+
+
+def fetch_restrictions(bbox, cache=None, servers=OVERPASS_SERVERS, user_agent=USER_AGENT):
+    """Overpass JSON of the turn restrictions (type=restriction relations: from way, via node, to way) in bbox,
+    cached in `cache` (data/osm/<name>_restrictions.json). Apart from fetch_osm's answer, so the towns built from that
+    stay as they were: only the navigation map reads them (keisim/navigation.py OsmNavMap); the towns have none."""
+    return _overpass(restrictions_query(bbox), cache, servers, user_agent)
+
+
+def _overpass(query, cache=None, servers=OVERPASS_SERVERS, user_agent=USER_AGENT):
     if cache and os.path.exists(cache):
         with open(cache) as f:
             return json.load(f)
-    data = urllib.parse.urlencode({"data": overpass_query(bbox)}).encode()
+    data = urllib.parse.urlencode({"data": query}).encode()
     err = None
     for url in servers:
         try:
-            req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
+            req = urllib.request.Request(url, data=data, headers={"User-Agent": user_agent})
             with urllib.request.urlopen(req, timeout=400) as r:
                 osm = json.load(r)
             break
@@ -737,6 +753,8 @@ def osm_town(bbox, cache=None, osm=None, cfg=None, seed=0, name="osm", drop_kind
     town = graph_town(G, cfg, seed, boxes, name)
     town.proj, town.graph = proj, G
     town.osm["bbox"] = [float(v) for v in bbox]
+    town.osm["drop_kinds"] = list(drop_kinds)          # for the navigation map (keisim/osm_navmap.py)
+    town.osm["cache"] = cache
     town.n_boxes = len(boxes) if boxes is not None else None
     if verbose:
         print(graph_report(town))

@@ -12,6 +12,11 @@ Overpass API answers (`keisim/realworld.py` `fetch_osm`, the query of `overpass_
 | `osm_sapporo_s.json` | 43.079, 141.360, 43.088, 141.372 | training |
 | `osm_nishioi.json` | 35.612, 139.719, 35.623, 139.732 | 品川区 西大井・二葉 (Tokyo): one-way streets, zero-shot evaluation, also `web/towns/town_osm_nishioi.json` (fetched 2026-10-25) |
 
+`osm_sapporo_restrictions.json` and `osm_nishioi_restrictions.json` are the turn restrictions (`type=restriction`
+relations; `keisim/realworld.py` `fetch_restrictions`) of those two boxes, fetched on 2026-11-29 for the navigation
+map (`keisim/osm_navmap.py`, docs/navigation.md). They are kept apart from the files above so that the towns built
+from those stay as they were; the towns themselves have no turn restrictions. Sapporo's box has none; Nishioi's has 9.
+
 The Sapporo files were fetched on 2026-10-20. Map data © OpenStreetMap contributors, available under the
 [Open Database License (ODbL) 1.0](https://www.openstreetmap.org/copyright). These files, and the towns derived from
 them (`web/towns/town_osm_*.json`), are derivative databases under the ODbL; the rest of this repository is MIT.

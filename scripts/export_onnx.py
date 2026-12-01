@@ -16,8 +16,12 @@ only holds plain tensor ops:
   speed (1,3)  float32  KeiPilot.encode_speed(v)        (speed-input models)
   stand (1,3)  float32  KeiPilot.encode_mem(stand_m)    (memory-input models only: metres driven since the car last
                         stood, keipilot.data.stand_update, counted by the caller every control step)
+  route (1,24) float32  KeiPilot.encode_route(pts, goal_d)  (route-input models only, navigation P3: the route ahead,
+                        ROUTE_PTS points in the car's frame, and the distance along it to the destination the car stops
+                        at, inf for none; keisim KeiEnv.route_input, web/src/nav.js routeInput)
 outputs: path (1,10,2) ego-frame waypoints [m], speed_probs (1,12) over 0..11 m/s, tl_probs (1,4) red/yellow/green/none
-(round 15's models: (1,5), + red with a right arrow), seg (K,40,80) int64 class ids (quarter resolution, one per camera), and for models with the yield head
+(round 15's models: (1,5), + red with a right arrow), seg (K,40,80) int64 class ids (quarter resolution, one per
+camera), and for models with the yield head
 (train.py --aux_weight) yield_tta (1,) [s], the input of keipilot.agent.YieldHold.
 Models with the depth head (train_depth.py; ReconView, docs/recon_view.md) add a last output, depth (K,80,160) float32:
 metres from each camera's centre along the lines of sight of its half-resolution pixels, 0 where there is no surface.
@@ -36,6 +40,7 @@ import torch.nn.functional as F
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from keipilot.agent import load_model  # noqa: E402
 from keipilot.model import N_PATH  # noqa: E402
+from keisim.config import ROUTE_PTS  # noqa: E402
 
 
 class Exported(nn.Module):
@@ -43,8 +48,11 @@ class Exported(nn.Module):
         super().__init__()
         self.m = m
 
-    def forward(self, img, cond, speed, stand=None):
+    def forward(self, img, cond, speed, *extra):
         m = self.m
+        extra = list(extra)                         # the optional inputs, in this order: stand, route
+        stand = extra.pop(0) if m.mem_input else None
+        route = extra.pop(0) if getattr(m, "route_input", False) else None
         K = m.n_cams
         if K > 1:                                   # (1,K,3,H,W): every camera through the same trunk
             img = img.flatten(0, 1)
@@ -76,6 +84,8 @@ class Exported(nn.Module):
             c = c + m.speed_enc(speed)
         if m.mem_input:
             c = c + m.mem_enc(stand)
+        if route is not None:
+            c = c + m.route_enc(route)
         q = m.queries[None] + c[:, None]
         h = m.decoder(q, mem)
         path = m.path_prior[None] + m.path_head(h[:, :N_PATH]) * 2.0
@@ -114,6 +124,7 @@ def main():
     torch.backends.mha.set_fastpath_enabled(False)          # export the plain attention ops
     model = load_model(src, "cpu").float().eval()
     assert not model.history, "history models are not exported (the browser demo feeds single frames)"
+    route_input = getattr(model, "route_input", False)
     net = Exported(model).eval()
     rng = np.random.default_rng(0)
     K = model.n_cams
@@ -123,7 +134,12 @@ def main():
     inputs = {"img" if K == 1 else "imgs": img, "cond": model.encode_cond(cmd, tp), "speed": model.encode_speed(v)}
     if model.mem_input:
         inputs["stand"] = model.encode_mem(torch.tensor([3.0]))
-    names = ["path", "speed_probs", "tl_probs", "seg"] + (["yield_tta"] if model.aux_yield else [])
+    route = {}
+    if route_input:                                 # a gentle left bend, the destination 37 m along it
+        ds = torch.arange(1, ROUTE_PTS + 1, dtype=torch.float32) * 5.0
+        route = {"route": torch.stack([ds, 0.004 * ds ** 2], -1)[None], "goal_d": torch.tensor([37.0])}
+        inputs["route"] = model.encode_route(route["route"], route["goal_d"])
+    names =["path", "speed_probs", "tl_probs", "seg"] + (["yield_tta"] if model.aux_yield else [])
     names += ["depth"] if getattr(model, "aux_depth", False) else []
     if K > 1:
         print(f"camera rig {getattr(model, 'rig', '?')}: {K} images")
@@ -137,7 +153,8 @@ def main():
     with torch.no_grad():
         ref = [t.numpy() for t in net(*inputs.values())]
         # ... and the wrapper against the model's own forward (an input left out of Exported would show here)
-        own = model(img, cmd, tp, with_seg=False, speed=v, stand_m=torch.tensor([3.0]) if model.mem_input else None)
+        own = model(img, cmd, tp, with_seg=False, speed=v, stand_m=torch.tensor([3.0]) if model.mem_input else None,
+                    **route)
     print(f"Exported vs KeiPilot.forward: path {np.abs(own['path'].numpy() - ref[0]).max():.2e}, speed_probs "
           f"{np.abs(own['speed_logits'].softmax(-1).numpy() - ref[1]).max():.2e}"
           + (f", yield_tta {np.abs(own['yield_tta'].numpy() - ref[4]).max():.2e}" if model.aux_yield else ""))

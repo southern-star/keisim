@@ -1,6 +1,7 @@
 """KeiPilot: a lightweight camera-only end-to-end driving model.
 
 image (3x160x320) [+ the frame `history_dt` s earlier] + navigation command + target point (+ ego speed)
+  (+ the route ahead and the distance to the destination: route_input, navigation P3)
   -> ResNet-18 trunk
   -> (aux) FPN semantic segmentation            [what the model "sees"]
   -> tiny transformer decoder with learned queries over multi-scale tokens
@@ -21,12 +22,15 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torchvision
 
+from keisim.config import ROUTE_PTS
+
 N_PATH = 10
 DEPTH_NEAR, DEPTH_FAR = 0.25, 400.0      # the depth head's range [m] (keisim/render/rays.py)
 PATH_STEP = 2.0
 SPEED_BINS = torch.arange(0.0, 12.0, 1.0)       # 0..11 m/s
 N_TL = 4
 N_CMD = 3
+GOAL_FAR = 100.0      # m: route-input models read a destination farther than this (or none) as far away
 IMAGENET_MEAN = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
 IMAGENET_STD = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
 
@@ -64,7 +68,8 @@ def _resnet18_from_local_r34():
 class KeiPilot(nn.Module):
     def __init__(self, n_sem=13, d=256, n_layers=3, n_heads=8, pretrained=True, img_hw=(160, 320), speed_input=False,
                  history=False, history_dt=0.4, history_mode="frame", aux_yield=False, mem_input=False, n_cams=1,
-                 aux_future=False, aux_depth=False, depth_width=(48, 32, 16, 24), depth_rig="wide_narrow", n_tl=N_TL):
+                 aux_future=False, aux_depth=False, depth_width=(48, 32, 16, 24), depth_rig="wide_narrow",
+                 n_tl=N_TL, route_input=False):
         super().__init__()
         # light classes: N_TL (red, yellow, green, none: the expert's light), or 5 with round 15's visible-only labels
         # (keipilot.data.visible_tl: none also for a light the cameras do not show, 4 = red with a lit right arrow)
@@ -124,6 +129,7 @@ class KeiPilot(nn.Module):
         layer = nn.TransformerDecoderLayer(d, n_heads, 4 * d, dropout=0.1, batch_first=True, norm_first=True,
                                            activation="gelu")
         self.decoder = nn.TransformerDecoder(layer, n_layers)
+
         self.path_head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 2))
         self.speed_head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 128), nn.GELU(), nn.Linear(128, len(SPEED_BINS)))
         self.tl_head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, n_tl))
@@ -169,6 +175,17 @@ class KeiPilot(nn.Module):
                 self.aux_depth_h[2].bias.copy_(torch.tensor([math.log(8.0 / DEPTH_NEAR), 1.0]))
             rays = np.stack([camera_rays(cfg, 4) for cfg in cams])                 # (K, H/4, W/4, 3)
             self.register_buffer("aux_depth_rays", torch.from_numpy(rays).float().permute(0, 3, 1, 2).contiguous())
+        # optional route input (navigation P3, docs/navigation.md): the route ahead (ROUTE_PTS points in the ego
+        # frame, keisim KeiEnv.route_input) and the distance along it to the destination the car stops at. Same zero
+        # start as the speed input (a checkpoint without it loads and drives as before); `route_unknown` stands in
+        # for frames recorded without it. Created last, and only when asked for, so a model without it draws the
+        # same random numbers as before
+        self.route_input = route_input
+        if route_input:
+            self.route_enc = nn.Sequential(nn.Linear(2 * ROUTE_PTS + 4, d), nn.GELU(), nn.Linear(d, d))
+            nn.init.zeros_(self.route_enc[2].weight)
+            nn.init.zeros_(self.route_enc[2].bias)
+            self.route_unknown = nn.Parameter(torch.zeros(d))
         prior = torch.stack([torch.arange(1, N_PATH + 1) * PATH_STEP, torch.zeros(N_PATH)], -1)
         self.register_buffer("path_prior", prior)
         self.register_buffer("speed_bins", SPEED_BINS.clone())
@@ -195,6 +212,14 @@ class KeiPilot(nn.Module):
         """m (B,) metres driven since the ego last stood (saturates at 10)."""
         m = m.float().clamp(0.0, 10.0)[:, None]
         return torch.cat([m / 10.0, torch.exp(-m / 1.5), torch.exp(-m / 5.0)], -1)
+
+    @staticmethod
+    def encode_route(pts, goal_d):
+        """pts (B, ROUTE_PTS, 2) metres in ego frame; goal_d (B,) metres along the route to the destination (inf or
+        GOAL_FAR and more: none near)."""
+        p = (pts.float() / 40.0).clamp(-3, 3).flatten(1)
+        g = torch.nan_to_num(goal_d.float(), posinf=GOAL_FAR).clamp(0.0, GOAL_FAR)[:, None]
+        return torch.cat([p, g / GOAL_FAR, torch.exp(-g / 8.0), torch.exp(-g / 30.0), (g < GOAL_FAR).float()], -1)
 
     @staticmethod
     def encode_dt(dt):
@@ -235,7 +260,8 @@ class KeiPilot(nn.Module):
         return self._depth(p, half)
 
     def forward(self, img, cmd, tp, with_seg=True, speed=None, speed_known=None, img_prev=None, has_prev=None,
-                stand_m=None, stand_known=None, with_future=False, fut_dt=None, fut_v=None, with_depth=False):
+                stand_m=None, stand_known=None, with_future=False, fut_dt=None, fut_v=None, with_depth=False,
+                route=None, goal_d=None, route_known=None):
         """img: (B,3,H,W) uint8/float RGB in [0,255]; (B,n_cams,3,H,W) for camera rigs (out["seg"] is then
         (B*n_cams, ...)). speed (B,) m/s is used by speed-input models only;
         speed_known (B,) bool hides it per sample (False -> the learned 'unknown' embedding).
@@ -245,7 +271,9 @@ class KeiPilot(nn.Module):
         logits of every camera's segmentation fut_dt (B,) s ahead (1 s if None), given the recorded ego speed
         fut_v (B,) m/s (0 if None).
         with_depth (models with the depth head): out["depth"] (B*n_cams, 2, H/2, W/2), see _depth and depth_metres;
-        the driving outputs are computed by the same operations as without it."""
+        the driving outputs are computed by the same operations as without it.
+        route / goal_d / route_known (route-input models): the route ahead (B, ROUTE_PTS, 2) and the distance to the
+        destination (B,) (None: inf, no destination to stop at), hidden per sample as the speed."""
         B = img.shape[0]
         if self.n_cams > 1:
             img = img.flatten(0, 1).contiguous(memory_format=torch.channels_last)
@@ -314,6 +342,16 @@ class KeiPilot(nn.Module):
                 if stand_known is not None:
                     s = torch.where(stand_known[:, None], s, unknown)
                 cond = cond + s
+        if self.route_input:
+            unknown = self.route_unknown.to(cond.dtype)[None].expand_as(cond)
+            if route is None:
+                cond = cond + unknown
+            else:
+                g = torch.full((B,), math.inf, device=route.device) if goal_d is None else goal_d
+                s = self.route_enc(self.encode_route(route, g)).to(cond.dtype)
+                if route_known is not None:
+                    s = torch.where(route_known[:, None], s, unknown)
+                cond = cond + s
         q = self.queries[None].expand(B, -1, -1) + cond[:, None]
         h = self.decoder(q, mem)
         out["path"] = self.path_prior[None] + self.path_head(h[:, :N_PATH]).float() * 2.0
@@ -324,8 +362,9 @@ class KeiPilot(nn.Module):
         return out
 
     def load_compatible(self, sd):
-        """Load a checkpoint from a model with fewer inputs (no speed / memory / history): new parameters keep their
-        neutral init (zero speed / memory encoder output, zero weights for the previous frame). Returns the new keys."""
+        """Load a checkpoint from a model with fewer inputs (no speed / memory / history / route): new parameters keep
+        their neutral init (zero speed / memory / route encoder output, zero weights for the previous frame). Returns
+        the new keys."""
         own = self.state_dict()
         sd = dict(sd)
         for k in ("pos3", "pos4"):                  # one camera's positions -> every camera of a rig starts with them
@@ -343,7 +382,7 @@ class KeiPilot(nn.Module):
             pad[:, :w.shape[1]] = w
             sd["stem.0.weight"] = pad
         missing, unexpected = self.load_state_dict(sd, strict=False)
-        assert not unexpected and all(k.startswith(("speed_", "mem_", "aux_")) for k in missing), (missing, unexpected)
+        assert not unexpected and all(k.startswith(("speed_", "mem_", "aux_", "route_")) for k in missing), (missing, unexpected)
         return missing
 
     def decode_speed(self, logits):

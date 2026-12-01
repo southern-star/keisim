@@ -4,7 +4,9 @@
 // src/infer_worker.js; ?infer=main: on the page's main thread as before) plans a path and a
 // target speed from that frame, and the car follows the plan with KeiSim's controllers and vehicle model
 // (keisim/control.py, keisim/vehicle.py) behind the two safety layers of keipilot/agent.py. The route and the
-// model's route inputs (next turn, target point) come from src/nav.js. Signals switch with KeiSim's timing (split
+// model's route inputs (next turn, target point) come from src/nav.js; route-input models (the ONNX has a 'route'
+// input, navigation P3) also get the route ahead and the distance to the destination, and stop there (src/nav.js
+// routeInput, setGoal with stop; the destination stays once the car stands at it). Signals switch with KeiSim's timing (split
 // phases, or two-phase signals with right turns that wait for oncoming gaps in the two-phase towns); other cars
 // (src/traffic.js) drive around the town unless switched off (?traffic=0, the HUD button or T, remembered).
 // Towns with 片側2車線 roads and ramps (KeiSim's lane graph, src/lanes.js): the route changes lanes for its next turn,
@@ -30,7 +32,8 @@
 // the model's frames are drawn as before (the body is hidden and the camera back in the car while they are drawn).
 // Keys: ← ↑ → turn at the next junction, Space pause, R back to the start, T other cars (or the buttons).
 import * as THREE from 'three';
-import { buildLanes, createNavigator } from './nav.js';
+import { buildLanes, createNavigator, routeFeatures } from './nav.js';
+import { createNavMap } from './navmap.js';
 import { bandEdges, densify, locate, splitAt, sweptHulls } from './overlay.js';
 import { makeRemap, rigShots, shotPose } from './rig.js';
 import { createTraffic } from './traffic.js';
@@ -325,6 +328,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     || await mainSession(ORT, gpu, adapter, bytes);
   const backend = session.backend;
   const useStand = session.inputNames.includes('stand');
+  const useRoute = session.inputNames.includes('route');   // route-input models: the route ahead, and a destination they stop at
   // camera-rig models: what the rig draws for each model frame (src/rig.js), one image per camera
   const rig = session.inputNames.includes('imgs') ? rigShots(params.get('rig') || 'wide_narrow') : null;
   const K = rig ? rig.length : 1;
@@ -350,10 +354,11 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     <div>信号 <b data-k="tl">–</b> <span data-k="tlp"></span></div>
     <div>次の交差点 <b data-k="cmd">–</b> <span data-k="dist"></span></div>
     <div class="lc" data-k="lc"></div>
+    <div class="goal" data-k="goal"></div>
     <div class="btns"><button data-turn="left">← 左折</button><button data-turn="straight">↑ 直進</button><button data-turn="right">右折 →</button><button data-act="pause">一時停止</button><button data-act="reset">最初から</button><button data-act="traffic">周りの車</button></div>
     <div class="traffic" data-k="traffic"></div>
     <div class="msg" data-k="msg"></div>
-    <div class="keys"><span data-k="legend">${LEGEND[overlayMode]}</span><br>キー ← ↑ →: 次の交差点で曲がる方向 · Space: 一時停止 · R: 最初から · T: 周りの車</div>`;
+    <div class="keys"><span data-k="legend">${LEGEND[overlayMode]}</span><br>キー ← ↑ →: 次の交差点で曲がる方向 · Space: 一時停止 · R: 最初から · T: 周りの車 · 左下の地図: 目的地</div>`;
   document.body.appendChild(hud);
   const el = {};
   for (const e of hud.querySelectorAll('[data-k]')) el[e.dataset.k] = e;
@@ -398,6 +403,21 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     if (why) { resets++; flash(`${why} — 最初から走り直します`); console.warn(`[pilot] ${why}`); }
   }
   function flash(text) { msg = text; msgT = 4; }
+  // the destination (src/nav.js setGoal): a click on the town map (src/navmap.js), or ?goal=x,y (KeiSim metres).
+  // Route-input models stop there; one that drives GOAL.PAST m past it gets the way back to it (again).
+  function goTo(xy, again = false) {
+    const over = () => { if (!goTo(xy, true)) flash('目的地を通り過ぎました'); };
+    if (!nav.setGoal(xy, () => flash('目的地に着きました'), { stop: useRoute, onOvershoot: over })) {
+      if (!again) flash('そこへ行ける道がありません');
+      return false;
+    }
+    const gi = nav.goalInfo();
+    const what = gi && gi.left != null ? `目的地まで ${gi.left.toFixed(0)} m の道を選びました` : '目的地を決めました';
+    flash(again ? `目的地を通り過ぎました — もう一度、${what}` : what);
+    return true;
+  }
+  const navMap = createNavMap(lanes, { onPick: goTo, onClear: () => { if (nav.goalInfo()) { nav.clearGoal(); flash('目的地を消しました'); } } });
+  document.body.appendChild(navMap.el);
   function ask(turn) {
     if (!nav.request(turn)) flash(`次の交差点は${TURN_JA[turn]}できません`);
   }
@@ -465,11 +485,11 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     if (tick++ % CONTROL_EVERY === 0) controlStep();
     stepVehicle(car, action, DT);
     if (trafficOn) traffic.step(DT, worldT, car, { s: nav.s, decision: nav.nextDecision() });
-    const dev = nav.track(car.x, car.y);
+    const dev = nav.track(car.x, car.y, car.v);
     deviation = dev;
     stillT = car.v < 0.1 ? stillT + DT : 0;
     if (dev > ROUTE_DEVIATION) reset('ルートから外れました');
-    else if (stillT > BLOCKED_TIMEOUT) reset('90 秒動けませんでした');
+    else if (stillT > BLOCKED_TIMEOUT && !nav.goalInfo()?.reached) reset('90 秒動けませんでした');   // (not standing at the destination)
   }
 
   /** Before the frame is rendered: advance the car (and the traffic) in fixed physics steps, pose the other cars
@@ -714,7 +734,8 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
       ...traffic.bikeList(car.x, car.y, 40).map((b) => [b[1], b[2], b[3], 1.8, 0.6, b[5]])] : [], fillTurn) : null;
     if (actors && actors.view) actors.view('main');
     renderer.setViewport(vp);
-    const at = { pose: { x: car.x, y: car.y, yaw: car.yaw }, v: car.v, inp: nav.inputs(), stand: standM, t, g: gen, t1: performance.now(), shot };
+    const at = { pose: { x: car.x, y: car.y, yaw: car.yaw }, v: car.v, inp: { ...nav.inputs(), route: useRoute ? nav.routeInput() : null },
+      stand: standM, t, g: gen, t1: performance.now(), shot };
     drawMs = at.t1 - t0;
     flightT = t;
     if (sync) { readMs = 0; finish(at); return; }
@@ -754,7 +775,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     runModel(at.pose, at.v, at.inp, at.stand, at.shot);
   }
 
-  let inflight = null;
+  let inflight = null, routeIn = null;                      // routeIn: the route input last given (car frame; tests)
   function runModel(pose, v, inp, stand, shot) {
     inflight = infer(pose, v, inp, stand, shot);
     return inflight;
@@ -763,8 +784,9 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   async function infer(pose, v, inp, stand, shot) {
     busy = true;
     const g = gen;
-    const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw), dx = inp.tp[0] - pose.x, dy = inp.tp[1] - pose.y;
-    const tp = [c * dx + s * dy, -s * dx + c * dy];
+    const c = Math.cos(pose.yaw), s = Math.sin(pose.yaw);
+    const ego = (p) => { const dx = p[0] - pose.x, dy = p[1] - pose.y; return [c * dx + s * dy, -s * dx + c * dy]; };   // keisim world_to_local
+    const tp = ego(inp.tp);
     const t0 = performance.now();
     try {
       const feeds = {                                       // fresh buffers: the worker takes them over
@@ -773,6 +795,10 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
         speed: { data: speedFeatures(v), dims: [1, 3] },
       };
       if (useStand) feeds.stand = { data: standFeatures(stand), dims: [1, 3] };
+      if (useRoute) {
+        routeIn = { pts: inp.route.pts.map(ego), goalD: inp.route.goalD };
+        feeds.route = { data: routeFeatures(routeIn.pts, routeIn.goalD), dims: [1, 24] };
+      }
       const out = await session.run(feeds);
       inferMs = performance.now() - t0;
       nInfer++;
@@ -955,6 +981,9 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     const ch = nav.changes ? nav.changes().find((c) => c.s1 > nav.s && !c.ramp) : null;
     el.lc.textContent = !ch || ch.s0 - nav.s > 80 ? '' : ch.s0 > nav.s ? `車線変更 あと ${(ch.s0 - nav.s).toFixed(0)} m` : '車線変更中';
     el.dist.textContent = !j ? '' : inp.dist > 0 ? `あと ${inp.dist.toFixed(0)} m` : '(交差点内)';
+    const gi = nav.goalInfo();
+    el.goal.textContent = !gi ? '' : gi.reached ? '目的地に着きました' : gi.left != null ? `目的地まで あと ${Math.max(0, gi.left).toFixed(0)} m` : '目的地へ';
+    navMap.draw(car, nav.slice(nav.s, nav.s + 250), gi);
     el.msg.textContent = paused ? '一時停止中' : msgT > 0 ? msg : '';
     for (const b of hud.querySelectorAll('[data-turn]')) b.classList.toggle('on', !!j && b.dataset.turn === j.turn);
     hud.querySelector('[data-act="pause"]').classList.toggle('on', paused);
@@ -976,6 +1005,8 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   }
 
   reset();
+  const goalParam = (params.get('goal') || '').split(',').map(Number);
+  if (goalParam.length === 2 && goalParam.every(Number.isFinite)) goTo(goalParam);
   placeCamera();
   status('');
   return {
@@ -989,7 +1020,9 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     images: () => ins.map((i) => i.img),                   // the model's last input images (tests: tools/pilot_check.mjs)
     // the overlay's kind, or another one from now on ('line', 'band', 'swept': tests compare them in the same frame)
     overlay: (mode) => { if (OVERLAYS.includes(mode)) { overlayMode = mode; el.legend.innerHTML = LEGEND[mode]; } return overlayMode; },
-    state: () => ({ car: { ...car }, plan, s: nav.s, inputs: nav.inputs(), inferMs, nInfer, captureMs, readMs, captured, deviation, resets, t: ctx.time, standM, useStand,
+    goTo,                                                   // a destination, as a click on the map (tests)
+    state: () => ({ car: { ...car }, plan, s: nav.s, inputs: nav.inputs(), goal: nav.goalInfo(), inferMs, nInfer, captureMs, readMs, captured, deviation, resets, t: ctx.time, standM, useStand,
+      useRoute, routeIn,
       cams: K, yieldHold: !!yieldHold, holding: !!yieldHold && yieldHold.holding(), slow, pacing,
       overlay: { mode: overlayMode, ...drawn },             // band: how far the car gets in 3 s (m), held by a safety layer, ms to draw
       traffic: trafficOn ? { n: traffic.n, contacts: traffic.contacts, npcContacts: traffic.npcContacts, twoPhase: traffic.twoPhase,
