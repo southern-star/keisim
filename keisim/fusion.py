@@ -215,22 +215,38 @@ class FusionState:
     found: list = field(default_factory=list)
     last_xy: tuple | None = None
     measurements: int = 0
+    samples: list = field(default_factory=list)      # [(car xy, offset, covariance)] where known across (memory)
 
 
 class FusedGuidance(MapGuidance):
     """MapGuidance from NavRoute `nav` on map `nav_map`, fitted onto LocalMap `local_map` (module docstring). shift:
     the map's ShiftField (its error in geometry, as the map has its roads); state: a FusionState to carry on with."""
 
-    def __init__(self, nav, nav_map, local_map, shift=None, state=None):
+    def __init__(self, nav, nav_map, local_map, shift=None, state=None, memory=None):
         super().__init__(nav, shift)
         self.m = nav_map
         self.lm = local_map
         self.st = state if state is not None else FusionState()
+        if memory is not None and state is None:
+            self.remember(memory)
         self.mask = map_raster(nav_map)
         self.want_ban = None
         self._plan_cache = {}
         self.uc = None           # the car's arc length on the plan's path, placed on the map's line moved by the offset
         self.s_line = None       # ... and on that line itself
+
+    def remember(self, memory):
+        """Start with the junctions a MapMemory has (keisim/memory.py) that the map does not (no junction of its
+        within its radius + NODE_CLEAR), as if seen already."""
+        nodes = [(np.asarray(self.m.node_xy[n], float), self.m.node_radius(n)) for n in self.m.node_xy
+                 if self.m.deg[n] >= 3]
+        for x, y, r, h in memory.junctions:
+            p = np.array([x, y])
+            if any(float(np.hypot(*(q + (self.shift(q) if self.shift is not None else 0.0) - p))) < rq + NODE_CLEAR
+                   for q, rq in nodes):
+                continue
+            key = ("memory", round(x, 1), round(y, 1))
+            self.st.junctions[key] = [float(x), float(y), float(r), KEEP_HITS, float(h)]
 
     # ------------------------------------------------------------ the plan's line as the map has it
     def _plan_line(self):
@@ -310,6 +326,8 @@ class FusedGuidance(MapGuidance):
         if meas is not None:
             st.offset.update(meas[0], meas[1])
             st.measurements += 1
+            if float(np.sqrt(np.linalg.eigvalsh(st.offset.P)[0])) < CONF_ACROSS:
+                st.samples.append(((float(pose[0]), float(pose[1])), st.offset.x.copy(), st.offset.P.copy()))
         if self._confident() and self._explained(g) >= EXPLAINED:
             self._find_junctions(g)
             self._check_ahead(g, pose)
@@ -405,12 +423,13 @@ class FusedGuidance(MapGuidance):
                 continue
             r_j = float(np.clip(span / 2.0 + 1.0, R_MIN, R_MAX))
             far = pts[d >= hw + BRANCH_OUT - 1.0].mean(0)
-            dh_b = _wrap(math.atan2(far[1] - p_j[1], far[0] - p_j[0]) - self._chord(u_j - r_j - 10.0, u_j - r_j))
+            h_b = math.atan2(far[1] - p_j[1], far[0] - p_j[0])          # the road seen leaving, town frame
+            dh_b = _wrap(h_b - self._chord(u_j - r_j - 10.0, u_j - r_j))
             if abs(dh_b) < BRANCH_ANGLE or abs(dh_b) > math.pi - BRANCH_ANGLE:
                 continue                          # a road leaves at an angle
             key = (int(round(p_j[0] / 4.0)), int(round(p_j[1] / 4.0)))
-            rec = self.st.junctions.setdefault(key, [float(p_j[0]), float(p_j[1]), r_j, 0, dh_b])
-            rec[2], rec[4] = r_j, dh_b
+            rec = self.st.junctions.setdefault(key, [float(p_j[0]), float(p_j[1]), r_j, 0, h_b])
+            rec[2], rec[4] = r_j, h_b
             rec[3] += 1
             if rec[3] == KEEP_HITS:
                 self.st.found.append({"kind": "junction", "pos": [round(float(v), 1) for v in p_j],
@@ -424,7 +443,7 @@ class FusedGuidance(MapGuidance):
         out = []
         _, L, _, _ = self._plan_line()
         bends = [(t[4], t[0], t[2], self.m.node_radius(t[1])) for t in self.plan.turns if t[3] is None]
-        for x, y, r, hits, dh_b in self.st.junctions.values():
+        for x, y, r, hits, h_b in self.st.junctions.values():
             if hits < KEEP_HITS:
                 continue
             sl, lat = L.project(np.array([x, y]) + self.st.offset.x)     # onto the map's line as the map has it
@@ -437,6 +456,7 @@ class FusedGuidance(MapGuidance):
                 u, dh = u_n, _wrap(self.m._h_out[b] - self.m._h_in[a])
             else:
                 dh = _wrap(self._chord(u + r, u + r + 10.0) - self._chord(u - r - 10.0, u - r))
+            dh_b = _wrap(h_b - self._chord(u - r - 10.0, u - r))
             out.append((u, turn_labels([dh, dh_b], self.m._rule)[0], r))
         return out
 
@@ -530,7 +550,7 @@ def _project_many(L, pts, s_lo, s_hi):
 
 
 # ---------------------------------------------------------------------- measuring without driving
-def walk(town, nr, nav_map, guide="fused", step=1.0, local_map=None, max_replans=10):
+def walk(town, nr, nav_map, guide="fused", step=1.0, local_map=None, max_replans=10, memory=None):
     """Guidance (guide 'map': MapGuidance; 'fused': FusedGuidance with an OracleLocalMap) along NavRoute nr's world
     route, no driving (the car on the route's lane, step m at a time), as KeiEnv would give it; replanned from where
     the car is when the fusion bans an exit (as KeiEnv._fused_replan). Returns a dict: per step arrays 'tp' (target
@@ -545,7 +565,7 @@ def walk(town, nr, nav_map, guide="fused", step=1.0, local_map=None, max_replans
     shift = nav_map.shift
     if guide == "fused":
         lm = local_map if local_map is not None else OracleLocalMap(town)
-        g = FusedGuidance(nr, nav_map, lm, shift)
+        g = FusedGuidance(nr, nav_map, lm, shift, memory=memory)
     else:
         g = MapGuidance(nr, shift)
     rows, replans, done, route = [], [], 0.0, nr.route
@@ -583,6 +603,8 @@ def walk(town, nr, nav_map, guide="fused", step=1.0, local_map=None, max_replans
                     s = route.s_start
                     continue
         s += step
+    if memory is not None:                   # what the trip found, remembered (keisim/memory.py)
+        memory.absorb(nav_map, g.st if guide == "fused" else None, nr, route.s_end)
     a = np.asarray(rows, float).reshape(-1, 7)
     return {"tp": a[:, 0], "angle": a[:, 1], "cmd": a[:, 2], "pts": a[:, 3], "goal": a[:, 4], "offset": a[:, 5],
             "near": a[:, 6] > 0,

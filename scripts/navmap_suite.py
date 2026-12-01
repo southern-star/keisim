@@ -7,6 +7,8 @@ the command and target point from a road-level map, clean and with errors put in
   python scripts/navmap_suite.py --report runs/eval/navmap/keipilot_nav                # the table only
   python scripts/navmap_suite.py --agent model --ckpt runs/keipilot_nav1/last.pt --stop_at_goal   # stop there (P3)
   python scripts/navmap_suite.py --agent model --ckpt runs/keipilot.pt --guide fused   # the map fitted onto the ground
+  python scripts/navmap_suite.py --agent model --ckpt runs/keipilot.pt --guide fused \
+      --memory_dir runs/eval/navmap/walk_nav_memory/memory                          # ... with what other cars learnt
 
 Each condition is one scripts/evaluate.py run (its other arguments, --workers, --ckpt, --rig, ..., are passed on), into
 runs/eval/navmap/<tag>_<suite or town>/<condition>.json; a run whose file is there already is not run again (--force).
@@ -18,6 +20,8 @@ destination (evaluate.py --stop_at_goal 1), into <tag>_<suite or town>_stop; the
 they stood (mean of |m|) and the routes that drove on past it (overshoot). --guide fused (navigation P4a,
 docs/learned_map.md): the map's conditions with the map fitted onto the ground the car sees (evaluate.py --guide fused),
 into <tag>_<suite or town>_fused (and _stop); the condition route is the world route's guidance as always.
+--memory_dir (navigation P4b): each map condition planned on the map with what was remembered of it put in
+(evaluate.py --map_memory <dir>/<condition>_{town}.json: scripts/guide_walk.py --memory writes them), into ..._memory.
 """
 from __future__ import annotations
 
@@ -93,6 +97,7 @@ def main():
     ap.add_argument("--stop_at_goal", action="store_true", help="the cars stop at the destination (navigation P3)")
     ap.add_argument("--guide", default="map", choices=["map", "fused"],
                     help="the map's guidance as it is (P2), or fitted onto the ground the car sees (P4a)")
+    ap.add_argument("--memory_dir", default=None, help="the MapMemory files <condition>_<town>.json (P4b)")
     ap.add_argument("--report", default=None, help="only write the table of the results in this folder")
     args, rest = ap.parse_known_args()
     if args.report:
@@ -108,7 +113,7 @@ def main():
                        else os.path.splitext(os.path.basename(args.ckpt))[0])
     where = args.osm_town or "nav"
     folder = os.path.join("runs", "eval", "navmap", f"{tag}_{where}" + ("_fused" if args.guide == "fused" else "")
-                          + ("_stop" if args.stop_at_goal else ""))
+                          + ("_memory" if args.memory_dir else "") + ("_stop" if args.stop_at_goal else ""))
     os.makedirs(folder, exist_ok=True)
     base = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "evaluate.py"),
             "--agent", args.agent, *(["--ckpt", args.ckpt] if args.ckpt else [])]
@@ -122,6 +127,8 @@ def main():
             continue
         cond = [("fused" if a == "map" and k and CONDITIONS[c][k - 1] == "--guide" else a)
                 for k, a in enumerate(CONDITIONS[c])] if args.guide == "fused" else CONDITIONS[c]
+        if args.memory_dir and c != "route":
+            cond = cond + ["--map_memory", os.path.join(args.memory_dir, f"{c}_{{town}}.json")]
         cmd = base + cond + rest + ["--out", out]
         print(f"{c}:", " ".join(cmd), flush=True)
         subprocess.run(cmd, check=True)

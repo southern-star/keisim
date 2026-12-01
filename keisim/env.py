@@ -114,7 +114,7 @@ class KeiEnv:
     # ------------------------------------------------------------------ reset
     def reset(self, town_seed=0, episode_seed=None, route_length=None, weather=None, render=True, via_ramp=False,
               route=None, via_right=False, via_nav=False, goal=None, nav_map="town", reroute=False, map_error=None,
-              map_seed=0, guide="route", stop_at_goal=False, local_map="oracle"):
+              map_seed=0, guide="route", stop_at_goal=False, local_map="oracle", map_memory=None):
         """town_seed: a procedural town's seed, or a Town (keisim/realworld.py) to drive in. via_ramp: a route that
         takes one of the town's ramps (route.ramp_route; towns without ramps: a random route). via_right: a route
         that starts before a signalised right turn across two or more oncoming lanes (route.right_turn_route; none
@@ -130,7 +130,10 @@ class KeiEnv:
         (the map's route, keisim/guidance.py; self.guide_log: how far that is from the world's) or "fused" (the map's
         route fitted onto what the car sees of the ground, keisim/fusion.py, navigation P4a: local_map, where that
         comes from, "oracle" for now; where the fusion finds an exit ahead the world does not have, the route is planned
-        again from where the car is, self.fused_replans). reroute: when the car
+        again from where the car is, self.fused_replans). map_memory (navigation P4b, keisim/memory.py; a road-level
+        map only): a MapMemory, or the path of one (a "{town}" in it: the town's name): the trip is planned on the map
+        with what is remembered put in (LearnedNavMap), a fused guidance starts with the junctions remembered, and (a
+        MapMemory given) what the trip finds is remembered in it when the episode ends. reroute: when the car
         leaves a route to a destination (route_deviation), plan again from the road it is on instead of ending the
         episode (self.reroutes). stop_at_goal (navigation P3; a route to a destination only): the expert stops the
         car at the destination, and the episode ends there once the car stands within GOAL_TOL m of it (success) or
@@ -146,6 +149,7 @@ class KeiEnv:
         self.nav = self.nav0 = self.trip = self._guide = None
         self.reroutes, self._reroute, self._done_before = [], bool(reroute), 0.0
         self.fused_replans = []
+        self._memory = None
         self.guide_log = []
         self.stop_at_goal = bool(stop_at_goal)
         self.stop_err = None              # stop_at_goal: where the car stood at the end, m past the destination
@@ -163,6 +167,12 @@ class KeiEnv:
                 self.nav = nav_route(town, rng, L, goal=goal, nav=self._nav_map)
             else:
                 self.trip, self.nav, self._nav_map = trip_route(town, rng, L, goal=goal, nav=self._nav_map)
+                if map_memory is not None and self.trip is not None:
+                    from .memory import LearnedNavMap, MapMemory, trip_start
+                    self._memory = map_memory if isinstance(map_memory, MapMemory) else \
+                        MapMemory.load(str(map_memory).replace("{town}", str(town.name)))
+                    self._nav_map = LearnedNavMap(self._nav_map, self._memory)
+                    self.nav = self._nav_map.plan(trip_start(self.trip), self.trip.goal)
             self.nav0 = self.nav                  # as planned at the start (self.nav: the last one, after a reroute)
             if self.nav is None:
                 raise NoRouteError(f"no route to {'a destination' if goal is None else goal} in town {town.name}"
@@ -179,6 +189,8 @@ class KeiEnv:
             raise ValueError(f"guide={guide!r} needs a route to a destination (via_nav or goal) on a road-level map")
         if self.stop_at_goal and self.nav is None:
             raise ValueError("stop_at_goal needs a route to a destination (via_nav or goal)")
+        if map_memory is not None and self._memory is None:
+            raise ValueError("map_memory needs a route to a destination (via_nav or goal) on a road-level map")
         p = self.route.poly.interp(self.route.s_start)
         h = float(self.route.poly.heading(self.route.s_start))
         self.world = World(town, cfg, rng, (p[0], p[1], h), self.route)
@@ -227,7 +239,7 @@ class KeiEnv:
             from .fusion import FusedGuidance
             from .localmap import OracleLocalMap
             if old is None:
-                return FusedGuidance(nav, self._nav_map, OracleLocalMap(self.assets.town), shift)
+                return FusedGuidance(nav, self._nav_map, OracleLocalMap(self.assets.town), shift, memory=self._memory)
             return FusedGuidance(nav, self._nav_map, old.lm, shift, old.st)
         return MapGuidance(nav, shift)
 
@@ -520,6 +532,9 @@ class KeiEnv:
         if not self.done:
             self.done = True
             self.status = status
+            if self._memory is not None:          # map_memory: what this trip found, remembered (navigation P4b)
+                self._memory.absorb(self._nav_map, self._guide.st if self._guide_kind == "fused" else None,
+                                    self.nav, self.s_ego)
 
     def metrics(self):
         done = self._done_before                # the routes before a reroute (reset reroute=True)
