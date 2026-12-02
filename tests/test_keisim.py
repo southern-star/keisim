@@ -3043,3 +3043,34 @@ def test_bicycles_see_ego_corners():
 
     assert run(False) == "collision_bicycle"
     assert run(True) == "ok"
+
+
+def test_corridor_mid_keeps_a_car_beside_the_start_of_a_slow_cars_path():
+    """TrafficConfig.corridor_mid: corridor_gaps narrows the circles round the middle of each path's valid part. With
+    its point P // 2 (the old narrowing), a slow car's path of 48 points 1 m apart, 20 of them valid, has that point
+    24 m ahead, and a standing car 1.8 m beside the start of the path (inside the tube) fell outside the radius
+    (long3 1013/9200). Both the dense test and the grid of big towns; flag off as before."""
+    from keisim import traffic
+    P = 48
+    s = np.arange(P, dtype=float)
+    paths = np.stack([s, np.zeros(P)], -1)[None]                      # straight ahead along +x from the origin
+    valid = (s <= 19.5)[None]
+    car = np.array([[1.5, 1.8]])                                         # a standing car's front circle
+    args = (paths, s[None], valid, np.zeros((1, 2)), np.zeros(1), np.full(1, 2.1), np.full(1, 0.85),
+            car, np.full(1, 0.97), np.array([-1]), np.zeros(1), np.zeros(1), np.array([0]), 0.35)
+    assert 1.8 < 0.85 + 0.97 + 0.35                                      # in the tube
+    keep = traffic.GRID_MIN_PAIRS
+    try:
+        for grid in (False, True):
+            traffic.GRID_MIN_PAIRS = 0 if grid else 10 ** 15
+            old = traffic.corridor_gaps(*args)
+            new = traffic.corridor_gaps(*args, mid_valid=True)
+            assert np.isinf(old[0][0])                                   # the old narrowing loses it
+            assert np.isfinite(new[0][0]) and new[2][0] == -1            # the ego, 1.5 m ahead of the centre
+            assert new[0][0] < 1.0
+    finally:
+        traffic.GRID_MIN_PAIRS = keep
+    # on a path whose valid part reaches its point P // 2 both narrowings keep the car
+    full = (s <= 40.0)[None]
+    args2 = (paths, s[None], full) + args[3:]
+    assert np.isfinite(traffic.corridor_gaps(*args2)[0][0]) and np.isfinite(traffic.corridor_gaps(*args2, mid_valid=True)[0][0])

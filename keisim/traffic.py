@@ -248,7 +248,7 @@ def near_pairs(origin, radius, cxy):
 
 
 def corridor_gaps(paths, cum, valid, origin, heading, half_len, half_w, cxy, cr, cowner, cspeed, cyaw,
-                  self_owner, margin):
+                  self_owner, margin, mid_valid=False):
     """Batched obstacle search along K paths.
 
     paths (K,P,2), cum (K,P) distance along path, valid (K,P) bool; origin (K,2)
@@ -256,6 +256,11 @@ def corridor_gaps(paths, cum, valid, origin, heading, half_len, half_w, cxy, cr,
     cxy (M,2), cr (M,), cowner (M,) owner ids, cspeed (M,), cyaw (M,);
     self_owner (K,) (circles of the same owner are ignored); margin: scalar, (K,),
     (1,M) or (K,M) extra lateral margin.
+    mid_valid (TrafficConfig.corridor_mid): the circles are first narrowed to those near the middle of each path's
+    valid part, not near its point P // 2: on a path whose valid part is shorter than half of it (a slow NPC sees 20 of
+    its 48 points) that point lies past the valid part, and a car beside the start of the path fell outside the
+    radius, in and out with each small change of the path's length (long3 1013/9200: an NPC turning left lost the ego
+    standing at its right turn 1.8 m from its path, inside the tube, and drove into it).
     Returns gap (K,) bumper-to-obstacle distance along the path (inf if none),
             lead_speed (K,), lead_owner (K,) (-1 if none).
     """
@@ -266,7 +271,11 @@ def corridor_gaps(paths, cum, valid, origin, heading, half_len, half_w, cxy, cr,
     if K == 0 or len(cxy) == 0:
         return gap, lead_v, lead_o
     maxlen = np.where(valid, cum, 0.0).max(1)
-    mid = paths[:, P // 2]
+    if mid_valid:               # the middle of the valid part (it is a prefix of each path: cum grows along it)
+        last = P - 1 - np.argmax(valid[:, ::-1], 1)
+        mid = paths[np.arange(K), last // 2]
+    else:
+        mid = paths[:, P // 2]
     lim = maxlen + 4.0
     if K * len(cxy) < GRID_MIN_PAIRS:
         dm = cxy[None, :, :] - mid[:, None, :]
@@ -1430,7 +1439,7 @@ class Traffic:
             margin[pm] = ped_margin[-2 - cow[pm]]
         margin = margin[None, :]
         gap, lead_v, lead_o = corridor_gaps(paths, relc, valid, self.xy, self.yaw, hl, self.dims[:, 1] / 2,
-                                            cxy, cr, cow, csp, cyw, np.arange(n), margin)
+                                            cxy, cr, cow, csp, cyw, np.arange(n), margin, mid_valid=cfg.corridor_mid)
         swept = None
         if cfg.npc_sweep:           # the corners of the body on a turn: the cars the tube misses (sweep_gaps)
             g_s, v_s, o_s = sweep_gaps(paths, relc, valid, curv, self.xy, self.yaw, hl, self.dims[:, 1] / 2,
@@ -1449,7 +1458,7 @@ class Traffic:
             m = len(pass_xy)
             g_pass, _, _ = corridor_gaps(paths, relc, valid, self.xy, self.yaw, hl, self.dims[:, 1] / 2, pass_xy,
                                          np.full(m, 0.35), -2 - np.arange(m), np.zeros(m), np.zeros(m), np.arange(n),
-                                         0.9)
+                                         0.9, mid_valid=cfg.corridor_mid)
             vmax = np.minimum(vmax, np.sqrt(PASS_SPEED ** 2 + 3.0 * np.maximum(g_pass, 0.0)))   # inf: nobody there
         # IDM
         a_max, b, T, s0 = cfg.idm_a, cfg.idm_b, cfg.idm_T, cfg.idm_s0
@@ -1871,9 +1880,9 @@ class Traffic:
             if skip is not None:
                 m_min, m_free = np.where(skip, -1e3, m_min), np.where(skip, -1e3, m_free)
         gap, lead_v, _ = corridor_gaps(paths, relc, valid, self.xy, self.yaw, hl, hwid, bxy, br, bow, bsp, byw, me,
-                                       m_min)
+                                       m_min, mid_valid=self.cfg.corridor_mid)
         g_free, v_free, _ = corridor_gaps(paths, relc, valid, self.xy, self.yaw, hl, hwid, bxy, br, bow, bsp, byw, me,
-                                          m_free)
+                                          m_free, mid_valid=self.cfg.corridor_mid)
         m = np.isfinite(g_free)
         if m.any():
             v_pass = np.maximum(BIKE_PASS_V, v_free[m] + BIKE_PASS_DV)
