@@ -1440,6 +1440,8 @@ class Traffic:
         margin = margin[None, :]
         gap, lead_v, lead_o = corridor_gaps(paths, relc, valid, self.xy, self.yaw, hl, self.dims[:, 1] / 2,
                                             cxy, cr, cow, csp, cyw, np.arange(n), margin, mid_valid=cfg.corridor_mid)
+        if cfg.corridor_mid:        # (it sees what stands beside a car's front: no waiting for ever for each other)
+            self._beside_waits(gap, lead_v, lead_o, paths, relc, valid, hl, cxy, cr, cow, csp, cyw, margin, peds)
         swept = None
         if cfg.npc_sweep:           # the corners of the body on a turn: the cars the tube misses (sweep_gaps)
             g_s, v_s, o_s = sweep_gaps(paths, relc, valid, curv, self.xy, self.yaw, hl, self.dims[:, 1] / 2,
@@ -1730,6 +1732,47 @@ class Traffic:
                 if so > s_me and so - ln / 2 < end:
                     return False
         return True
+
+    def _beside_waits(self, gap, lead_v, lead_o, paths, relc, valid, hl, cxy, cr, cow, csp, cyw, margin, peds):
+        """TrafficConfig.corridor_mid: two that wait for each other beside a car's front. With the narrowing round the
+        middle of the valid part, a slow car sees what stands beside its front (behind its bumper: gap < 0), which
+        the old narrowing lost at a stand (and found again at speed). Two such waits never end: two NPCs side by
+        side, each beside the other's front (bigjunction 3008/9800: one leaning into the other's lane), and a
+        person crossing in the middle of the road who stands for the car in front of them (Pedestrians.step: a
+        vehicle centre within 3.2 m ahead, 2.6 m aside) beside that car's front (crosswalks_sub 2004/9850,
+        roadtypes 1018/9900). The car further ahead of the two NPCs (its gap the more negative; ties: the lower
+        index), and the car a person stands for, take their first obstacle again without that one's circles behind
+        their front bumper (the circles of it ahead of the bumper still count). gap, lead_v, lead_o: updated in
+        place."""
+        n = self.n
+        ar = np.arange(n)
+        beside = gap < 0.0
+        car = beside & (lead_o >= 0) & (lead_o < n)
+        j = np.where(car, lead_o, 0)
+        go = car & (lead_o[j] == ar) & beside[j] & ((gap < gap[j]) | ((gap == gap[j]) & (ar < j)))
+        if peds is not None and peds.n:
+            for i in np.nonzero(beside & (lead_o <= -2) & (lead_o > -2 - peds.n))[0]:
+                k = -2 - int(lead_o[i])
+                if peds.mode[k] != peds.CROSS or peds.vel[k] > 0.1:
+                    continue
+                d = peds.c1[k] - peds.xy[k]
+                L = math.hypot(d[0], d[1])
+                if L < 0.15:
+                    continue
+                rel = self.xy[i] - peds.xy[k]
+                fwd = (rel @ d) / L
+                if 0.0 < fwd < 3.2 and abs(rel[0] * d[1] - rel[1] * d[0]) / L < 2.6:
+                    go[i] = True
+        if not go.any():
+            return
+        for i in np.nonzero(go)[0]:
+            u = np.array([math.cos(self.yaw[i]), math.sin(self.yaw[i])])
+            ahead = (cxy - self.xy[i]) @ u >= hl[i] + cr      # (its circles ahead of the front bumper still count)
+            sel = (cow != lead_o[i]) | ahead
+            g, v, o = corridor_gaps(paths[i:i + 1], relc[i:i + 1], valid[i:i + 1], self.xy[i:i + 1],
+                                    self.yaw[i:i + 1], hl[i:i + 1], self.dims[i:i + 1, 1] / 2, cxy[sel], cr[sel],
+                                    cow[sel], csp[sel], cyw[sel], np.array([i]), margin[:, sel], mid_valid=True)
+            gap[i], lead_v[i], lead_o[i] = g[0], v[0], o[0]
 
     def _bike_gaps(self, stop_gap, paths, relc, valid, hl, vmax, dt, pk_target=None, swing=None):
         """Bicycles (TrafficConfig.bicycles) -> (gap, the bicycle's speed) to follow, and vmax with the passing speed.
