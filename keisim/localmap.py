@@ -6,7 +6,8 @@
 
 The grid is the town's own raster (ground_raster: GROUND_RES m cells, axis-aligned to the town's frame) cut around
 the car, so that a map drawn into the same raster (keisim/fusion.py) lines up with it cell for cell. A cell holds what
-was last seen there by one of the last KEYS keyframes, or UNSEEN.
+was last seen there by one of the last KEYS keyframes, or UNSEEN. Cell (r, c) is centred on the raster's pixel
+coordinates (c, r), as Raster.fill (cv2.fillPoly) puts polygons into it, not on (c + 0.5, r + 0.5): cell_of rounds.
 
 OracleLocalMap sees the town's true ground (ground_raster: its roads, junctions, sidewalks and buildings, as
 render/maptex.py draws them) where the cameras would: the front half (the rig's wide camera covers 180 degrees) out to
@@ -85,6 +86,12 @@ def ground_raster(town):
     return town._ground_raster
 
 
+def cell_of(R, pts):
+    """(rows, cols) of Raster R's cells that hold town-frame points pts (module docstring: the nearest cell centre)."""
+    px = R.to_px(pts)
+    return np.floor(px[..., 1] + 0.5).astype(int), np.floor(px[..., 0] + 0.5).astype(int)
+
+
 @dataclass
 class LocalGrid:
     """Classes (n, n) of the cells around the car: rows r0.. r0+n, columns c0.. c0+n of `raster` (row 0 north)."""
@@ -96,14 +103,13 @@ class LocalGrid:
     def xy(self, rows, cols):
         """Town-frame centres of cells (rows, cols of this grid)."""
         R = self.raster
-        return np.stack([R.x0 + (self.c0 + np.asarray(cols) + 0.5) * R.res,
-                         R.y1 - (self.r0 + np.asarray(rows) + 0.5) * R.res], -1)
+        return np.stack([R.x0 + (self.c0 + np.asarray(cols)) * R.res,
+                         R.y1 - (self.r0 + np.asarray(rows)) * R.res], -1)
 
     def at(self, pts):
         """The classes at town-frame points (UNSEEN outside the grid)."""
-        px = self.raster.to_px(pts)
-        c = np.floor(px[..., 0]).astype(int) - self.c0
-        r = np.floor(px[..., 1]).astype(int) - self.r0
+        r, c = cell_of(self.raster, pts)
+        r, c = r - self.r0, c - self.c0
         n = self.cls.shape[0]
         ok = (r >= 0) & (r < n) & (c >= 0) & (c < n)
         out = np.full(r.shape, UNSEEN, np.uint8)
@@ -129,8 +135,8 @@ class _Keyframes:
         """LocalGrid of the cells within `half` m of the car (each way, along the town's axes)."""
         R = self.R
         n = int(round(2 * half / R.res))
-        cx, cy = R.to_px(pose[:2])
-        r0, c0 = int(math.floor(cy)) - n // 2, int(math.floor(cx)) - n // 2
+        r_car, c_car = (int(v) for v in cell_of(R, pose[:2]))
+        r0, c0 = r_car - n // 2, c_car - n // 2
         cls = np.full((n, n), UNSEEN, np.uint8)
         rs, re = max(0, r0), min(R.H, r0 + n)
         cs, ce = max(0, c0), min(R.W, c0 + n)
@@ -174,13 +180,11 @@ class OracleLocalMap(_Keyframes):
             return False
         x, y, yaw = self.key_pose
         R = self.R
-        cx, cy = R.to_px((x, y))
-        r_car, c_car = int(math.floor(cy)), int(math.floor(cx))
+        r_car, c_car = (int(v) for v in cell_of(R, (x, y)))
         # how far each ray from the car gets before a building
         a = yaw + self._ray_a
-        px = cx + np.cos(a)[:, None] * self._ray_r[None] / R.res
-        py = cy - np.sin(a)[:, None] * self._ray_r[None] / R.res
-        cc, rr = np.floor(px).astype(int), np.floor(py).astype(int)
+        rr, cc = cell_of(R, np.stack([x + np.cos(a)[:, None] * self._ray_r[None],
+                                      y + np.sin(a)[:, None] * self._ray_r[None]], -1))
         inside = (rr >= 0) & (rr < R.H) & (cc >= 0) & (cc < R.W)
         hit = np.zeros(rr.shape, bool)
         hit[inside] = self.solid[rr[inside], cc[inside]]
@@ -250,13 +254,11 @@ class CameraLocalMap(_Keyframes):
             return False
         x, y, yaw = self.key_pose
         R = self.R
-        cx, cy = R.to_px((x, y))
-        r = int(math.floor(cy)) + self._dr
-        c = int(math.floor(cx)) + self._dc
+        r_car, c_car = (int(v) for v in cell_of(R, (x, y)))
+        r, c = r_car + self._dr, c_car + self._dc
         ok = (r >= 0) & (r < R.H) & (c >= 0) & (c < R.W)
         r, c = r[ok], c[ok]
-        # where a cell is: as Raster.fill puts polygons into cells (cv2.fillPoly: pixel c centred on c, not c + 0.5),
-        # so that the cells line up with ground_raster's and with the map drawn by the fusion
+        # where a cell is (module docstring), so that the cells line up with ground_raster's and the fusion's map
         pts = np.stack([R.x0 + c * R.res, R.y1 - r * R.res, np.zeros(len(r))], -1)
         cls = np.full(len(r), UNSEEN, np.uint8)
         fine = np.full(len(r), np.inf)
@@ -310,8 +312,7 @@ class CameraLocalMap(_Keyframes):
         P = RY.unproject(v.depth[b], self._rays_of(v)[b], C, Rm)
         hor = np.hypot(P[:, 0] - C[0], P[:, 1] - C[1])
         k = (P[:, 2] < SOLID_Z) & (hor <= self.see)
-        px = R.to_px(P[k, :2])
-        rr, cc = np.rint(px[:, 1]).astype(int), np.rint(px[:, 0]).astype(int)     # (as the cells' places above)
+        rr, cc = cell_of(R, P[k, :2])
         ok = (rr >= 0) & (rr < R.H) & (cc >= 0) & (cc < R.W)
         fp = v.step * math.radians(v.cfg.fov_deg) / v.cfg.width * hor[k] ** 2 / max(C[2], 0.1)
         return rr[ok], cc[ok], fp[ok]
