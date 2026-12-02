@@ -233,7 +233,8 @@ def run_route(job):
                         via_right=bool(args.get("via_right", False)), via_nav=bool(args.get("via_nav", False)),
                         nav_map=args.get("nav_map", "town"), reroute=bool(args.get("reroute", False)),
                         map_error=args.get("map_error") or None, map_seed=int(args.get("map_seed", 0)),
-                        guide=args.get("guide", "route"), stop_at_goal=bool(args.get("stop_at_goal", False)))
+                        guide=args.get("guide", "route"), stop_at_goal=bool(args.get("stop_at_goal", False)),
+                        map_memory=args.get("map_memory") or None)
     except NoRouteError as ex:        # --map_error: the map with errors has no route for this trip (a failure too)
         return {"town": town, "episode": ep, "status": "no_route", "RC": 0.0, "IS": 1.0, "DS": 0.0, "infractions": [],
                 "time": 0.0, "distance": 0.0, "route_length": 0.0, "off_lane_ratio": 0.0, "steps": 0, "wall": 0.0,
@@ -332,6 +333,11 @@ def run_route(job):
                 m["nav"]["length_ratio"] = round(nv.length / max(env.trip.length, 1e-6), 3)
         if args.get("reroute"):   # --reroute 1: plans from where the car went off its route
             m["nav"]["reroutes"] = env.reroutes
+        if args.get("map_memory"):   # the map with what was remembered put in (navigation P4b)
+            lm = env._nav_map
+            m["nav"]["memory"] = {"roads_added": getattr(lm, "roads_added", 0),
+                                  "two_way_made": getattr(lm, "two_way_made", 0),
+                                  "bans": len(getattr(lm, "memory_bans", ()))}
         if args.get("guide") == "fused":   # what the fusion found, the replans it made (navigation P4a)
             m["nav"]["fused"] = {"found": env._guide.st.found if env._guide is not None else [],
                                  "replans": env.fused_replans}
@@ -620,6 +626,10 @@ def main():
                          "(fused) from the map's route fitted onto the ground the car sees (keisim/fusion.py, "
                          "navigation P4a; the results' nav get 'fused': what it found, the replans); "
                          "suffix _guidemap / _guidefused")
+    ap.add_argument("--map_memory", default="",
+                    help="routes to a destination on a road-level map: plan on the map with this MapMemory put in "
+                         "(keisim/memory.py, navigation P4b; '{town}' in the path: the town's name, e.g. from "
+                         "scripts/guide_walk.py --memory); suffix _memory")
     ap.add_argument("--reroute", type=int, default=0, choices=[0, 1],
                     help="routes to a destination: a car off its route gets a new route from the road it is on "
                          "instead of the episode ending (route_deviation); suffix _reroute")
@@ -710,7 +720,7 @@ def main():
         MapError.parse(args.map_error or None)
     except ValueError as ex:
         ap.error(f"--map_error: {ex}")
-    if (map_error_tag(args.map_error) or args.guide != "route") and args.nav_map == "town":
+    if (map_error_tag(args.map_error) or args.guide != "route" or args.map_memory) and args.nav_map == "town":
         ap.error("--map_error and --guide map are for the road-level maps: add --nav_map road (or osm)")
     if args.rig is None:
         from keipilot.agent import checkpoint_rig
@@ -740,7 +750,7 @@ def main():
     for k, v in dflt.items():
         if getattr(args, k) is None:
             setattr(args, k, v)
-    if (map_error_tag(args.map_error) or args.guide != "route") and not args.via_nav:
+    if (map_error_tag(args.map_error) or args.guide != "route" or args.map_memory) and not args.via_nav:
         ap.error("--map_error and --guide map are for routes to a destination: add --via_nav 1 (or --suite nav)")
     if args.stop_at_goal and not args.via_nav:
         ap.error("--stop_at_goal is for routes to a destination: add --via_nav 1 (or --suite nav)")
@@ -800,6 +810,7 @@ def main():
         ("" if args.nav_map == "town" else f"_nav{args.nav_map}") + ("_reroute" if args.reroute else "") + \
         (f"_me{map_error_tag(args.map_error)}" if map_error_tag(args.map_error) else "") + \
         (f"_ms{args.map_seed}" if args.map_seed else "") + ("" if args.guide == "route" else f"_guide{args.guide}") + \
+        ("_memory" if args.map_memory else "") + \
         ("_stop" if args.stop_at_goal else "") + \
         (f"_delay{args.expert_delay:g}" if args.expert_delay else "") + \
         ("_act" if args.expert_delay and args.expert_delay_mode == "action" else "") + \
@@ -829,6 +840,7 @@ def main():
          **({"map_error": str(MapError.parse(args.map_error))} if map_error_tag(args.map_error) else {}),
          **({"map_seed": args.map_seed} if args.map_seed else {}),
          **({"guide": args.guide} if args.guide != "route" else {}),
+         **({"map_memory": args.map_memory} if args.map_memory else {}),
          **({"stop_at_goal": True} if args.stop_at_goal else {}),
          "npc_past_line": int(args.npc_past_line), "npc_sweep": bool(args.npc_sweep), "npc_axles": bool(args.npc_axles),
          "box_fix": bool(args.box_fix), "bike_defer": bool(args.bike_defer), "bike_hook": bool(args.bike_hook),
