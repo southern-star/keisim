@@ -1441,7 +1441,8 @@ class Traffic:
         gap, lead_v, lead_o = corridor_gaps(paths, relc, valid, self.xy, self.yaw, hl, self.dims[:, 1] / 2,
                                             cxy, cr, cow, csp, cyw, np.arange(n), margin, mid_valid=cfg.corridor_mid)
         if cfg.corridor_mid:        # (it sees what stands beside a car's front: no waiting for ever for each other)
-            self._beside_waits(gap, lead_v, lead_o, paths, relc, valid, hl, cxy, cr, cow, csp, cyw, margin, peds)
+            self._beside_waits(gap, lead_v, lead_o, paths, relc, valid, hl, cxy, cr, cow, csp, cyw, margin, peds,
+                               stop_gap, lc_pair[0][0] if lc_pair else None)
         swept = None
         if cfg.npc_sweep:           # the corners of the body on a turn: the cars the tube misses (sweep_gaps)
             g_s, v_s, o_s = sweep_gaps(paths, relc, valid, curv, self.xy, self.yaw, hl, self.dims[:, 1] / 2,
@@ -1733,23 +1734,29 @@ class Traffic:
                     return False
         return True
 
-    def _beside_waits(self, gap, lead_v, lead_o, paths, relc, valid, hl, cxy, cr, cow, csp, cyw, margin, peds):
+    def _beside_waits(self, gap, lead_v, lead_o, paths, relc, valid, hl, cxy, cr, cow, csp, cyw, margin, peds,
+                      stop_gap, lc_gap=None):
         """TrafficConfig.corridor_mid: two that wait for each other beside a car's front. With the narrowing round the
         middle of the valid part, a slow car sees what stands beside its front (behind its bumper: gap < 0), which
         the old narrowing lost at a stand (and found again at speed). Two such waits never end: two NPCs side by
         side, each beside the other's front (bigjunction 3008/9800: one leaning into the other's lane), and a
         person crossing in the middle of the road who stands for the car in front of them (Pedestrians.step: a
         vehicle centre within 3.2 m ahead, 2.6 m aside) beside that car's front (crosswalks_sub 2004/9850,
-        roadtypes 1018/9900). The car further ahead of the two NPCs (its gap the more negative; ties: the lower
-        index), and the car a person stands for, take their first obstacle again without that one's circles behind
-        their front bumper (the circles of it ahead of the bumper still count). gap, lead_v, lead_o: updated in
-        place."""
+        roadtypes 1018/9900). Of the two NPCs the one free to drive on (no stop within 1 m in stop_gap nor lc_gap,
+        _lane_change_gaps' virtual leads: not held at a line or for a lane change; bigjunction 3008/9800: the other
+        waited for room to change lanes, the one beside it in the way), else the one further ahead (its gap the more negative; ties: the lower index), and the
+        car a person stands for, take their first obstacle again without that one's circles behind their front
+        bumper (the circles of it ahead of the bumper still count). gap, lead_v, lead_o: updated in place."""
         n = self.n
         ar = np.arange(n)
         beside = gap < 0.0
         car = beside & (lead_o >= 0) & (lead_o < n)
         j = np.where(car, lead_o, 0)
-        go = car & (lead_o[j] == ar) & beside[j] & ((gap < gap[j]) | ((gap == gap[j]) & (ar < j)))
+        free = stop_gap > 1.0
+        if lc_gap is not None:
+            free &= lc_gap > 1.0
+        first = (gap < gap[j]) | ((gap == gap[j]) & (ar < j))
+        go = car & (lead_o[j] == ar) & beside[j] & free & (~free[j] | first)
         if peds is not None and peds.n:
             for i in np.nonzero(beside & (lead_o <= -2) & (lead_o > -2 - peds.n))[0]:
                 k = -2 - int(lead_o[i])
