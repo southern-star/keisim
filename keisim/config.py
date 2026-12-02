@@ -251,13 +251,15 @@ class TrafficConfig:
     # uncovered (crosswalks_bk8 1011/9801 with bike_two_stage and bike_overtake). Off by default: the old
     # evaluations stay reproducible.
     bike_ego_sides: bool = False
-    # corridor_mid: the NPCs' corridor check (corridor_gaps, in Traffic.step and Traffic._bike_gaps) narrows the
+    # corridor_mid: the NPCs' corridor check (corridor_gaps in Traffic.step: cars, the ego, people) narrows the
     # obstacles to those near the middle of the part of the path it checks, not near the path's 24th of 48 points.
     # A slow NPC checks 20 m (20 of the points), so that point lay past them, and a standing car beside the start of a
     # turn fell in and out of the narrowing radius: an NPC turning left lost the ego standing past its right turn's
     # wait point 1.8 m from the NPC's path and drove into it (long3 1013/9200 with bicycles and npc_sweep, npc_axles,
     # box_fix, bike_defer and bike_hook; npc_sweep's check skipped the ego too, as the tube's distance test had it).
-    # The riders' and the expert's checks are as before. Off by default: the old evaluations stay reproducible.
+    # What it now sees beside a car's front can wait for that car: two NPCs side by side, a person crossing in the
+    # middle of the road (Traffic._beside_waits lets one of them go). The cars' check for riders (Traffic._bike_gaps),
+    # the riders' and the expert's checks are as before. Off by default: the old evaluations stay reproducible.
     corridor_mid: bool = False
     # Crosswalks at signals (Town.ped_crossings: the zebras at the ends of the roads of two-phase signalised junctions).
     # crosswalks: the chance that a person walking up to such an end crosses there: they wait at the kerb for the

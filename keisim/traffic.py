@@ -1929,10 +1929,13 @@ class Traffic:
             skip = self._bike_defer(bow, byw)
             if skip is not None:
                 m_min, m_free = np.where(skip, -1e3, m_min), np.where(skip, -1e3, m_free)
+        # (the old narrowing round point P // 2 even with corridor_mid: the riders' rules were made with it, and with
+        # the new one a car saw a rider waiting for it beside its front and both stood for good: crosswalks_sub
+        # 2006/9851, bigjunction 3001/9800 and 3002/9800, 2.5 km)
         gap, lead_v, _ = corridor_gaps(paths, relc, valid, self.xy, self.yaw, hl, hwid, bxy, br, bow, bsp, byw, me,
-                                       m_min, mid_valid=self.cfg.corridor_mid)
+                                       m_min)
         g_free, v_free, _ = corridor_gaps(paths, relc, valid, self.xy, self.yaw, hl, hwid, bxy, br, bow, bsp, byw, me,
-                                          m_free, mid_valid=self.cfg.corridor_mid)
+                                          m_free)
         m = np.isfinite(g_free)
         if m.any():
             v_pass = np.maximum(BIKE_PASS_V, v_free[m] + BIKE_PASS_DV)
