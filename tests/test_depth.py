@@ -171,6 +171,33 @@ def test_model_without_the_head_is_unchanged():
     assert torch.allclose(KeiPilot.depth_metres(y), torch.tensor([[[10.0, 0.0, 400.0]]]), rtol=1e-5)
 
 
+def test_forward_ground(tmp_path):
+    """Navigation P4c (keisim/localmap.py model_views): forward_ground gives forward's segmentation and depth, and
+    KeiPilotAgent.ground both cameras' labels and metres at half resolution; a model without the head refuses."""
+    from keipilot.agent import KeiPilotAgent
+    torch.manual_seed(0)
+    dm = KeiPilot(aux_depth=True, **CFG).eval()
+    img = torch.randint(0, 256, (1, 2, 3, 160, 320), dtype=torch.uint8)
+    with torch.no_grad():
+        seg, dep = dm.forward_ground(img)
+        out = dm(img, torch.tensor([1]), torch.tensor([[18.0, -3.0]]), with_seg=True, with_depth=True)
+    assert torch.equal(seg, out["seg"]) and torch.equal(dep, out["depth"]) and seg.shape == (2, 13, 40, 80)
+    with pytest.raises(ValueError):
+        KeiPilot(**CFG).eval().forward_ground(img)
+    cfg = {k: v for k, v in CFG.items() if k != "pretrained"}
+    torch.save({"model": dm.state_dict(), "model_cfg": dict(cfg, aux_depth=True), "rig": "wide_narrow"},
+               tmp_path / "d.pt")
+    agent = KeiPilotAgent(str(tmp_path / "d.pt"), device="cpu")
+    bgr = [np.ascontiguousarray(img[0, k].permute(1, 2, 0).numpy()[:, :, ::-1]) for k in range(2)]
+    got = agent.ground(bgr)
+    assert len(got) == 2
+    for k, (lab, m) in enumerate(got):
+        assert lab.shape == m.shape == (80, 160) and lab.dtype == np.uint8
+        want = torch.nn.functional.interpolate(seg[k:k + 1], size=(80, 160), mode="bilinear", align_corners=False)
+        assert (lab == want[0].argmax(0).numpy()).all()
+        assert np.allclose(m, KeiPilot.depth_metres(dep[k:k + 1])[0].numpy())
+
+
 def test_depth_loss():
     """L1 of ln(r) over the pixels with a surface within DEPTH_LOSS_MAX, cross-entropy of "a surface" over all;
     vehicles and people count four times."""

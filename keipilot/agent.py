@@ -5,6 +5,7 @@ from collections import deque
 
 import numpy as np
 import torch
+import torch.nn.functional as F
 
 from keisim.config import TL_NONE
 from keisim.control import PlanFollower
@@ -143,6 +144,20 @@ class KeiPilotAgent:
             return torch.stack([self._tensor(b)[0] for b in bgr])[None]
         img = torch.from_numpy(np.ascontiguousarray(bgr[:, :, ::-1].transpose(2, 0, 1)))[None].to(self.device)
         return img.contiguous(memory_format=torch.channels_last)
+
+    @torch.no_grad()
+    def ground(self, rgb_bgr):
+        """The model's segmentation and depth of a rig's images (navigation P4c, keisim/localmap.py model_views):
+        [(labels uint8 (H/2, W/2), distances m (H/2, W/2), 0: no surface)] per camera, at keipilot's half resolution
+        (the labels upsampled from the head's H/4 as the training's loss does, then argmax)."""
+        img = self._tensor(rgb_bgr if isinstance(rgb_bgr, (list, tuple)) else [rgb_bgr])
+        if self.model.n_cams == 1:
+            img = img[:, 0]
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=self.amp):
+            seg, dep = self.model.forward_ground(img)
+        seg = F.interpolate(seg.float(), size=dep.shape[-2:], mode="bilinear", align_corners=False).argmax(1)
+        r = self.model.depth_metres(dep)
+        return [(s.cpu().numpy().astype(np.uint8), d.cpu().numpy().astype(np.float64)) for s, d in zip(seg, r)]
 
     @torch.no_grad()
     def plan(self, rgb_bgr, command, target_point, with_seg=False, speed=None, prev_bgr=None, stand_m=None,

@@ -141,6 +141,18 @@ for _k in ("crosswalks", "crosswalks_sub", "bigjunction"):
 _ENV = None
 
 
+def _ground(args):
+    """--local_map model: the seg and depth of the model with the depth head (--ground_ckpt, else --ckpt), loaded once
+    per worker (keipilot.agent.KeiPilotAgent.ground); None otherwise."""
+    if args.get("local_map", "oracle") != "model":
+        return None
+    global _GROUND
+    if "_GROUND" not in globals():
+        from keipilot.agent import KeiPilotAgent
+        _GROUND = KeiPilotAgent(args.get("ground_ckpt") or args["ckpt"]).ground
+    return _GROUND
+
+
 def run_route(job):
     global _ENV
     (town, ep), args, idx = job
@@ -222,7 +234,8 @@ def run_route(job):
                         nav_map=args.get("nav_map", "town"), reroute=bool(args.get("reroute", False)),
                         map_error=args.get("map_error") or None, map_seed=int(args.get("map_seed", 0)),
                         guide=args.get("guide", "route"), stop_at_goal=bool(args.get("stop_at_goal", False)),
-                        map_memory=args.get("map_memory") or None)
+                        map_memory=args.get("map_memory") or None, local_map=args.get("local_map", "oracle"),
+                        local_ground=_ground(args))
     except NoRouteError as ex:        # --map_error: the map with errors has no route for this trip (a failure too)
         return {"town": town, "episode": ep, "status": "no_route", "RC": 0.0, "IS": 1.0, "DS": 0.0, "infractions": [],
                 "time": 0.0, "distance": 0.0, "route_length": 0.0, "off_lane_ratio": 0.0, "steps": 0, "wall": 0.0,
@@ -608,6 +621,12 @@ def main():
                          "(fused) from the map's route fitted onto the ground the car sees (keisim/fusion.py, "
                          "navigation P4a; the results' nav get 'fused': what it found, the replans); "
                          "suffix _guidemap / _guidefused")
+    ap.add_argument("--local_map", default="oracle", choices=["oracle", "truth", "model"],
+                    help="--guide fused: what the car sees of the ground, the town's truth where the cameras would see "
+                         "it (P4a), the rig's cameras' true labels (KeiView: and depth), or a model's seg and depth "
+                         "(--ground_ckpt; keisim/localmap.py, navigation P4c); suffix _lm<truth|model>")
+    ap.add_argument("--ground_ckpt", default="",
+                    help="--local_map model: the checkpoint with the depth head (default --ckpt), e.g. mc14d")
     ap.add_argument("--map_memory", default="",
                     help="routes to a destination on a road-level map: plan on the map with this MapMemory put in "
                          "(keisim/memory.py, navigation P4b; '{town}' in the path: the town's name, e.g. from "
@@ -698,6 +717,10 @@ def main():
         MapError.parse(args.map_error or None)
     except ValueError as ex:
         ap.error(f"--map_error: {ex}")
+    if args.local_map != "oracle" and args.guide != "fused":
+        ap.error("--local_map is the fused guidance's: add --guide fused")
+    if args.local_map == "model" and not (args.ground_ckpt or (args.agent == "model" and args.ckpt)):
+        ap.error("--local_map model needs a model with the depth head: --ground_ckpt (or --agent model --ckpt)")
     if (map_error_tag(args.map_error) or args.guide != "route" or args.map_memory) and args.nav_map == "town":
         ap.error("--map_error and --guide map are for the road-level maps: add --nav_map road (or osm)")
     if args.rig is None:
@@ -788,7 +811,7 @@ def main():
         ("" if args.nav_map == "town" else f"_nav{args.nav_map}") + ("_reroute" if args.reroute else "") + \
         (f"_me{map_error_tag(args.map_error)}" if map_error_tag(args.map_error) else "") + \
         (f"_ms{args.map_seed}" if args.map_seed else "") + ("" if args.guide == "route" else f"_guide{args.guide}") + \
-        ("_memory" if args.map_memory else "") + \
+        ("_memory" if args.map_memory else "") + ("" if args.local_map == "oracle" else f"_lm{args.local_map}") + \
         ("_stop" if args.stop_at_goal else "") + \
         (f"_delay{args.expert_delay:g}" if args.expert_delay else "") + \
         ("_act" if args.expert_delay and args.expert_delay_mode == "action" else "")
@@ -818,6 +841,8 @@ def main():
          **({"map_seed": args.map_seed} if args.map_seed else {}),
          **({"guide": args.guide} if args.guide != "route" else {}),
          **({"map_memory": args.map_memory} if args.map_memory else {}),
+         **({"local_map": args.local_map} if args.local_map != "oracle" else {}),
+         **({"ground_ckpt": args.ground_ckpt} if args.local_map == "model" and args.ground_ckpt else {}),
          **({"stop_at_goal": True} if args.stop_at_goal else {}),
          "npc_past_line": int(args.npc_past_line), "npc_sweep": bool(args.npc_sweep), "npc_axles": bool(args.npc_axles),
          "box_fix": bool(args.box_fix), "bike_defer": bool(args.bike_defer), "bike_hook": bool(args.bike_hook),

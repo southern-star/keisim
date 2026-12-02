@@ -26,6 +26,12 @@ once more after that, with all they found remembered (a road driven again: what 
 --save_memory writes the fleet's memories to <folder>/memory/<condition>_<town>.json (for evaluate.py --map_memory,
 navmap_suite.py --memory_dir).
 
+--local_map truth | model (navigation P4c, keisim/localmap.py CameraLocalMap) builds the ground the car sees (fused,
+memory, again, and the fleet's) from the wide_narrow rig's cameras at the keyframes instead of the oracle: "truth" their
+true labels (--renderer keisim: KeiSim's own renderer, on its flat ground, no depth; keiview: KeiView's labels and
+depth, Node.js and Chrome), "model" a model's seg and depth of KeiView's images (--ckpt: one with the depth head, e.g.
+mc14d). No traffic: the views are of the static town. Into ..._lmtruth (keiview: ..._lmtruthkv) / ..._lmmodel.
+
 Written to runs/eval/navmap/walk_<nav or the town>/table.md and results.json.
 """
 from __future__ import annotations
@@ -66,8 +72,53 @@ def _town(town, bbox):
     return _TOWNS[town]
 
 
+_VIEWS = {}
+
+
+def local_map(town, lm):
+    """A new LocalMap of town for --local_map lm = (kind, renderer, ckpt): None for the oracle (fusion.walk's and
+    learn_drive's own); otherwise a CameraLocalMap on the wide_narrow rig's views of the static town."""
+    kind, renderer, ckpt = lm
+    if kind == "oracle":
+        return None
+    from keisim.config import CAMERA_RIGS
+    from keisim.localmap import CameraLocalMap, empty_scene, keiview_views, model_views, sim_views
+    cams = CAMERA_RIGS["wide_narrow"]
+    key = (id(town), lm)
+    if key not in _VIEWS:
+        scene = empty_scene(town)
+        if renderer == "keisim":
+            from keisim.render.camera import StaticScene
+            from keisim.render.maptex import MapTexture
+            from keisim.render.rig import make_renderer
+            tex, static = MapTexture(town), StaticScene(town)
+            _VIEWS[key] = sim_views([make_renderer(town, tex, static, c) for c in cams], scene)
+        else:
+            if "kv" not in _VIEWS:
+                from keisim.render.keiview import KeiViewRenderer
+                _VIEWS["kv"] = KeiViewRenderer(cams[0], cameras=cams)
+            kv = _VIEWS["kv"]
+
+            def load():                         # one KeiView per worker: the town it draws, set before each view
+                if town.name != str(town.seed):      # a real town (keisim/realworld.py)
+                    kv.load_town(town)
+                else:
+                    from keisim.config import town_config
+                    kv.load_town(town.seed, town_config("twophase"))
+            if kind == "truth":
+                views = keiview_views(kv, cams, scene)
+            else:
+                if "ground" not in _VIEWS:
+                    from keipilot.agent import KeiPilotAgent
+                    _VIEWS["ground"] = KeiPilotAgent(ckpt).ground
+                views = model_views(_VIEWS["ground"], cams,
+                                    lambda pose: [rgb for rgb, _ in kv.render_rig(pose, scene, 0.0, want_seg=False)])
+            _VIEWS[key] = lambda pose, views=views: (load(), views(pose))[1]
+    return CameraLocalMap(town, _VIEWS[key])
+
+
 def run(job):
-    cond, guide, town_id, ep, length, bbox = job
+    cond, guide, town_id, ep, length, bbox, lm = job
     import cv2
     cv2.setNumThreads(1)
     from keisim.fusion import walk
@@ -78,14 +129,14 @@ def run(job):
     trip, nr, mt = trip_route(town, np.random.default_rng(ep), length, nav=m)
     if nr is None:
         return {"cond": cond, "guide": guide, "town": town_id, "ep": ep, "no_route": True}
-    w = walk(town, nr, mt, guide)
+    w = walk(town, nr, mt, guide, local_map=local_map(town, lm) if guide == "fused" else None)
     return {"cond": cond, "guide": guide, "town": town_id, "ep": ep, "no_route": False,
             "rows": np.stack([w[k].astype(float) for k in KEYS], -1).tolist(),
             "length_ratio": w["length"] / max(trip.length, 1e-6), "found": w["found"], "replans": w["replans"]}
 
 
 def run_memory(job):
-    cond, town_id, eps, length, bbox, fleet, fleet_len, mem_dir, again = job
+    cond, town_id, eps, length, bbox, fleet, fleet_len, mem_dir, again, lmk = job
     import zlib
 
     import cv2
@@ -100,7 +151,7 @@ def run_memory(job):
     mem = MapMemory(str(town.name))
     rng = np.random.default_rng([77, zlib.crc32(str(town.name).encode())])
     for _ in range(fleet):
-        learn_drive(town, m, random_route(town, rng, fleet_len), mem)
+        learn_drive(town, m, random_route(town, rng, fleet_len), mem, local_map=local_map(town, lmk))
     if mem_dir:
         os.makedirs(mem_dir, exist_ok=True)
         mem.save(os.path.join(mem_dir, f"{cond}_{town.name}.json"))
@@ -115,7 +166,7 @@ def run_memory(job):
             if nr2 is None:
                 out.append({**base, "no_route": True})
                 continue
-            w = walk(town, nr2, lm, "fused", memory=mem)
+            w = walk(town, nr2, lm, "fused", memory=mem, local_map=local_map(town, lmk))
             out.append({**base, "no_route": False, "rows": np.stack([w[k].astype(float) for k in KEYS], -1).tolist(),
                         "length_ratio": w["length"] / max(trip.length, 1e-6), "found": w["found"],
                         "replans": w["replans"], "events": len(nr2.events),
@@ -194,6 +245,12 @@ def main():
     ap.add_argument("--fleet_length", type=float, default=1000.0)
     ap.add_argument("--save_memory", action="store_true", help="--memory: write the fleet's memories (<folder>/memory)")
     ap.add_argument("--again", action="store_true", help="--memory: the same trips once more (guide 'again')")
+    ap.add_argument("--local_map", default="oracle", choices=["oracle", "truth", "model"],
+                    help="the ground the car sees (P4c): the oracle, the cameras' true labels, or a model's seg "
+                         "and depth")
+    ap.add_argument("--renderer", default="keisim", choices=["keisim", "keiview"],
+                    help="--local_map truth: KeiSim's own renderer (labels, flat ground) or KeiView (labels and depth)")
+    ap.add_argument("--ckpt", default=None, help="--local_map model: a checkpoint with the depth head (e.g. mc14d)")
     ap.add_argument("--osm_town", default=None)
     ap.add_argument("--routes", type=int, default=20)
     ap.add_argument("--route_length", type=float, default=800.0)
@@ -210,16 +267,21 @@ def main():
         trips, length = [(args.osm_town, 100 + e) for e in range(args.routes)], args.route_length
     else:
         trips, length = NAV_JOBS, 1200.0
+    if args.local_map == "model" and (args.renderer != "keiview" or not args.ckpt):
+        ap.error("--local_map model takes KeiView's images: add --renderer keiview and --ckpt (with the depth head)")
+    lmk = (args.local_map, "keiview" if args.local_map == "model" else args.renderer, args.ckpt)
+    lm_tag = "" if args.local_map == "oracle" else \
+        f"_lm{args.local_map}" + ("kv" if args.local_map == "truth" and args.renderer == "keiview" else "")
     guides = args.guides or (["map", "fused"] + (["memory"] if args.memory else []))
     folder = args.out or os.path.join("runs", "eval", "navmap", f"walk_{args.osm_town or 'nav'}"
-                                      + ("_memory" if "memory" in guides else ""))
-    jobs = [(c, g, t, ep, length, bbox) for c in conds for g in guides if g != "memory" for t, ep in trips]
+                                      + ("_memory" if "memory" in guides else "") + lm_tag)
+    jobs = [(c, g, t, ep, length, bbox, lmk) for c in conds for g in guides if g != "memory" for t, ep in trips]
     by_town = {}
     for t, ep in trips:
         by_town.setdefault(t, []).append(ep)
     fleet = args.fleet if args.fleet is not None else (20 if args.osm_town else 10)
     mem_jobs = [(c, t, eps, length, bbox, fleet, args.fleet_length,
-                 os.path.join(folder, "memory") if args.save_memory else None, args.again)
+                 os.path.join(folder, "memory") if args.save_memory else None, args.again, lmk)
                 for c in conds for t, eps in by_town.items()] if "memory" in guides else []
     t0 = time.time()
     with Pool(args.workers) as pool:
