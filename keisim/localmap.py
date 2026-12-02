@@ -11,8 +11,15 @@ was last seen there by one of the last KEYS keyframes, or UNSEEN.
 OracleLocalMap sees the town's true ground (ground_raster: its roads, junctions, sidewalks and buildings, as
 render/maptex.py draws them) where the cameras would: the front half (the rig's wide camera covers 180 degrees) out to
 SEE_RANGE m, not the BLIND_R m around the car the cameras do not see, and not behind a building (rays cast over the
-buildings' footprints). Other cars and people hide nothing from it. The builders from the cameras (KeiView's true depth
-and labels, a model's seg and depth: P4c) are to give the same LocalGrid.
+buildings' footprints). Other cars and people hide nothing from it.
+
+CameraLocalMap (P4c) builds the same LocalGrid from what the rig's cameras see: every cell within SEE_RANGE m is
+projected into each camera's image and takes the label of the four pixels around it where they agree on it and see the
+ground (road and its markings, sidewalk, other ground: buildings, trees, cars and people in front of the cell hide it).
+The labels come from views(pose) -> [View]: KeiSim's own renderer (true labels, on its flat ground: sim_views),
+KeiView (true labels and depth: keiview_views) or a model's seg and depth of KeiView's images (model_views). With a
+depth image, a ground pixel counts only if its depth puts it on the ground, and buildings are put in where their
+depth puts them. A cell keeps what its finest view (the smallest footprint on the ground) saw.
 """
 from __future__ import annotations
 
@@ -22,7 +29,9 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from .config import N_SEM, SEM
 from .geometry import box_corners
+from .render import rays as RY
 from .roadnet import Raster
 
 GROUND_RES = 0.5          # m per cell
@@ -37,6 +46,13 @@ KEY_STEP = 2.0            # m driven between keyframes
 KEY_TURN = math.radians(10.0)
 KEYS = 40                 # keyframes remembered (as ReconView's S4 ring)
 HALF = 50.0               # m: LocalGrid reaches this far from the car each way
+# CameraLocalMap: the labels of the ground (SEM) as LocalGrid classes; any other label hides the ground behind it
+GROUND_OF = np.full(N_SEM, UNSEEN, np.uint8)
+GROUND_OF[[SEM["road"], SEM["marking"]]] = ROAD
+GROUND_OF[SEM["sidewalk"]] = WALK
+GROUND_OF[SEM["terrain"]] = OTHER
+GROUND_Z = 0.5            # m: with a depth image, a ground pixel counts if its depth puts it this near the ground
+SOLID_Z = 3.0             # m: ... and a building's pixel is put in (SOLID) if its depth puts it this low
 
 
 def ground_raster(town):
@@ -95,7 +111,36 @@ class LocalGrid:
         return out
 
 
-class OracleLocalMap:
+class _Keyframes:
+    """Keyframes (every KEY_STEP m or KEY_TURN of turning) and the cells the last KEYS of them saw (OracleLocalMap,
+    CameraLocalMap). _cls: the classes the grid shows where a cell was seen."""
+
+    def _new_keyframe(self, pose):
+        x, y, yaw = (float(v) for v in pose)
+        if self.key_pose is not None:
+            kx, ky, kyaw = self.key_pose
+            turned = abs((yaw - kyaw + math.pi) % (2 * math.pi) - math.pi)
+            if math.hypot(x - kx, y - ky) < KEY_STEP and turned < KEY_TURN:
+                return False
+        self.key_pose = (x, y, yaw)
+        return True
+
+    def grid(self, pose, half=HALF):
+        """LocalGrid of the cells within `half` m of the car (each way, along the town's axes)."""
+        R = self.R
+        n = int(round(2 * half / R.res))
+        cx, cy = R.to_px(pose[:2])
+        r0, c0 = int(math.floor(cy)) - n // 2, int(math.floor(cx)) - n // 2
+        cls = np.full((n, n), UNSEEN, np.uint8)
+        rs, re = max(0, r0), min(R.H, r0 + n)
+        cs, ce = max(0, c0), min(R.W, c0 + n)
+        if rs < re and cs < ce:
+            recent = self.seen_k[rs:re, cs:ce] > self.k - 1 - KEYS
+            cls[rs - r0:re - r0, cs - c0:ce - c0] = np.where(recent, self._cls[rs:re, cs:ce], UNSEEN)
+        return LocalGrid(cls, r0, c0, R)
+
+
+class OracleLocalMap(_Keyframes):
     """The town's true ground as the cameras would see it (module docstring). see: range m; drop: the share of the
     cells seen that are left out at random (to try the fusion with a patchier view); seed: for that."""
 
@@ -103,6 +148,7 @@ class OracleLocalMap:
 
     def __init__(self, town, see=SEE_RANGE, drop=0.0, seed=0):
         self.R, self.truth = ground_raster(town)
+        self._cls = self.truth
         self.solid = self.truth == SOLID
         self.see, self.drop = float(see), float(drop)
         self.rng = np.random.default_rng(seed)
@@ -124,13 +170,9 @@ class OracleLocalMap:
     def observe(self, pose):
         """The car at pose (x, y, yaw): take a keyframe if it has come KEY_STEP m or turned KEY_TURN since the last.
         True when it took one."""
-        x, y, yaw = (float(v) for v in pose)
-        if self.key_pose is not None:
-            kx, ky, kyaw = self.key_pose
-            turned = abs((yaw - kyaw + math.pi) % (2 * math.pi) - math.pi)
-            if math.hypot(x - kx, y - ky) < KEY_STEP and turned < KEY_TURN:
-                return False
-        self.key_pose = (x, y, yaw)
+        if not self._new_keyframe(pose):
+            return False
+        x, y, yaw = self.key_pose
         R = self.R
         cx, cy = R.to_px((x, y))
         r_car, c_car = int(math.floor(cy)), int(math.floor(cx))
@@ -157,20 +199,172 @@ class OracleLocalMap:
         self.k += 1
         return True
 
-    def grid(self, pose, half=HALF):
-        """LocalGrid of the cells within `half` m of the car (each way, along the town's axes)."""
-        R = self.R
-        n = int(round(2 * half / R.res))
-        cx, cy = R.to_px(pose[:2])
-        r0, c0 = int(math.floor(cy)) - n // 2, int(math.floor(cx)) - n // 2
-        cls = np.full((n, n), UNSEEN, np.uint8)
-        rs, re = max(0, r0), min(R.H, r0 + n)
-        cs, ce = max(0, c0), min(R.W, c0 + n)
-        if rs < re and cs < ce:
-            recent = self.seen_k[rs:re, cs:ce] > self.k - 1 - KEYS
-            cls[rs - r0:re - r0, cs - c0:ce - c0] = np.where(recent, self.truth[rs:re, cs:ce], UNSEEN)
-        return LocalGrid(cls, r0, c0, R)
 
+# ---------------------------------------------------------------------- from the cameras (P4c)
+@dataclass
+class View:
+    """What one camera of the rig saw at a keyframe. seg: (h, w) labels (SEM) of the pixels (step i, step j) of its
+    image (keipilot's half resolution: step 2); depth: (h, w) distances [m] from the camera centre (keisim/render/
+    rays.py; 0: no surface), or None (the ground taken as flat). centres: where its pixels look through, "keiview"
+    (rays.py: a pinhole's pixel u at u + 0.5) or "keisim" (KeiSim's own pinhole renderer: at u)."""
+    cfg: object
+    seg: np.ndarray
+    depth: np.ndarray | None = None
+    step: int = 2
+    centres: str = "keiview"
+
+
+class CameraLocalMap(_Keyframes):
+    """The ground as the rig's cameras saw it (module docstring). views(pose) -> [View] of every camera with the car at
+    pose, asked for at keyframes only."""
+
+    kind = "camera"
+
+    def __init__(self, town, views, see=SEE_RANGE):
+        self.R, _ = ground_raster(town)
+        self.views, self.see = views, float(see)
+        n = int(math.ceil(see / GROUND_RES)) + 1
+        dr, dc = np.mgrid[-n:n + 1, -n:n + 1]
+        keep = np.hypot(dr, dc) * GROUND_RES <= see
+        self._dr, self._dc = dr[keep], dc[keep]
+        self._rays = {}
+        self.reset()
+
+    def reset(self):
+        shape = (self.R.H, self.R.W)
+        self.seen_k = np.full(shape, -10 ** 6, np.int32)
+        self._cls = np.full(shape, UNSEEN, np.uint8)
+        self.fine = np.full(shape, np.inf, np.float32)   # the footprint (m) of the view that gave each cell its class
+        self.k = 0
+        self.key_pose = None
+
+    def _rays_of(self, v):
+        key = (id(v.cfg), v.step)
+        if key not in self._rays:                   # (the config kept with them: its id stays its own)
+            self._rays[key] = (v.cfg, RY.camera_rays(v.cfg, v.step))
+        return self._rays[key][1]
+
+    def observe(self, pose):
+        """As OracleLocalMap.observe; at a keyframe, the cells are filled from views(pose)."""
+        if not self._new_keyframe(pose):
+            return False
+        x, y, yaw = self.key_pose
+        R = self.R
+        cx, cy = R.to_px((x, y))
+        r = int(math.floor(cy)) + self._dr
+        c = int(math.floor(cx)) + self._dc
+        ok = (r >= 0) & (r < R.H) & (c >= 0) & (c < R.W)
+        r, c = r[ok], c[ok]
+        # where a cell is: as Raster.fill puts polygons into cells (cv2.fillPoly: pixel c centred on c, not c + 0.5),
+        # so that the cells line up with ground_raster's and with the map drawn by the fusion
+        pts = np.stack([R.x0 + c * R.res, R.y1 - r * R.res, np.zeros(len(r))], -1)
+        cls = np.full(len(r), UNSEEN, np.uint8)
+        fine = np.full(len(r), np.inf)
+        solid = []
+        for v in self.views((x, y, yaw)):
+            C, Rm = RY.level_frame(v.cfg, x, y, yaw)
+            uv, dist, inside = RY.project(v.cfg, pts, C, Rm)
+            if v.centres == "keisim" and v.cfg.projection == "pinhole":
+                uv = uv + 0.5
+            h, w = v.seg.shape
+            # the four pixels around where the cell falls: a class only where they agree (a pixel row of the wide
+            # camera is ~5 m of ground 20 m ahead; between two rows the ground may be either)
+            fu, fv = uv[:, 0] / v.step, uv[:, 1] / v.step
+            j0, i0 = np.floor(fu).astype(int), np.floor(fv).astype(int)
+            inside &= (i0 >= 0) & (i0 + 1 < h) & (j0 >= 0) & (j0 + 1 < w)
+            i0, j0 = np.where(inside, i0, 0), np.where(inside, j0, 0)
+            got = np.where(inside, GROUND_OF[v.seg[i0, j0]], UNSEEN)
+            for di, dj in ((0, 1), (1, 0), (1, 1)):
+                got = np.where(GROUND_OF[v.seg[i0 + di, j0 + dj]] == got, got, UNSEEN)
+            if v.depth is not None:
+                for di, dj in ((0, 0), (0, 1), (1, 0), (1, 1)):
+                    d = v.depth[i0 + di, j0 + dj]
+                    z = C[2] - d * self._rays_of(v)[i0 + di, j0 + dj, 1]      # the level frame's y is down
+                    got = np.where((d > 0) & (np.abs(z) < GROUND_Z), got, UNSEEN)
+                solid.append(self._solid(v, C, Rm))
+            # a pixel's footprint on the ground grows with the distance squared (over the camera's height)
+            fp = v.step * math.radians(v.cfg.fov_deg) / v.cfg.width * dist ** 2 / max(C[2], 0.1)
+            put = (got != UNSEEN) & (fp < fine)
+            cls[put], fine[put] = got[put], fp[put]
+        put = cls != UNSEEN
+        r, c, cls, fine = r[put], c[put], cls[put], fine[put]
+        if solid:                                           # buildings, where no view saw the ground
+            sr, sc, sf = (np.concatenate(a) for a in zip(*solid))
+            new = ~np.isin(sr * R.W + sc, r * R.W + c)
+            r, c = np.append(r, sr[new]), np.append(c, sc[new])
+            cls, fine = np.append(cls, np.full(int(new.sum()), SOLID, np.uint8)), np.append(fine, sf[new])
+        old = self.seen_k[r, c] <= self.k - 1 - KEYS
+        better = old | (fine <= self.fine[r, c])
+        self._cls[r[better], c[better]] = cls[better]
+        self.fine[r[better], c[better]] = fine[better]
+        self.seen_k[r, c] = self.k
+        self.k += 1
+        return True
+
+    def _solid(self, v, C, Rm):
+        """(rows, cols, footprints) of the cells where view v's depth puts the building pixels it has low enough."""
+        R = self.R
+        b = (v.seg == SEM["building"]) & (v.depth > 0)
+        if not b.any():
+            return np.zeros(0, int), np.zeros(0, int), np.zeros(0)
+        P = RY.unproject(v.depth[b], self._rays_of(v)[b], C, Rm)
+        hor = np.hypot(P[:, 0] - C[0], P[:, 1] - C[1])
+        k = (P[:, 2] < SOLID_Z) & (hor <= self.see)
+        px = R.to_px(P[k, :2])
+        rr, cc = np.rint(px[:, 1]).astype(int), np.rint(px[:, 0]).astype(int)     # (as the cells' places above)
+        ok = (rr >= 0) & (rr < R.H) & (cc >= 0) & (cc < R.W)
+        fp = v.step * math.radians(v.cfg.fov_deg) / v.cfg.width * hor[k] ** 2 / max(C[2], 0.1)
+        return rr[ok], cc[ok], fp[ok]
+
+
+# ---------------------------------------------------------------------- the views
+def empty_scene(town):
+    """A SceneState with no cars, people or bicycles (the static town only), for drawing views without traffic."""
+    from .render.camera import SceneState
+    z2, z0 = np.zeros((0, 2)), np.zeros(0)
+    return SceneState(z2, z0, np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0, int), np.zeros(0, bool),
+                      z2, z0, z0, np.zeros((0, 3, 3)), z0, np.zeros(len(town.signal_heads), int))
+
+
+def half_res(img):
+    """keipilot's half resolution of a full image (keipilot/data.py ShardWriter._seg): every other pixel of every
+    other row."""
+    return img[::2, ::2]
+
+
+def sim_views(renderers, scene, weather=None):
+    """views(pose) of KeiSim's own renderers (keisim/render/rig.py make_renderer, a rig's cameras): their true labels
+    at half resolution, no depth (KeiSim's ground is flat). scene: a SceneState, or a callable giving the current
+    one."""
+    if weather is None:
+        from .render.camera import make_weather
+        weather = make_weather("noon", np.random.default_rng(0))
+
+    def views(pose):
+        st = scene() if callable(scene) else scene
+        return [View(cam.cfg, half_res(cam.render(pose, st, weather, want_rgb=False, want_seg=True)[1]), None, 2,
+                     "keisim") for cam in renderers]
+    return views
+
+
+def keiview_views(kv, cameras, scene, t=0.0):
+    """views(pose) of KeiView (KeiViewRenderer kv with the town loaded, drawing `cameras`): its true labels and depth at
+    half resolution. scene, t: a SceneState and the time, or callables giving the current ones."""
+    def views(pose):
+        st = scene() if callable(scene) else scene
+        tt = t() if callable(t) else t
+        imgs, deps = kv.render_rig_depth(pose, st, tt, want_rgb=False, want_seg=True)
+        return [View(cfg, half_res(seg), RY.decode_depth(half_res(dep)), 2)
+                for cfg, (_, seg), dep in zip(cameras, imgs, deps)]
+    return views
+
+
+def model_views(ground, cameras, images):
+    """views(pose) of a model's seg and depth (keipilot.agent.KeiPilotAgent.ground) of the images the rig's cameras
+    took: images(pose) -> [BGR image] of every camera; ground([BGR]) -> [(labels, depth m)] at half resolution."""
+    def views(pose):
+        return [View(cfg, seg, dep, 2) for cfg, (seg, dep) in zip(cameras, ground(images(pose)))]
+    return views
 
 def draw(grid: LocalGrid, scale=4):
     """A BGR picture of a LocalGrid (for looking at it): road grey, sidewalk light, other ground green, buildings

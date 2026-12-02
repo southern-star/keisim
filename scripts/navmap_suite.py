@@ -22,6 +22,8 @@ docs/learned_map.md): the map's conditions with the map fitted onto the ground t
 into <tag>_<suite or town>_fused (and _stop); the condition route is the world route's guidance as always.
 --memory_dir (navigation P4b): each map condition planned on the map with what was remembered of it put in
 (evaluate.py --map_memory <dir>/<condition>_{town}.json: scripts/guide_walk.py --memory writes them), into ..._memory.
+--local_map truth | model (navigation P4c, with --guide fused): the ground the car sees from the rig's cameras' true
+labels and depth, or from a model's seg and depth (--ground_ckpt, e.g. mc14d), into ..._lmtruth / ..._lmmodel.
 """
 from __future__ import annotations
 
@@ -98,6 +100,9 @@ def main():
     ap.add_argument("--guide", default="map", choices=["map", "fused"],
                     help="the map's guidance as it is (P2), or fitted onto the ground the car sees (P4a)")
     ap.add_argument("--memory_dir", default=None, help="the MapMemory files <condition>_<town>.json (P4b)")
+    ap.add_argument("--local_map", default="oracle", choices=["oracle", "truth", "model"],
+                    help="--guide fused: what the car sees of the ground (evaluate.py --local_map, P4c)")
+    ap.add_argument("--ground_ckpt", default="", help="--local_map model: the checkpoint with the depth head")
     ap.add_argument("--report", default=None, help="only write the table of the results in this folder")
     args, rest = ap.parse_known_args()
     if args.report:
@@ -105,6 +110,8 @@ def main():
         return
     if args.agent == "model" and not args.ckpt:
         ap.error("--agent model needs --ckpt")
+    if args.local_map != "oracle" and args.guide != "fused":
+        ap.error("--local_map is for --guide fused")
     conds = args.conditions or (DEFAULT + (["osm"] if args.osm_town else []))
     if "osm" in conds and not args.osm_town:
         ap.error("condition osm is for --osm_town")
@@ -113,7 +120,9 @@ def main():
                        else os.path.splitext(os.path.basename(args.ckpt))[0])
     where = args.osm_town or "nav"
     folder = os.path.join("runs", "eval", "navmap", f"{tag}_{where}" + ("_fused" if args.guide == "fused" else "")
-                          + ("_memory" if args.memory_dir else "") + ("_stop" if args.stop_at_goal else ""))
+                          + ("_memory" if args.memory_dir else "")
+                          + ("" if args.local_map == "oracle" else f"_lm{args.local_map}")
+                          + ("_stop" if args.stop_at_goal else ""))
     os.makedirs(folder, exist_ok=True)
     base = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "evaluate.py"),
             "--agent", args.agent, *(["--ckpt", args.ckpt] if args.ckpt else [])]
@@ -129,6 +138,9 @@ def main():
                 for k, a in enumerate(CONDITIONS[c])] if args.guide == "fused" else CONDITIONS[c]
         if args.memory_dir and c != "route":
             cond = cond + ["--map_memory", os.path.join(args.memory_dir, f"{c}_{{town}}.json")]
+        if args.local_map != "oracle" and "fused" in cond:
+            cond = cond + ["--local_map", args.local_map]
+            cond += ["--ground_ckpt", args.ground_ckpt] if args.ground_ckpt else []
         cmd = base + cond + rest + ["--out", out]
         print(f"{c}:", " ".join(cmd), flush=True)
         subprocess.run(cmd, check=True)

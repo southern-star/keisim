@@ -242,9 +242,8 @@ class KeiPilot(nn.Module):
         r = DEPTH_NEAR * torch.exp(y[:, 0].clamp(0.0, math.log(DEPTH_FAR / DEPTH_NEAR)))
         return torch.where(y[:, 1] > 0, r, torch.zeros_like(r))
 
-    def forward_depth(self, img):
-        """The depth head alone (training and evaluation of the head: no decoder): img as in forward(); returns
-        (B*n_cams, 2, H/2, W/2) as _depth."""
+    def _features(self, img):
+        """(the FPN's 1/4 features p, the stem's 1/2 features half) of img as in forward() (not history models)."""
         if self.n_cams > 1:
             img = img.flatten(0, 1).contiguous(memory_format=torch.channels_last)
         x = (img.float() / 255.0 - self.mean) / self.std
@@ -257,7 +256,22 @@ class KeiPilot(nn.Module):
         p = self.lat[2](c3) + F.interpolate(p, size=c3.shape[-2:], mode="bilinear", align_corners=False)
         p = self.lat[1](c2) + F.interpolate(p, size=c2.shape[-2:], mode="bilinear", align_corners=False)
         p = self.lat[0](c1) + F.interpolate(p, size=c1.shape[-2:], mode="bilinear", align_corners=False)
+        return p, half
+
+    def forward_depth(self, img):
+        """The depth head alone (training and evaluation of the head: no decoder): img as in forward(); returns
+        (B*n_cams, 2, H/2, W/2) as _depth."""
+        p, half = self._features(img)
         return self._depth(p, half)
+
+    def forward_ground(self, img):
+        """The segmentation and the depth head (navigation P4c: the ground the cameras see, keisim/localmap.py), no
+        decoder: img as in forward(); returns (seg logits (B*n_cams, n_sem, H/4, W/4), depth (B*n_cams, 2, H/2, W/2)
+        as _depth). Models with the depth head only."""
+        if not self.aux_depth:
+            raise ValueError("forward_ground needs a model with the depth head (train_depth.py)")
+        p, half = self._features(img)
+        return self.seg_head(p), self._depth(p, half)
 
     def forward(self, img, cmd, tp, with_seg=True, speed=None, speed_known=None, img_prev=None, has_prev=None,
                 stand_m=None, stand_known=None, with_future=False, fut_dt=None, fut_v=None, with_depth=False,
