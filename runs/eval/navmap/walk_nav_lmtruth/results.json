@@ -10,7 +10,7 @@
    "cmd": 0.0,
    "cmd_near": 0.0,
    "pts": 2.01,
-   "goal": 6.66,
+   "goal": 6.67,
    "offset": 0.35,
    "found_junctions": 0,
    "found_no_exit": 0,
@@ -26,8 +26,8 @@
    "cmd": 0.0,
    "cmd_near": 0.0,
    "pts": 2.07,
-   "goal": 7.11,
-   "offset": 1.03,
+   "goal": 7.1,
+   "offset": 1.02,
    "found_junctions": 0,
    "found_no_exit": 0,
    "replans": 0
@@ -36,15 +36,15 @@
    "routes": 20,
    "no_route": 0,
    "length_ratio": 1.005,
-   "tp_mean": 4.36,
+   "tp_mean": 4.38,
    "tp_p95": 7.92,
-   "angle_p95": 9.27,
-   "cmd": 0.0007,
+   "angle_p95": 9.26,
+   "cmd": 0.0008,
    "cmd_near": 0.0,
    "pts": 2.43,
-   "goal": 8.24,
+   "goal": 8.23,
    "offset": 2.4,
-   "found_junctions": 2,
+   "found_junctions": 4,
    "found_no_exit": 0,
    "replans": 0
   },
@@ -52,15 +52,15 @@
    "routes": 20,
    "no_route": 0,
    "length_ratio": 1.005,
-   "tp_mean": 8.71,
-   "tp_p95": 16.09,
-   "angle_p95": 14.81,
-   "cmd": 0.0009,
+   "tp_mean": 9.01,
+   "tp_p95": 16.92,
+   "angle_p95": 15.01,
+   "cmd": 0.0022,
    "cmd_near": 0.0,
-   "pts": 3.6,
+   "pts": 3.59,
    "goal": 11.86,
-   "offset": 5.09,
-   "found_junctions": 5,
+   "offset": 5.08,
+   "found_junctions": 9,
    "found_no_exit": 0,
    "replans": 0
   },
@@ -68,15 +68,15 @@
    "routes": 20,
    "no_route": 0,
    "length_ratio": 1.052,
-   "tp_mean": 9.15,
-   "tp_p95": 2.4,
+   "tp_mean": 9.14,
+   "tp_p95": 2.39,
    "angle_p95": 16.39,
    "cmd": 0.0373,
    "cmd_near": 0.026,
    "pts": 1.97,
    "goal": 5.57,
    "offset": 0.36,
-   "found_junctions": 3,
+   "found_junctions": 5,
    "found_no_exit": 0,
    "replans": 0
   },
@@ -86,13 +86,13 @@
    "length_ratio": 1.055,
    "tp_mean": 8.03,
    "tp_p95": 2.25,
-   "angle_p95": 16.19,
+   "angle_p95": 16.17,
    "cmd": 0.0372,
    "cmd_near": 0.0268,
    "pts": 1.98,
    "goal": 6.49,
    "offset": 0.35,
-   "found_junctions": 1,
+   "found_junctions": 2,
    "found_no_exit": 0,
    "replans": 0
   },
@@ -100,11 +100,11 @@
    "routes": 20,
    "no_route": 0,
    "length_ratio": 1.173,
-   "tp_mean": 49.49,
+   "tp_mean": 49.61,
    "tp_p95": 306.05,
-   "angle_p95": 54.75,
-   "cmd": 0.1502,
-   "cmd_near": 0.0743,
+   "angle_p95": 54.85,
+   "cmd": 0.1503,
+   "cmd_near": 0.0748,
    "pts": 2.0,
    "goal": 8.5,
    "offset": 0.34,
@@ -122,7 +122,7 @@
    "cmd": 0.0,
    "cmd_near": 0.0,
    "pts": 2.01,
-   "goal": 6.66,
+   "goal": 6.67,
    "offset": 0.35,
    "found_junctions": 0,
    "found_no_exit": 0,
@@ -148,15 +148,15 @@
    "routes": 20,
    "no_route": 0,
    "length_ratio": 1.055,
-   "tp_mean": 10.55,
-   "tp_p95": 11.19,
-   "angle_p95": 17.29,
-   "cmd": 0.0378,
+   "tp_mean": 10.57,
+   "tp_p95": 11.2,
+   "angle_p95": 17.27,
+   "cmd": 0.0379,
    "cmd_near": 0.0268,
    "pts": 2.44,
    "goal": 8.88,
    "offset": 2.46,
-   "found_junctions": 3,
+   "found_junctions": 5,
    "found_no_exit": 0,
    "replans": 0
   }
@@ -639,7 +639,16 @@
    "ep": 9991,
    "no_route": false,
    "length_ratio": 1.0,
-   "found": [],
+   "found": [
+    {
+     "kind": "junction",
+     "pos": [
+      156.0,
+      522.9
+     ],
+     "ahead": 33.7
+    }
+   ],
    "replans": []
   },
   {
@@ -673,8 +682,16 @@
     {
      "kind": "junction",
      "pos": [
+      17.9,
+      344.2
+     ],
+     "ahead": 35.1
+    },
+    {
+     "kind": "junction",
+     "pos": [
       141.1,
-      177.1
+      177.0
      ],
      "ahead": 32.6
     }
@@ -772,10 +789,10 @@
     {
      "kind": "junction",
      "pos": [
-      382.9,
+      382.4,
       19.0
      ],
-     "ahead": 40.8
+     "ahead": 41.3
     }
    ],
    "replans": []
@@ -792,9 +809,9 @@
      "kind": "junction",
      "pos": [
       0.7,
-      28.3
+      28.4
      ],
-     "ahead": 31.0
+     "ahead": 31.1
     }
    ],
    "replans": []
@@ -811,9 +828,9 @@
      "kind": "junction",
      "pos": [
       0.8,
-      28.7
+      28.8
      ],
-     "ahead": 30.6
+     "ahead": 30.7
     }
    ],
    "replans": []
@@ -825,7 +842,16 @@
    "ep": 9990,
    "no_route": false,
    "length_ratio": 0.9999945383983392,
-   "found": [],
+   "found": [
+    {
+     "kind": "junction",
+     "pos": [
+      182.8,
+      179.0
+     ],
+     "ahead": 56.6
+    }
+   ],
    "replans": []
   },
   {
@@ -839,10 +865,10 @@
     {
      "kind": "junction",
      "pos": [
-      171.1,
-      207.4
+      170.6,
+      207.3
      ],
-     "ahead": 27.1
+     "ahead": 26.6
     }
    ],
    "replans": []
@@ -888,10 +914,10 @@
     {
      "kind": "junction",
      "pos": [
-      9.8,
-      548.8
+      9.9,
+      549.1
      ],
-     "ahead": 26.9
+     "ahead": 21.7
     }
    ],
    "replans": []
@@ -903,7 +929,16 @@
    "ep": 9990,
    "no_route": false,
    "length_ratio": 0.9999965000466778,
-   "found": [],
+   "found": [
+    {
+     "kind": "junction",
+     "pos": [
+      377.0,
+      309.8
+     ],
+     "ahead": 39.1
+    }
+   ],
    "replans": []
   },
   {
@@ -923,7 +958,16 @@
    "ep": 9990,
    "no_route": false,
    "length_ratio": 1.0000015287265454,
-   "found": [],
+   "found": [
+    {
+     "kind": "junction",
+     "pos": [
+      142.5,
+      199.6
+     ],
+     "ahead": 2.9
+    }
+   ],
    "replans": []
   },
   {
@@ -948,9 +992,9 @@
      "kind": "junction",
      "pos": [
       390.6,
-      288.8
+      288.9
      ],
-     "ahead": 58.3
+     "ahead": 58.1
     }
    ],
    "replans": []
@@ -992,7 +1036,16 @@
    "ep": 9990,
    "no_route": false,
    "length_ratio": 1.0,
-   "found": [],
+   "found": [
+    {
+     "kind": "junction",
+     "pos": [
+      166.8,
+      35.7
+     ],
+     "ahead": 54.7
+    }
+   ],
    "replans": []
   },
   {
@@ -1127,9 +1180,17 @@
      "kind": "junction",
      "pos": [
       380.9,
-      277.7
+      277.8
      ],
-     "ahead": 30.6
+     "ahead": 30.5
+    },
+    {
+     "kind": "junction",
+     "pos": [
+      380.9,
+      278.0
+     ],
+     "ahead": 7.3
     }
    ],
    "replans": []
@@ -1205,10 +1266,10 @@
     {
      "kind": "junction",
      "pos": [
-      490.6,
+      490.3,
       387.9
      ],
-     "ahead": 31.8
+     "ahead": 31.5
     }
    ],
    "replans": []
@@ -1224,10 +1285,18 @@
     {
      "kind": "junction",
      "pos": [
-      491.0,
+      490.0,
       387.9
      ],
-     "ahead": 33.6
+     "ahead": 34.7
+    },
+    {
+     "kind": "junction",
+     "pos": [
+      490.6,
+      387.9
+     ],
+     "ahead": 31.3
     }
    ],
    "replans": []
@@ -1354,9 +1423,17 @@
      "kind": "junction",
      "pos": [
       380.9,
-      277.7
+      277.8
      ],
-     "ahead": 30.6
+     "ahead": 30.5
+    },
+    {
+     "kind": "junction",
+     "pos": [
+      380.9,
+      278.0
+     ],
+     "ahead": 7.3
     }
    ],
    "replans": []
@@ -1475,7 +1552,7 @@
       394.7,
       8.2
      ],
-     "ahead": 30.3
+     "ahead": 30.2
     }
    ],
    "replans": []
@@ -1572,17 +1649,25 @@
      "kind": "junction",
      "pos": [
       380.9,
-      277.7
+      277.8
      ],
-     "ahead": 30.6
+     "ahead": 30.5
     },
     {
      "kind": "junction",
      "pos": [
-      4.6,
-      100.0
+      380.9,
+      278.0
      ],
-     "ahead": 35.7
+     "ahead": 7.3
+    },
+    {
+     "kind": "junction",
+     "pos": [
+      4.5,
+      100.6
+     ],
+     "ahead": 35.2
     }
    ],
    "replans": []
@@ -1618,10 +1703,10 @@
     {
      "kind": "junction",
      "pos": [
-      268.9,
+      268.4,
       4.7
      ],
-     "ahead": 34.2
+     "ahead": 34.6
     }
    ],
    "replans": []
@@ -1637,10 +1722,10 @@
     {
      "kind": "junction",
      "pos": [
-      252.8,
-      321.6
+      252.5,
+      321.5
      ],
-     "ahead": 16.7
+     "ahead": 17.0
     }
    ],
    "replans": []
@@ -1676,26 +1761,26 @@
     {
      "kind": "junction",
      "pos": [
-      177.0,
-      6.6
+      176.8,
+      6.7
+     ],
+     "ahead": 32.8
+    },
+    {
+     "kind": "junction",
+     "pos": [
+      181.3,
+      110.4
      ],
      "ahead": 32.6
     },
     {
      "kind": "junction",
      "pos": [
-      181.7,
+      182.1,
       110.4
      ],
-     "ahead": 33.0
-    },
-    {
-     "kind": "junction",
-     "pos": [
-      182.4,
-      110.4
-     ],
-     "ahead": 30.7
+     "ahead": 30.4
     },
     {
      "kind": "junction",
@@ -1719,26 +1804,26 @@
     {
      "kind": "junction",
      "pos": [
-      177.3,
-      6.6
+      177.1,
+      6.7
      ],
-     "ahead": 32.8
+     "ahead": 31.0
     },
     {
      "kind": "junction",
      "pos": [
-      178.6,
+      178.4,
       110.2
      ],
-     "ahead": 34.3
+     "ahead": 34.1
     },
     {
      "kind": "junction",
      "pos": [
-      182.5,
+      182.4,
       110.4
      ],
-     "ahead": 26.3
+     "ahead": 26.1
     },
     {
      "kind": "junction",
@@ -1747,14 +1832,6 @@
       263.4
      ],
      "ahead": 31.0
-    },
-    {
-     "kind": "junction",
-     "pos": [
-      654.0,
-      263.4
-     ],
-     "ahead": 12.8
     }
    ],
    "replans": []
@@ -1770,18 +1847,18 @@
     {
      "kind": "junction",
      "pos": [
-      124.1,
-      162.2
+      123.9,
+      162.1
      ],
-     "ahead": 31.9
+     "ahead": 32.2
     },
     {
      "kind": "junction",
      "pos": [
-      125.1,
+      125.0,
       7.1
      ],
-     "ahead": 33.0
+     "ahead": 32.9
     }
    ],
    "replans": []
@@ -1797,10 +1874,10 @@
     {
      "kind": "junction",
      "pos": [
-      127.6,
+      127.1,
       7.2
      ],
-     "ahead": 33.6
+     "ahead": 34.1
     },
     {
      "kind": "junction",
@@ -1808,13 +1885,13 @@
       125.9,
       7.3
      ],
-     "ahead": 14.3
+     "ahead": 26.4
     },
     {
      "kind": "junction",
      "pos": [
       124.3,
-      163.4
+      163.5
      ],
      "ahead": 32.5
     }
@@ -2298,7 +2375,16 @@
    "ep": 9991,
    "no_route": false,
    "length_ratio": 1.004510300924956,
-   "found": [],
+   "found": [
+    {
+     "kind": "junction",
+     "pos": [
+      156.0,
+      522.9
+     ],
+     "ahead": 33.7
+    }
+   ],
    "replans": []
   },
   {
@@ -2325,7 +2411,7 @@
       381.1,
       276.8
      ],
-     "ahead": 28.0
+     "ahead": 27.9
     }
    ],
    "replans": []
@@ -2341,8 +2427,16 @@
     {
      "kind": "junction",
      "pos": [
+      17.9,
+      344.2
+     ],
+     "ahead": 35.1
+    },
+    {
+     "kind": "junction",
+     "pos": [
       141.1,
-      177.1
+      177.0
      ],
      "ahead": 32.6
     }
@@ -2440,10 +2534,10 @@
     {
      "kind": "junction",
      "pos": [
-      382.9,
+      382.4,
       19.0
      ],
-     "ahead": 40.8
+     "ahead": 41.3
     }
    ],
    "replans": []

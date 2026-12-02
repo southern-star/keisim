@@ -332,7 +332,7 @@ def learn_drive(town, m, route, mem, step=1.0, local_map=None):
     with an oracle LocalMap by default). Returns what it added: {"roads", "two_way", "offsets"}."""
     import cv2
     from .fusion import CONF_ACROSS, OffsetFilter, map_raster, measure_offset
-    from .localmap import ROAD, UNSEEN, OracleLocalMap, ground_raster
+    from .localmap import ROAD, UNSEEN, OracleLocalMap, cell_of, ground_raster
     lm = local_map if local_map is not None else OracleLocalMap(town)
     lm.reset()
     R, _ = ground_raster(town)
@@ -390,8 +390,7 @@ def learn_drive(town, m, route, mem, step=1.0, local_map=None):
         if float(np.sqrt(np.linalg.eigvalsh(filt.P)[0])) < CONF_ACROSS:
             o_known = filt.x.copy()           # (off the map's roads there is nothing to measure it by: keep it)
         if o_known is not None:
-            px = R.to_px(xy + o_known)
-            r, c = int(px[1]), int(px[0])
+            r, c = (int(v) for v in cell_of(R, xy + o_known))
             on = 0 <= r < near.shape[0] and 0 <= c < near.shape[1] and near[r, c]
             if on:
                 flush()
