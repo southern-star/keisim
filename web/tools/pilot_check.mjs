@@ -9,6 +9,7 @@
 //                              number / contacts with the ego / contacts with other cars / metres to the nearest one)
 //                              [--parked 4]   (?parked=4: parked cars per km of kerb; the report then ends with their number
 //                              / contacts with the ego / with other cars / passes and convoys / metres to the nearest)
+//                              [--roads pave] [--wet 1]   (?roads=pave: the pavement of each road; ?wet=1: wet roads)
 //                              [--model models/keipilot_v24.onnx]   (another ONNX under web/; default models/keipilot.onnx)
 //                              [--tdir .towns]   (a town exported there by scripts/import_osm.py, not one under towns/)
 //                              [--url https://southern-star.github.io/keisim/]   (a deployed copy instead of web/)
@@ -64,6 +65,7 @@ try {
   const q = new URLSearchParams({ pilot: args.pilot || '1', town, ...(args.ep ? { ep: args.ep } : {}), ...(args.tdir ? { tdir: args.tdir } : {}),
     ...(args.traffic ? { traffic: args.traffic } : {}), ...(args.cars ? { cars: args.cars } : {}),
     ...(args.bikes ? { bikes: args.bikes } : {}), ...(args.parked ? { parked: args.parked } : {}),
+    ...(args.roads ? { roads: args.roads } : {}), ...(args.wet ? { wet: args.wet } : {}),
     ...(args.model ? { model: args.model } : {}), ...(args.ort ? { ort: args.ort } : {}), ...(args.ramp ? { ramp: args.ramp } : {}),
     ...(args.only ? { only: args.only } : {}), ...(args.infer ? { infer: args.infer } : {}),
     ...(args.readback ? { readback: args.readback } : {}), ...(args.hz ? { hz: args.hz } : {}),
