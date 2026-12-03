@@ -31,6 +31,7 @@
 //                              [--overlay line|band|swept]   (?overlay=: the plan as a band of the car's width (the default),
 //                              with the ground the body passes over, or as a line; the report then ends with the band:
 //                              metres the car gets in 3 s, 'held' while a safety layer holds the target, ms to draw)
+//                              [--starthold 0]   (?starthold=0: camera rigs without the start hold, RedHold as before 12-03)
 // Needs models/keipilot.onnx (scripts/export_onnx.py) and network access to cdn.jsdelivr.net (onnxruntime-web).
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
@@ -66,6 +67,7 @@ try {
     ...(args.model ? { model: args.model } : {}), ...(args.ort ? { ort: args.ort } : {}), ...(args.ramp ? { ramp: args.ramp } : {}),
     ...(args.only ? { only: args.only } : {}), ...(args.infer ? { infer: args.infer } : {}),
     ...(args.readback ? { readback: args.readback } : {}), ...(args.hz ? { hz: args.hz } : {}),
+    ...(args.starthold ? { starthold: args.starthold } : {}),
     ...(args.pace ? { pace: args.pace } : {}), ...(args.overlay ? { overlay: args.overlay } : {}) });
   const t0 = Date.now();
   await page.goto(`${base}?${q}`, { waitUntil: 'load', timeout: 180000 });
