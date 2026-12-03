@@ -50,7 +50,8 @@ def main():
     ap.add_argument("--keiview_peds", default="plain", choices=["plain", "detail"],
                     help="KeiView pedestrians: plain (as trained) or detail (types, clothes, gait)")
     ap.add_argument("--no_safety", action="store_true",
-                    help="model: without the safety layers (BrakeHold / RedHold, and YieldHold for camera rigs)")
+                    help="model: without the safety layers (BrakeHold / RedHold, and for camera rigs YieldHold and "
+                         "the start hold)")
     ap.add_argument("--rig", default=None, choices=list(CAMERA_RIGS),
                     help="camera rig (keisim CAMERA_RIGS); default: the model's (front for the expert)")
     ap.add_argument("--yield_hold", type=float, nargs="*", default=None, metavar="X",
@@ -157,7 +158,8 @@ def main():
         if not args.no_safety:
             yield_hold = ((tuple(args.yield_hold) or True) if args.yield_hold is not None
                           else MC_YIELD_HOLD if args.rig != "front" else None)
-        agent = KeiPilotAgent(args.ckpt, brake_hold=not args.no_safety, red_hold=not args.no_safety, yield_hold=yield_hold)
+        agent = KeiPilotAgent(args.ckpt, brake_hold=not args.no_safety, red_hold=not args.no_safety, yield_hold=yield_hold,
+                              start_hold=not args.no_safety and args.rig != "front")
         agent.reset()
     vw = VideoWriter(args.out, fps=10)
     cam = env.assets.camera
