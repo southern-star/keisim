@@ -184,3 +184,47 @@ def test_keiview_views(town, route):
     assert calls == [(True, 3.0, False, True)]
     a, b = kv.grid(pose).cls == ROAD, sim.grid(pose).cls == ROAD
     assert (a & b).sum() > 0.97 * b.sum() and (a & b).sum() > 0.97 * a.sum()
+
+
+def test_env_keiview_has_the_town_before_the_first_keyframe(town):
+    """KeiEnv with KeiView and a camera map (local_map truth): reset loads the town into KeiView before the fused
+    guidance's first keyframe draws (KeiView raised 'no town loaded' when reset loaded it last)."""
+    cams = CAMERA_RIGS["wide_narrow"]
+    tex, static = MapTexture(town), StaticScene(town)
+    rend = [make_renderer(town, tex, static, c) for c in cams]
+    weather = make_weather("noon", np.random.default_rng(0))
+    calls = []
+
+    class FakeKV:                            # KeiView's calls, drawn by KeiSim (labels and the flat ground's depth)
+        loaded = False
+
+        def load_town(self, seed, cfg=None):
+            calls.append("load")
+            self.loaded = True
+
+        def new_episode(self, rng=None):
+            calls.append("episode")
+
+        def render_rig_depth(self, pose, sc, t, want_rgb=True, want_seg=True):
+            if not self.loaded:
+                raise RuntimeError("KeiView render: no town loaded")
+            calls.append("draw")
+            imgs, deps = [], []
+            for c, r in zip(cams, rend):
+                seg = r.render(pose, sc, weather, want_rgb=False, want_seg=True)[1]
+                C, _ = RY.level_frame(c, *pose)
+                d = RY.camera_rays(c)
+                deps.append(RY.encode_depth(np.where(d[..., 1] > 1e-6, C[2] / np.maximum(d[..., 1], 1e-9), 0.0)))
+                imgs.append((None, seg))
+            return imgs, deps
+
+        def close(self):
+            pass
+
+    env = _env()
+    env.cfg.renderer = "keiview"
+    env._keiview = FakeKV()
+    env.reset(town_seed=town, episode_seed=9990, route_length=LEN, render=False, via_nav=True, nav_map="road",
+              guide="fused", local_map="truth")
+    assert calls[:3] == ["load", "episode", "draw"]           # the first keyframe, drawn in reset
+    assert env._guide.lm.k == 1
