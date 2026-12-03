@@ -22,7 +22,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from keisim.config import TOWN_STYLES, town_config, town_key, town_tag  # noqa: E402
-from keisim.geometry import box_corners  # noqa: E402
+from keisim.geometry import Polyline, box_corners  # noqa: E402
 from keisim.roadnet import GUARDRAIL_OFFSET, Raster, Town  # noqa: E402
 
 REGION_RES = 0.1        # m per pixel for the road / sidewalk rasters
@@ -341,11 +341,11 @@ def make_parcels(town: Town, buildings, occ=None):
     return parcels
 
 
-def export(seed: int, town_cfg=None) -> dict:
-    return export_town(Town(seed, town_cfg))
+def export(seed: int, town_cfg=None, walk: bool = False) -> dict:
+    return export_town(Town(seed, town_cfg), walk=walk)
 
 
-def export_town(town: Town) -> dict:
+def export_town(town: Town, walk: bool = False) -> dict:
     """The keisim-town JSON of any Town (procedural, or Town.from_graph: scripts/import_osm.py)."""
     seed, cfg = town.seed, town.cfg
     x0, y0, x1, y1 = town.bbox
@@ -412,7 +412,39 @@ def export_town(town: Town) -> dict:
         **({"guardrails": [{"road": gr["road"], "side": int(gr["side"]), "pts": r2(simplify(gr["pts"], LINE_EPS, False)),
                             **({"beam": [round(float(v), 3) for v in gr["beam"]]} if "beam" in gr else {})}
                            for gr in town.guardrails]} if town.guardrails else {}),
+        # the pedestrians' paths and zebras for the browser demo (web/src/pedestrians.js): on request only, so the
+        # towns exported so far (web/towns, KeiView's own exports) stay byte for byte as they are
+        **({"walk": w} if walk and (w := walk_data(town)) is not None else {}),
     }
+
+
+def walk_data(town: Town):
+    """Where people walk, for the browser demo (--walk): Town.walkways ({road, side, pts, lat, in_road: on the road
+    surface, a 路側帯}), Town.ped_crossings ({junction,
+    phase: the signal phase that is its pedestrian green (2 at a scramble: the people's own), pts: the two kerb points,
+    width, ww: the walkway at each kerb, ww_s: the zebra's s on that walkway's exported pts, away: the walking direction there that leaves the
+    junction, diagonal}) and, for towns with a lane graph, Town.lane_crossings as [lane (lane_graph id), crossing,
+    s0, s1, u0, u1]: the lane's stretch over a zebra and the stretch of the zebra (from pts[0]) its car covers.
+    None for towns where nobody walks (no walkway)."""
+    if not town.walkways:
+        return None
+    polys = [Polyline(np.array(r2(simplify(w["poly"].pts, LINE_EPS, False)))) for w in town.walkways]
+    # a zebra's s on the simplified, rounded path (a few cm off the one on Town.walkways' own)
+    ww_s = lambda c, k: polys[c["ww"][k]].project(town.walkways[c["ww"][k]]["poly"].interp1(c["ww_s"][k]))[0]
+    out = {"walkways": [{"road": int(w["road"]), "side": int(w["side"]), "pts": r2(p.pts),
+                         "lat": round(float(w.get("lat", 1.0)), 3), **({"in_road": True} if w.get("in_road") else {})}
+                        for w, p in zip(town.walkways, polys)],
+           "crossings": [{"junction": int(c["junction"]), "phase": int(c["phase"]), "pts": r2(np.array(c["pts"])),
+                          "width": round(float(c["width"]), 3), "ww": [int(v) for v in c["ww"]],
+                          "ww_s": [round(float(ww_s(c, k)), 3) for k in (0, 1)], "away": [int(v) for v in c["away"]],
+                          **({"diagonal": True} if c.get("diagonal") else {})} for c in town.ped_crossings]}
+    if town.ramps or any(rd.spec.lanes > 1 for rd in town.roads):          # as lane_graph: its lane ids
+        lid = {l.id: i for i, l in enumerate(l for l in town.lanes if l.kind in ("road", "ramp", "pocket"))}
+        out["lane_crossings"] = [[lid[k], int(ci), round(float(s0), 3), round(float(s1), 3), round(float(u0), 3),
+                                  round(float(u1), 3)]
+                                 for k, lst in sorted(town.lane_crossings.items()) if k in lid
+                                 for ci, s0, s1, u0, u1 in lst]
+    return out
 
 
 def lane_graph(town: Town):
@@ -477,6 +509,8 @@ def main():
     ap.add_argument("--town", type=int, nargs="+", default=[1000])
     ap.add_argument("--out", default="web/towns")
     ap.add_argument("--style", default="classic", choices=list(TOWN_STYLES), help="town style (keisim/config.py)")
+    ap.add_argument("--walk", action="store_true",
+                    help="also the pedestrians' paths and zebras (\"walk\", for the browser demo's pedestrians)")
     ap.add_argument("--curve", nargs="*", default=None, metavar="VARIANT",
                     help="export curve test courses instead (keisim/curve_course.py: VARIANT_NAMES; no names: all of "
                          "them) as town_curve_<variant>_<version>.json")
@@ -487,9 +521,9 @@ def main():
         jobs = []
         for v in args.curve or VARIANT_NAMES:
             town = curve_town(v)
-            jobs.append((town.name, lambda town=town: export_town(town)))
+            jobs.append((town.name, lambda town=town: export_town(town, walk=args.walk)))
     else:
-        jobs = [(town_key(seed, town_config(args.style)), lambda seed=seed: export(seed, town_config(args.style)))
+        jobs = [(town_key(seed, town_config(args.style)), lambda seed=seed: export(seed, town_config(args.style), walk=args.walk))
                 for seed in args.town]
     for key, make in jobs:
         data = make()

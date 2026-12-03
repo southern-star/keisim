@@ -304,8 +304,9 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   const traffic = createTraffic(T.data, lanes, { count: Number(params.get('cars')) || Math.min(40, Math.round(roadKm * 12)), seed: 7,
     bikes: Math.max(0, Math.min(Number(params.get('bikes')) || 0, 30)),
     parked: Math.max(0, Math.min(Number(params.get('parked')) || 0, 20)), sweep: params.get('sweep') !== '0',
-    axles: params.get('axles') !== '0', boxFix: params.get('boxfix') !== '0', bikeDefer: params.get('bikedefer') !== '0' });
-  const drawActors = () => ctx.services.actors.update(traffic.drawList(car.x, car.y), [], traffic.bikeList(car.x, car.y));
+    axles: params.get('axles') !== '0', boxFix: params.get('boxfix') !== '0', bikeDefer: params.get('bikedefer') !== '0',
+    peds: params.get('peds') !== '0' });                     // ?peds=0: nobody on the sidewalks (towns with walkways)
+  const drawActors = () => ctx.services.actors.update(traffic.drawList(car.x, car.y), traffic.pedList(car.x, car.y), traffic.bikeList(car.x, car.y));
   const TRAFFIC_KEY = 'keipilot.traffic';
   let stored = null;
   try { stored = localStorage.getItem(TRAFFIC_KEY); } catch (e) { /* storage blocked: default on */ }
@@ -989,8 +990,9 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     hud.querySelector('[data-act="pause"]').classList.toggle('on', paused);
     hud.querySelector('[data-act="traffic"]').classList.toggle('on', trafficOn);
     const hits = traffic.contacts + traffic.bikeContacts + traffic.parkedContacts;
-    el.traffic.textContent = trafficOn ? `周りの車 ${traffic.n} 台${traffic.bikes ? ` · 自転車 ${traffic.bikes} 台` : ''}` +
-      `${traffic.parked ? ` · 駐車 ${traffic.parked} 台` : ''}${hits ? ` · 接触 ${hits} 回` : ''}` : '周りの車なし';
+    el.traffic.textContent = trafficOn ? `周りの車 ${traffic.n} 台${traffic.bikes ? ` · 自転車 ${traffic.bikes} 台` : ''}${traffic.peds ? ` · 歩行者 ${traffic.peds} 人` : ''}` +
+      `${traffic.parked ? ` · 駐車 ${traffic.parked} 台` : ''}${hits ? ` · 接触 ${hits} 回` : ''}` +
+      `${traffic.pedContacts ? ` · 人との接触 ${traffic.pedContacts} 回` : ''}` : '周りの車なし';
   }
 
   /** After the main view is drawn. */
@@ -1027,6 +1029,8 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
       overlay: { mode: overlayMode, ...drawn },             // band: how far the car gets in 3 s (m), held by a safety layer, ms to draw
       traffic: trafficOn ? { n: traffic.n, contacts: traffic.contacts, npcContacts: traffic.npcContacts, twoPhase: traffic.twoPhase,
         stopSignStops: traffic.stopSignStops, laneChanges: traffic.laneChanges, rampPassages: traffic.rampPassages,
+        ...(traffic.peds ? { peds: { n: traffic.peds, contacts: traffic.pedContacts, carContacts: traffic.carPedContacts,
+          cwYields: traffic.cwYields, ...traffic.pedStats } } : {}),
         ...(traffic.bikes ? { bikes: { n: traffic.bikes, contacts: traffic.bikeContacts, carContacts: traffic.carBikeContacts,
           near: Math.min(...traffic.riders.map((r) => Math.hypot(r.x - car.x, r.y - car.y))) } } : {}),
         ...(traffic.parked ? { parked: { n: traffic.parked, contacts: traffic.parkedContacts, carContacts: traffic.npcParkedContacts,

@@ -164,6 +164,14 @@ async function build() {
         '一方通行と止まれの多い東京の住宅地で、信号は 1 か所だけです。モデルは東京のデータを見ずに走ります（ゼロショット）。',
     };
     if (sum) sum.insertAdjacentHTML('afterbegin', `<p class="tp">${about[SEED] || '実在の町です（OpenStreetMap の道路と建物）。'}</p>`);
+  } else if (PILOT && town.data && town.data.lane_graph && town.data.junctions.some((j) => j.phases === 3)) {
+    // big junctions (keisim TOWN_STYLES bigjunction): scramble crossings have a third phase, the people's
+    const kana = document.querySelector('#intro .kana'); if (kana) kana.textContent = 'KeiPilot · 大きな交差点の町';
+    const sum = $('townsum');
+    if (sum) sum.insertAdjacentHTML('afterbegin', '<p class="tp">幹線道路は片側2車線で、中央にゼブラの帯（導流帯）があり、' +
+      '信号の手前で右折専用車線に分かれます。ナビのルートは、次の交差点での動きに合わせて車線を変えます。' +
+      '斜めの横断歩道がある交差点はスクランブル交差点で、車の青が 2 回終わるたびに、車が全部赤になる時間があります。' +
+      '周りの車も同じ規則で走ります。信号は二段階です。</p>');
   } else if (PILOT && town.data && town.data.lane_graph) {             // 片側2車線 and ramps (src/lanes.js)
     const kana = document.querySelector('#intro .kana'); if (kana) kana.textContent = 'KeiPilot · 片側2車線とランプの町';
     const sum = $('townsum');
