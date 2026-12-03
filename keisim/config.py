@@ -443,6 +443,8 @@ class EnvConfig:
     keiview_quality: str = "medium"
     keiview_gl: str = "auto"          # auto (GPU, else SwiftShader on the CPU) | hw | soft
     keiview_roads: str = "plain"      # plain (the look of every KeiView dataset so far) | detail (markings, signs, ...)
+                                      # | pave (only the kind of pavement of each road: web/src/world/pavement.js)
+    keiview_wet: bool = False         # wet roads after the rain (web/src/world/wetroad.js); not in any dataset so far
     keiview_peds: str = "plain"       # plain (the look of every KeiView dataset so far) | detail (web/src/world/people.js)
     # The expert's give-way rule counts only the cars with priority that the ego camera can see right now (inside its
     # horizontal field of view, not behind a building; Traffic.visible_from), so its labels follow from the image:

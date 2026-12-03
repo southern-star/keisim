@@ -189,6 +189,7 @@ def run_route(job):
     cfg.renderer = args.get("renderer", "keisim")
     cfg.signal_heads = args.get("signal_heads", "large")
     cfg.keiview_roads = args.get("keiview_roads", "plain")
+    cfg.keiview_wet = bool(args.get("keiview_wet", 0))
     cfg.keiview_peds = args.get("keiview_peds", "plain")
     cfg.expert_yield_visible = bool(args.get("yield_visible", False))
     cfg.expert_hidden_cars = bool(args.get("hidden_cars", False))
@@ -586,8 +587,10 @@ def main():
     ap.add_argument("--tag", default=None)
     ap.add_argument("--dense", action="store_true", help="stress test: dense traffic and many crossing pedestrians")
     ap.add_argument("--renderer", default="keisim", choices=["keisim", "keiview"], help="camera renderer")
-    ap.add_argument("--keiview_roads", default="plain", choices=["plain", "detail"],
-                    help="KeiView road surface: plain (as trained) or detail (markings, signs, ...)")
+    ap.add_argument("--keiview_roads", default="plain", choices=["plain", "detail", "pave"],
+                    help="KeiView road surface: plain (as trained), detail (markings, signs, ...) or pave (only the "
+                         "kind of pavement of each road)")
+    ap.add_argument("--keiview_wet", type=int, default=0, choices=[0, 1], help="KeiView: wet roads after the rain")
     ap.add_argument("--keiview_peds", default="plain", choices=["plain", "detail"],
                     help="KeiView pedestrians: plain (as trained) or detail (types, clothes, gait)")
     ap.add_argument("--out", default=None)
@@ -818,6 +821,8 @@ def main():
     suffix = ("_dense" if args.dense else "") + ("" if args.weather == "random" else f"_{args.weather}") + \
         ("_keiview" if args.renderer == "keiview" else "") + \
         ("_kvdetail" if args.renderer == "keiview" and args.keiview_roads == "detail" else "") + \
+        ("_kvpave" if args.renderer == "keiview" and args.keiview_roads == "pave" else "") + \
+        ("_kvwet" if args.renderer == "keiview" and args.keiview_wet else "") + \
         ("_kvpeds" if args.renderer == "keiview" and args.keiview_peds == "detail" else "") + \
         ("" if args.town_style == suite_style else f"_{args.town_style}") + \
         ("" if int(args.jam_fixes) == suite_fixes else ("_jamfix" if args.jam_fixes else "_nojamfix")) + \
@@ -860,7 +865,7 @@ def main():
         fail_dir = os.path.join("runs", "failures", f"{tag}_{args.suite}{suffix}{flen}")
     a = {"agent": args.agent, "ckpt": args.ckpt, "route_length": args.route_length, "weather": args.weather,
          "max_steps": args.max_steps, "videos": args.videos, "video_dir": args.video_dir, "tag": tag,
-         "dense": args.dense, "renderer": args.renderer, "keiview_roads": args.keiview_roads, "keiview_peds": args.keiview_peds,
+         "dense": args.dense, "renderer": args.renderer, "keiview_roads": args.keiview_roads, "keiview_wet": args.keiview_wet, "keiview_peds": args.keiview_peds,
          "fail_dir": fail_dir, "signal_heads": args.signal_heads, "step_log": args.step_log,
          "brake_hold": args.brake_hold,
          "yield_hold": None if args.yield_hold is None else (tuple(args.yield_hold) or True),

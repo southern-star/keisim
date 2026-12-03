@@ -1,5 +1,6 @@
 // KeiView ego-camera render server for KeiSim: headless Chrome (GPU) driven over stdin/stdout.
 //   node tools/ego_server.mjs [--w 320 --h 160] [--q medium] [--gl auto|hw|soft] [--tdir .towns] [--roads plain|detail]
+//                            [--roads pave] [--wet 1]   (pave: only the pavement, src/world/pavement.js; wet roads)
 //                            [--peds plain|detail]   (detail: the pedestrians of src/world/people.js near the camera)
 // --gl auto (default) uses the GPU when Chrome has WebGL2 there and falls back to SwiftShader otherwise.
 // One JSON request per line on stdin, one JSON reply per line on stdout (logs go to stderr):
@@ -87,7 +88,7 @@ let current = null;
 async function loadTown(town) {
   const t0 = Date.now();
   const q = new URLSearchParams({ shot: '1', ego: '1', town: String(town), w: String(W), h: String(H), q: Q, tdir: TDIR,
-    ...(args.sigscale ? { sigscale: args.sigscale } : {}), ...(args.roads === 'detail' ? { roads: 'detail' } : {}),
+    ...(args.sigscale ? { sigscale: args.sigscale } : {}), ...(['detail', 'pave'].includes(args.roads) ? { roads: args.roads } : {}), ...(args.wet === '1' ? { wet: '1' } : {}),
     ...(args.peds === 'detail' ? { peddetail: '1' } : {}) });
   await page.goto(`http://127.0.0.1:${port}/index.html?${q}`, { waitUntil: 'load', timeout: 180000 });
   await page.waitForFunction('window.__ready === true', { timeout: 900000, polling: 100 });
