@@ -52,7 +52,7 @@ cd web && node tools/serve.mjs                               # → http://localh
 | 1〜5 | 視点プリセット（通り・交差点・俯瞰・街区・遠くの交差点） |
 | R / H | 最初の視点に戻る / UI を隠す |
 
-URL パラメータ: `?town=1001`、`?view=3`、`?t=20`（シミュレーション時刻 → 信号の現示）、`?q=medium`、`?roads=detail`（路面の作り込み、下）、`?only=roads,houses`、`?stats`、`?fly`、`?tdir=.towns`（KeiSim が書き出した街のフォルダ）
+URL パラメータ: `?town=1001`、`?view=3`、`?t=20`（シミュレーション時刻 → 信号の現示）、`?q=medium`、`?roads=detail`（路面の作り込み、下）、`?wet=1`（雨上がりの濡れた路面、下）、`?only=roads,houses`、`?stats`、`?fly`、`?tdir=.towns`（KeiSim が書き出した街のフォルダ）
 
 ## 路面の作り込み（`?roads=detail`）
 
@@ -84,6 +84,20 @@ URL パラメータ: `?town=1001`、`?view=3`、`?t=20`（シミュレーショ�
 
 エゴモードのセマンティックラベルは、路面標示が marking、ふた・補修跡・カラー舗装・舗装の種類・わだち・油じみが road、点字ブロックが sidewalk、ガードパイプ・標識・カーブミラーが pole です。
 
+## 雨上がりの濡れた路面（`?wet=1`）
+
+`src/world/wetroad.js` が、路面を雨上がりの濡れた見た目にします。標準の路面（`plain`）にも、作り込み（`detail`）にも重ねられます。
+画面右上のメニューの「路面: 標準・雨上がり」「路面: 作り込み・雨上がり」でも切り替えられます（散策の画面）。
+
+- 路面: 暗くなり、空のグラデーション（`core/sky.js` の色）を映します。映り込みは浅い角度ほど強くなります（フレネル）。濡れ方にはむらがあり、粗い路面の映り込みは道路に沿って伸びます。太陽の照り返しも出ます。
+- 水たまり: 縁石沿い（側溝）、幹線道路以外のわだち、交差点の手前の縁石際に置きます。暗い水面で、浅い角度では空を映し、縁が明るく光ります。太陽はくっきりした点で映ります。
+- 歩道: 少し暗くなり、弱く空を映します。
+
+空と日差しは変えません（雨は上がっている設定です）。建物や木の映り込みはなく、映るのは空と太陽だけです。
+道路の形は変えず、置くものはすべて路面に貼る平らな面です。`?wet=1` がなければ、このモジュールは読み込みません。
+学習済みのモデルにとっては、初めて見る絵です（パイロットの画面のメニューには出していません）。
+エゴモードのセマンティックラベルは、路面と水たまりが road、歩道が sidewalk です。
+
 ## 道路の種類
 
 KeiSim の roadtypes の街（`--town_style roadtypes`、[../README.md](../README.md) の 3 章）では、道路ごとに幅・歩道・白線が違います。
@@ -100,7 +114,7 @@ uv run scripts/export_town.py --town 1000 --style roadtypes     # web/towns/town
 cd web && npm install                         # three + puppeteer-core（ツール用のみ）
 node tools/check.mjs --town 1000              # GPU なしのビルド検査（モジュールごとのエラー・ポリゴン数・時間、道路の上の電柱）
 node tools/check.mjs --town 1000 ground roads houses trees signals poles roaddeco   # 路面の作り込みも
-node tools/shot.mjs --town 1000 --views 1,2,3 --out shots/t1000     # 実レンダラでスクリーンショット（--roads detail、--tdir .towns も可）
+node tools/shot.mjs --town 1000 --views 1,2,3 --out shots/t1000     # 実レンダラでスクリーンショット（--roads detail、--wet 1、--tdir .towns も可）
 node tools/nav_check.mjs --n 30                # 目的地までのルート（モデルもブラウザも使わない）: 4 つの町で 30 本ずつ、着くまで。止まる目的地も 10 本ずつ
 ```
 
@@ -373,6 +387,7 @@ src/world/trees.js          街路樹 → 桜
 src/world/signals.js        信号機（灯火は KeiSim の現示どおり）
 src/world/poles.js          電柱・電線・引込線・支線
 src/world/roaddeco.js       路面の作り込み（?roads=detail）: 路面標示・カラー舗装・ふた・点字ブロック・ガードパイプ・標識
+src/world/wetroad.js        雨上がりの濡れた路面（?wet=1）: 濡れた路面と歩道、水たまり
 src/world/actors.js         KeiSim の車と歩行者（エゴモード、パイロットモードの周りの車）
 src/world/cars.js           表示用の詳しい形の車（8 車種）
 src/ego.js                  エゴモード（1 フレーム描画・セマンティックラベル・ライティングのランダム化）

@@ -20,6 +20,8 @@ const SEED = params.get('town') || '1000';
 const EGO = params.has('ego');                    // KeiSim ego-camera mode (src/ego.js)
 // road surface detailing (src/world/roaddeco.js): opt-in, the default "plain" is the look the KeiView-trained models know
 const ROADS = params.get('roads') === 'detail' ? 'detail' : 'plain';
+// wet roads after the rain (src/world/wetroad.js): opt-in with ?wet=1, works with either road look
+const WET = params.get('wet') === '1';
 const PILOT = params.has('pilot');                // KeiPilot drives in the browser (src/pilot.js)
 const PILOT_MC = params.get('pilot') === 'mc';     // ... with the multi-camera model (two cameras, src/rig.js)
 const GALLERY = params.get('gallery');            // ?gallery=cars|people: models on a flat ground (src/gallery.js)
@@ -138,7 +140,7 @@ function setProgress(frac, label) {
   const lab = $('loadlabel'); if (lab && label) lab.textContent = label;
 }
 const LABELS = { ground: '地面', roads: '道路と歩道', houses: '家並み', trees: '桜並木', signals: '信号機', poles: '電柱と電線',
-  roaddeco: '路面標示と道路の付属物', guardrails: 'ガードレール' };
+  roaddeco: '路面標示と道路の付属物', wetroad: '濡れた路面', guardrails: 'ガードレール' };
 
 let town = null;
 async function build() {
@@ -196,7 +198,7 @@ async function build() {
     const mc = $('mapcredit'); if (mc) { mc.innerHTML = `地図データ ${credit}`; mc.classList.add('on'); }
   }
   await loadFonts();
-  const base = ROADS === 'detail' ? MODULES.concat(['roaddeco']) : MODULES;
+  const base = (ROADS === 'detail' ? MODULES.concat(['roaddeco']) : MODULES).concat(WET ? ['wetroad'] : []);
   const mods = EGO || PILOT ? base.concat(['actors']) : base;            // pilot: the surrounding traffic
   const list = ONLY ? mods.filter(m => ONLY.includes(m)).concat(ONLY.filter(m => !mods.includes(m))) : mods;
   let i = 0;
@@ -422,8 +424,13 @@ function wireMenus() {
       location.href = u.toString();
     });
   } else if (rsel) {
-    rsel.value = ROADS;
-    rsel.addEventListener('change', () => { const u = new URL(location.href); u.searchParams.set('roads', rsel.value); location.href = u.toString(); });
+    rsel.value = ROADS + (WET ? '-wet' : '');               // the road look, and the wet roads after the rain
+    rsel.addEventListener('change', () => {
+      const u = new URL(location.href), [look, wet] = rsel.value.split('-');
+      u.searchParams.set('roads', look);
+      if (wet) u.searchParams.set('wet', '1'); else u.searchParams.delete('wet');
+      location.href = u.toString();
+    });
   }
   const tsel = $('townsel');
   // pilot: not the walk-only towns (data-nopilot: the road-types town, whose narrow-road and give-way rules the
