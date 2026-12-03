@@ -7,7 +7,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from keisim.config import TL_NONE
+from keisim.config import CMD_RIGHT, TL_NONE
 from keisim.control import PlanFollower
 
 from .data import STAND_CAP, stand_update
@@ -59,13 +59,21 @@ class RedHold:
     """Safety layer against creeping over the stop line: while the model's own light head is confident the light
     ahead is red or yellow (`p` or more), the car is (nearly) standing and the model itself only asks for a creep
     (target below `creep` m/s, i.e. it believes it is at the stopping point), the target is held at zero. Far from
-    the line the model asks for more than a creep, so pulling up to the line is never blocked."""
+    the line the model asks for more than a creep, so pulling up to the line is never blocked.
+    start=True (evaluate.py --start_hold, 12-01): any target is held while standing, not only a creep. mc16 (v0.13)
+    set off from the line while it read yellow or red itself (6 of its 13 KeiSim red-light runs: it had waited at
+    green, the light turned, then whatever it waited for cleared) with targets of 1-6 m/s, which the creep rule lets
+    through. With five light classes, a red with a right arrow (class 4) counts as red unless the command is a
+    right turn. Pulling up to a red line from a stand (moving up in a queue) is then held too."""
 
-    def __init__(self, p=0.8, v=1.0, creep=1.0):
-        self.p, self.v, self.creep = p, v, creep
+    def __init__(self, p=0.8, v=1.0, creep=1.0, start=False):
+        self.p, self.v, self.creep, self.start = p, v, creep, start
 
-    def __call__(self, target, speed, tl_probs):
-        if speed < self.v and target < self.creep and float(tl_probs[0] + tl_probs[1]) >= self.p:
+    def __call__(self, target, speed, tl_probs, command=None):
+        stop_p = float(tl_probs[0] + tl_probs[1])
+        if self.start and len(tl_probs) > 4 and command != CMD_RIGHT:
+            stop_p += float(tl_probs[4])
+        if speed < self.v and (self.start or target < self.creep) and stop_p >= self.p:
             return 0.0
         return target
 
@@ -116,14 +124,15 @@ class YieldHold:
 
 
 class KeiPilotAgent:
-    def __init__(self, ckpt, device=None, brake_hold=False, red_hold=False, yield_hold=None):
-        """yield_hold: None (off), True (YieldHold's defaults) or its (on, margin, v, stand[, brake[, none_p, after_m]])."""
+    def __init__(self, ckpt, device=None, brake_hold=False, red_hold=False, yield_hold=None, start_hold=False):
+        """yield_hold: None (off), True (YieldHold's defaults) or its (on, margin, v, stand[, brake[, none_p,
+        after_m]]). start_hold: the red hold also holds starts from a stand (RedHold start=True; implies red_hold)."""
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.model = load_model(ckpt, self.device).to(memory_format=torch.channels_last)
         self.follower = PlanFollower()
         self.amp = self.device.startswith("cuda")
         self.hold = BrakeHold() if brake_hold else None
-        self.red_hold = RedHold() if red_hold else None
+        self.red_hold = RedHold(start=start_hold) if red_hold or start_hold else None
         self.yield_hold = None if not yield_hold else YieldHold() if yield_hold is True else YieldHold(*yield_hold)
         if self.yield_hold and not self.model.aux_yield:
             raise ValueError("yield_hold needs a model with the yield_tta head (train.py --aux_weight)")
@@ -215,7 +224,8 @@ class KeiPilotAgent:
         if self.hold:
             p["target_speed"] = self.hold(p["target_speed"], speed, dt)
         if self.red_hold:     # judged on the model's own target, before the brake hold capped it
-            p["target_speed"] = min(p["target_speed"], self.red_hold(p["target_speed_raw"], speed, p["tl_probs"]))
+            p["target_speed"] = min(p["target_speed"], self.red_hold(p["target_speed_raw"], speed, p["tl_probs"],
+                                                                         int(command)))
         if self.yield_hold:
             p["target_speed"] = min(p["target_speed"], self.yield_hold(p["target_speed_raw"], speed, p["yield_tta"], dt,
                                                                        p["tl_probs"], self.stand_m))

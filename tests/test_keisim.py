@@ -511,6 +511,23 @@ def test_red_hold_blocks_creeping():
     assert h(8.0, 0.0, red) == 8.0                                # standing far from the light: may pull up
 
 
+
+def test_start_hold_blocks_starts_on_red():
+    """start=True: standing on a confident red/yellow reading, any target is held; a red with a right arrow (class 4)
+    only stops cars that do not turn right."""
+    from keipilot.agent import RedHold
+    from keisim.config import CMD_RIGHT, CMD_STRAIGHT
+
+    h = RedHold(start=True)
+    yellow = np.array([0.1, 0.85, 0.03, 0.02])
+    assert h(6.0, 0.0, yellow) == 0.0                             # setting off at yellow: held
+    assert h(6.0, 3.0, yellow) == 6.0                             # moving: untouched (the yellow rule is the model's)
+    assert h(6.0, 0.0, np.array([0.05, 0.05, 0.85, 0.05])) == 6.0  # green: untouched
+    arrow = np.array([0.1, 0.0, 0.0, 0.0, 0.9])
+    assert h(5.0, 0.0, arrow, CMD_RIGHT) == 5.0                   # turning right under the arrow: may go
+    assert h(5.0, 0.0, arrow, CMD_STRAIGHT) == 0.0                # straight on: red
+    assert RedHold()(5.0, 0.0, arrow, CMD_STRAIGHT) == 5.0        # the creep-only hold is unchanged
+
 def test_aux_yield_head_and_labels():
     """The auxiliary yield head starts from an older checkpoint, its loss ignores frames without a label, and the
     expert reports the earliest oncoming arrival before right turns that give way (NaN elsewhere)."""

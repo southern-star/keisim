@@ -150,17 +150,21 @@ export function rollout(car, path, target, T = 3.0, dt = DT) {
   return { poses, dist };
 }
 
-/** keipilot/agent.py BrakeHold (no throttle burst right after firm braking) and RedHold. */
-function createSafety() {
+/** keipilot/agent.py BrakeHold (no throttle burst right after firm braking) and RedHold. start: RedHold(start=True)
+ *  (evaluate.py --start_hold, the camera rigs' standard since 12-03): while standing on a confident red/yellow reading,
+ *  any target is held, not only a creep; red with a right arrow (class 4) counts as red unless the car turns right. */
+function createSafety({ start = false } = {}) {
   let left = 0, cap = null;
   return {
     reset() { left = 0; cap = null; },
-    apply(raw, v, dt, tl) {
+    apply(raw, v, dt, tl, cmd) {
       if (raw < v - 1.5) { left = 1.5; cap = cap === null ? raw : Math.min(cap, raw); }
       else if (left > 0) { left -= dt; cap += 0.5 * dt; }
       let t = raw;
       if (left <= 0) cap = null; else t = Math.min(raw, cap);
-      if (v < 1.0 && raw < 1.0 && tl[0] + tl[1] >= 0.8) t = 0;     // RedHold, judged on the model's own target
+      let stopP = tl[0] + tl[1];
+      if (start && tl.length > 4 && cmd !== 2) stopP += tl[4];
+      if (v < 1.0 && (start || raw < 1.0) && stopP >= 0.8) t = 0;     // RedHold, judged on the model's own target
       return t;
     },
   };
@@ -387,7 +391,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
 
   // ---------------------------------------------------------------- state
   const car = { x: 0, y: 0, yaw: 0, v: 0, steer: 0 };
-  const speedCtl = createSpeedController(), safety = createSafety();
+  const speedCtl = createSpeedController(), safety = createSafety({ start: !!rig && params.get('starthold') !== '0' });
   let plan = null, action = [0, 0, 1], tick = 0, acc = 0, stillT = 0, gen = 0, standM = STAND_CAP;
   let busy = false, sinceModel = CONTROL_DT, paused = false, inferMs = 0, nInfer = 0, captureMs = 0, captured = null, msg = '', msgT = 0, deviation = 0, resets = 0;
 
@@ -476,7 +480,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   function controlStep() {
     standM = car.v < STAND_V ? 0 : Math.min(standM + car.v * CONTROL_DT, STAND_CAP);
     if (!plan) { action = [0, 0, 1]; return; }
-    plan.target = safety.apply(plan.raw, car.v, CONTROL_DT, plan.tl);
+    plan.target = safety.apply(plan.raw, car.v, CONTROL_DT, plan.tl, plan.inp.cmd);
     if (yieldHold && plan.tta !== undefined) plan.target = Math.min(plan.target, yieldHold.apply(plan.raw, car.v, plan.tta, CONTROL_DT, plan.tl, standM));
     plan.held = plan.target < plan.raw - 1e-3;              // a safety layer holds the target below the model's own (the band turns red)
     action = [purePursuit(egoPath(plan), car.v), ...speedCtl.control(plan.target, car.v, CONTROL_DT)];
