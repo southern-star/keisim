@@ -46,7 +46,8 @@
 > parked cars 21 (v0.12: 13) and on 120 with crosswalks, big junctions and bicycles 104 (v0.12: 93). On the 740 standard
 > KeiSim routes it is level with v0.12 (709 vs 713, n.s.). **Known weakness: it runs more red lights** than v0.12, 14
 > routes against 3 of 994 (p = 0.013), each time by moving off from the stop line before the light turns green, mostly
-> to turn right.
+> to turn right. A safety layer added since (`--start_hold`: no start while the model itself reads red or yellow)
+> cuts the KeiSim routes with a red light from 13 to 4 of 1287 (p = 0.004) at no significant cost in completions.
 > Both drive in the browser too, with no install and with surrounding traffic:
 > <https://southern-star.github.io/keisim/?pilot=mc> (KeiPilot Mc) and <https://southern-star.github.io/keisim/?pilot=1>
 > (v0.10), with onnxruntime-web on WebGPU, or WASM.
@@ -128,6 +129,7 @@ v0.12.0 と、同じコード・同じルートで比べました (安全層は�
   - 両方を走らせた 994 ルート (札幌を除く) で、赤信号無視のあったルートは v0.13 だけが 14 本、v0.12 だけが 3 本です (p = 0.013)。mc15 (14 回目) から増えていて、mc15 との差はありません (14 本と 9 本)。
   - どれも、停止線で止まってから、青になる前に発進して線を越えるものです。17 件のうち 10 件は右折、5 件は直進です。
   - 14 回目の右折矢印のデータで、「黄や赤のあとにも進める」ことを覚えたと見ています。次の回 (mc17) で直します ([docs/roadmap.md](docs/roadmap.md))。
+  - 12-03: 止まっていて黄か赤と読んでいるあいだは発進させない安全層 (`--start_hold`) を足し、標準にしました。KeiSim の 1287 ルートで、赤信号無視のあったルートは 13 本から 4 本に減りました (p = 0.004)。衝突は 36 本と 34 本、完走は 1169 本と 1157 本です (差は有意ではありません)。詳しくは [docs/multicam.md](docs/multicam.md) の 2 章です。
 * ほかの残る弱点:
   - 右折で対向車に譲るのが 0.3〜0.5 秒遅れ、交差点の中に 1〜3 m 入って止まり、対向車と向かい合う。
   - 青で発進して、詰まった交差点や見えにくい右折車に入る (片側 2 車線の高密度で多い)。
@@ -1825,6 +1827,7 @@ uv run scripts/demo.py --agent expert --town_style bigjunction --crosswalks 0.7 
 # ベンチマーク (v0.5 の数字は安全層つき: --brake_hold --red_hold)
 uv run scripts/evaluate.py --agent model --ckpt runs/keipilot.pt --suite test --brake_hold --red_hold --videos 3
 uv run scripts/evaluate.py --agent model --ckpt runs/keipilot_mc.pt --suite test --brake_hold --red_hold --yield_hold 4 1 3.5 4 0.5 0.5 10   # KeiPilot Mc
+uv run scripts/evaluate.py --agent model --ckpt runs/keipilot_mc.pt --suite test --brake_hold --red_hold --start_hold --yield_hold 4 1 3.5 4 0.5 0.5 10   # Mc, 12-03 からの標準
 # 2 章の KeiPilot Mc と v0.10 の表の評価 (全部のスイート。札幌は --ego_patience 3): docs/multicam/rounds/round11.sh の 4. と v010_r11.sh
 uv run scripts/evaluate.py --agent model --ckpt runs/keipilot.pt --suite test --dense --max_steps 6000 --brake_hold --red_hold
 uv run scripts/evaluate.py --agent model --ckpt runs/keipilot.pt --suite long --dense --brake_hold --red_hold   # 2.5 km x 20 本

@@ -236,6 +236,7 @@ def run_route(job):
         if "_AGENT" not in globals():
             from keipilot.agent import KeiPilotAgent
             _AGENT = KeiPilotAgent(args["ckpt"], brake_hold=args.get("brake_hold", False), red_hold=args.get("red_hold", False),
+                                   start_hold=args.get("start_hold", False),
                                    yield_hold=args.get("yield_hold"))
         agent = _AGENT
         agent.reset()
@@ -599,6 +600,9 @@ def main():
                          "expert's reasons in the logs; tag suffix _hc")
     ap.add_argument("--brake_hold", action="store_true", help="safety layer: no throttle burst right after firm braking")
     ap.add_argument("--red_hold", action="store_true", help="safety layer: no creeping while the model sees red/yellow")
+    ap.add_argument("--start_hold", action="store_true",
+                    help="the red hold also holds starts from a stand while the model sees red/yellow (red with a "
+                         "right arrow: unless turning right; implies --red_hold)")
     ap.add_argument("--yield_hold", type=float, nargs="*", default=None, metavar="X",
                     help="safety layer: stand until a car with priority the model's yield_tta head saw coming has passed "
                          "(keipilot.agent.YieldHold), held only from a yield the model itself began; no values: its defaults, "
@@ -794,6 +798,8 @@ def main():
         tag += "_hold"
     if args.red_hold:
         tag += "_red"
+    if args.start_hold:
+        tag += "_start"
     if args.yield_hold is not None:
         tag += "_yh" + "".join(f"_{x:g}" for x in args.yield_hold)
     if args.yield_visible:
@@ -858,7 +864,8 @@ def main():
          "fail_dir": fail_dir, "signal_heads": args.signal_heads, "step_log": args.step_log,
          "brake_hold": args.brake_hold,
          "yield_hold": None if args.yield_hold is None else (tuple(args.yield_hold) or True),
-         "red_hold": args.red_hold, "town_style": args.town_style, "jam_fixes": bool(args.jam_fixes),
+         "red_hold": args.red_hold, "start_hold": args.start_hold, "town_style": args.town_style,
+         "jam_fixes": bool(args.jam_fixes),
          "blocked_timeout": args.blocked_timeout, "osm_bbox": args.osm_bbox, "yield_visible": bool(args.yield_visible),
          "rig": args.rig, "ego_patience": args.ego_patience, "via_ramp": bool(args.via_ramp),
          **({"via_right": True} if args.via_right else {}),
