@@ -194,6 +194,7 @@ def run_route(job):
     cfg.expert_hidden_cars = bool(args.get("hidden_cars", False))
     cfg.expert_bike_visible = bool(args.get("bike_visible", False))
     cfg.expert_bike_sweep = bool(args.get("bike_sweep", False))
+    cfg.follow_tight = bool(args.get("follow_tight", False))
     cfg.expert_wait_back = float(args.get("expert_wait_back", 0.0))
     cfg.traffic.ego_patience_s = float(args.get("ego_patience", 0.0))
     cfg.traffic.light_past_line = int(args.get("npc_past_line", 0)) >= 1
@@ -691,6 +692,9 @@ def main():
                     help="1: the NPCs' corridor check narrows the obstacles round the middle of the part of the path "
                          "it checks, so a slow NPC does not lose a car beside the start of its turn "
                          "(TrafficConfig.corridor_mid); suffix _cmid")
+    ap.add_argument("--follow_tight", type=int, default=0, choices=[0, 1],
+                    help="1: the ego's path follower (the expert's and the model's) shortens its lookahead in tight "
+                         "turns, so the ego does not come out of them wide (EnvConfig.follow_tight); suffix _ftight")
     ap.add_argument("--crosswalks", type=float, default=None,
                     help="crosswalks at signals: the chance that a person at a two-phase signal's road end crosses on "
                          "the zebra with the pedestrian light; turning cars give way (TrafficConfig.crosswalks; "
@@ -824,6 +828,7 @@ def main():
         ("" if int(args.bike_defer) == suite_bdf else ("_bdf" if args.bike_defer else "_nobdf")) + \
         ("" if int(args.bike_hook) == suite_hook else ("_hook" if args.bike_hook else "_nohook")) + \
         ("_egs" if args.bike_ego_sides else "") + ("_cmid" if args.corridor_mid else "") + \
+        ("_ftight" if args.follow_tight else "") + \
         ("" if args.crosswalks == suite_cw else f"_cw{args.crosswalks:g}") + \
         ("" if args.bicycles == suite_bk else f"_bk{args.bicycles:g}") + \
         ("" if args.sidewalk_bikes == suite_sw else f"_sw{args.sidewalk_bikes:g}") + \
@@ -876,6 +881,7 @@ def main():
          "box_fix": bool(args.box_fix), "bike_defer": bool(args.bike_defer), "bike_hook": bool(args.bike_hook),
          **({"bike_ego_sides": True} if args.bike_ego_sides else {}),
          **({"corridor_mid": True} if args.corridor_mid else {}),
+         **({"follow_tight": True} if args.follow_tight else {}),
          "crosswalks": args.crosswalks,
          "bicycles": args.bicycles,
          **({"sidewalk_bikes": args.sidewalk_bikes} if args.sidewalk_bikes else {}),

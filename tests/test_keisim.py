@@ -3118,3 +3118,47 @@ def test_corridor_mid_breaks_two_waits_for_each_other_beside_a_cars_front():
     pd.vel[:] = 1.3                                             # a person walking on: not waiting for the car
     _, g, o = run(np.full(2, np.inf), pd, c)
     assert g[0] < 0 and o[0] == -2
+
+
+def test_follow_tight_keeps_the_ego_in_its_lane_out_of_a_tight_turn():
+    """EnvConfig.follow_tight: out of a tight left turn (5.2 m, as connector 67 of suburban 2009, stress 2009/9900) the
+    follower with its long lookahead put the ego's centre ~0.5 m right of the path (towards the oncoming lane); with
+    follow_tight under 0.25 m. On a straight path it steers exactly as before."""
+    import math
+    from keisim.control import PlanFollower
+    from keisim.expert import PATH_S
+    from keisim.geometry import Polyline, world_to_local
+    from keisim.vehicle import EgoVehicle
+
+    R = 5.2
+    a = np.linspace(0.0, 0.6 * math.pi, 40)          # 108 deg to the left
+    arc = np.stack([R * np.sin(a), R - R * np.cos(a)], -1)
+    d = np.array([math.cos(a[-1]), math.sin(a[-1])])
+    pts = np.concatenate([np.stack([np.linspace(-30.0, -0.5, 60), np.zeros(60)], -1), arc,
+                          arc[-1] + np.linspace(0.5, 40.0, 80)[:, None] * d])
+    P = Polyline(pts)
+    s_turn = float(P.project(np.array([0.0, 0.0]), 0.0, 60.0)[0])
+
+    def drive(tight):
+        f = PlanFollower(tight=tight)
+        e = EgoVehicle(-25.0, 0.0, 0.0, 3.4)
+        s, out = 5.0, 0.0
+        for _ in range(120):
+            s, lat = P.project(np.array([e.x, e.y]), s - 4.0, s + 25.0)
+            if s > P.length - 22.0:
+                break
+            path = world_to_local(P.interp(np.minimum(s + PATH_S, P.length)), e.x, e.y, e.yaw)
+            act = f(path, 3.4, e.v, 0.1)
+            for _ in range(2):
+                e.step(*act, 0.05)
+            if s > s_turn:
+                out = max(out, -float(lat))              # right of the path
+        return out
+
+    off, on = drive(False), drive(True)
+    assert off > 0.4, off
+    assert on < 0.25, on
+    # a straight path (2 m off it): the same steering with and without
+    path = np.stack([PATH_S, np.full(len(PATH_S), 2.0)], -1)
+    for v in (3.0, 8.0, 15.0):
+        assert PlanFollower(tight=True)(path, 5.0, v, 0.1)[0] == PlanFollower()(path, 5.0, v, 0.1)[0]

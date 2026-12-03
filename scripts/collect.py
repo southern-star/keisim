@@ -395,6 +395,7 @@ def worker(wid, args, quota, out_dir, counter):
     cfg.expert_hidden_cars = bool(args.hidden_cars)
     cfg.expert_bike_visible = bool(args.bike_visible)
     cfg.expert_bike_sweep = bool(args.bike_sweep)
+    cfg.follow_tight = bool(args.follow_tight)
     cfg.expert_wait_back = float(args.expert_wait_back)
     if args.ego_cross_rate is not None:
         cfg.traffic.ego_cross_rate = args.ego_cross_rate
@@ -734,6 +735,8 @@ def parse_args(argv=None):
     ap.add_argument("--corridor_mid", type=int, default=0, choices=[0, 1],
                     help="1: the NPCs' corridor check narrows the obstacles round the middle of the part of the path "
                          "it checks (TrafficConfig.corridor_mid)")
+    ap.add_argument("--follow_tight", type=int, default=0, choices=[0, 1],
+                    help="1: the ego's path follower shortens its lookahead in tight turns (EnvConfig.follow_tight)")
     ap.add_argument("--crosswalks", type=float, default=0.0,
                     help="crosswalks at signals (TrafficConfig.crosswalks): the chance that a person at a two-phase "
                          "signal's road end crosses on the zebra with the pedestrian light; turning cars give way")
@@ -884,6 +887,7 @@ def main():
                **({"bike_hook": 1} if args.bike_hook else {}),
                **({"bike_ego_sides": 1} if args.bike_ego_sides else {}),
                **({"corridor_mid": 1} if args.corridor_mid else {}),
+               **({"follow_tight": 1} if args.follow_tight else {}),
                **({"crosswalks": args.crosswalks} if args.crosswalks > 0 else {}),
                **({"crosswalk_spawn": args.crosswalk_spawn} if args.crosswalk_spawn is not None else {}),
                **({"focus_crosswalk": args.focus_crosswalk} if args.focus_crosswalk > 0 else {}),

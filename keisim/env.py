@@ -93,7 +93,7 @@ class KeiEnv:
 
     def __init__(self, cfg: EnvConfig | None = None):
         self.cfg = cfg or EnvConfig()
-        self.follower = PlanFollower()
+        self.follower = PlanFollower(tight=self.cfg.follow_tight, dt=self.cfg.dt * self.cfg.action_repeat)
         self.expert = Expert(self)
         self.world = None
         self._keiview = None

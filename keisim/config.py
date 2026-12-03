@@ -475,6 +475,12 @@ class EnvConfig:
     # corner hit a rider standing at the start of the exit road with 0.53 m beside the path (bigjunction 3004/9801).
     # Off: as before (the bicycle evaluations of PR #35).
     expert_bike_sweep: bool = False
+    # The ego's path follower (keisim/control.py PurePursuit, the expert's and the model's alike) shortens its lookahead in
+    # tight turns (the path's radius under 12 m: at most 0.3 x the radius, not under 2 m) and lets it come back slowly
+    # after them (0.1 m per m driven). With the long lookahead the ego came out of a tight turn wide: out of a 5.2 m
+    # left turn 0.55 m right of its path, onto a car standing at the oncoming lane's stop line (stress suburban
+    # 2009/9900). Straight and gently curving paths (radius 12 m and over) are followed as before. Off: as before.
+    follow_tight: bool = False
 
     @property
     def cameras(self):
