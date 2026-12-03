@@ -411,6 +411,7 @@ def worker(wid, args, quota, out_dir, counter):
     cfg.traffic.bike_defer = bool(args.bike_defer)
     cfg.traffic.bike_hook = bool(args.bike_hook)
     cfg.traffic.bike_ego_sides = bool(args.bike_ego_sides)
+    cfg.traffic.corridor_mid = bool(args.corridor_mid)
     cfg.traffic.crosswalks = args.crosswalks
     if args.crosswalk_spawn is not None:
         cfg.traffic.crosswalk_spawn = args.crosswalk_spawn
@@ -730,6 +731,9 @@ def parse_args(argv=None):
                          "of the cars, and pass people waiting at a zebra's kerb closely (TrafficConfig.bike_hook)")
     ap.add_argument("--bike_ego_sides", type=int, default=0, choices=[0, 1],
                     help="1: bicycles see the sides and corners of the ego too (TrafficConfig.bike_ego_sides)")
+    ap.add_argument("--corridor_mid", type=int, default=0, choices=[0, 1],
+                    help="1: the NPCs' corridor check narrows the obstacles round the middle of the part of the path "
+                         "it checks (TrafficConfig.corridor_mid)")
     ap.add_argument("--crosswalks", type=float, default=0.0,
                     help="crosswalks at signals (TrafficConfig.crosswalks): the chance that a person at a two-phase "
                          "signal's road end crosses on the zebra with the pedestrian light; turning cars give way")
@@ -879,6 +883,7 @@ def main():
                **({"bike_defer": 1} if args.bike_defer else {}),
                **({"bike_hook": 1} if args.bike_hook else {}),
                **({"bike_ego_sides": 1} if args.bike_ego_sides else {}),
+               **({"corridor_mid": 1} if args.corridor_mid else {}),
                **({"crosswalks": args.crosswalks} if args.crosswalks > 0 else {}),
                **({"crosswalk_spawn": args.crosswalk_spawn} if args.crosswalk_spawn is not None else {}),
                **({"focus_crosswalk": args.focus_crosswalk} if args.focus_crosswalk > 0 else {}),

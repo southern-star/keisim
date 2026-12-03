@@ -3043,3 +3043,78 @@ def test_bicycles_see_ego_corners():
 
     assert run(False) == "collision_bicycle"
     assert run(True) == "ok"
+
+
+def test_corridor_mid_keeps_a_car_beside_the_start_of_a_slow_cars_path():
+    """TrafficConfig.corridor_mid: corridor_gaps narrows the circles round the middle of each path's valid part. With
+    its point P // 2 (the old narrowing), a slow car's path of 48 points 1 m apart, 20 of them valid, has that point
+    24 m ahead, and a standing car 1.8 m beside the start of the path (inside the tube) fell outside the radius
+    (long3 1013/9200). Both the dense test and the grid of big towns; flag off as before."""
+    from keisim import traffic
+    P = 48
+    s = np.arange(P, dtype=float)
+    paths = np.stack([s, np.zeros(P)], -1)[None]                      # straight ahead along +x from the origin
+    valid = (s <= 19.5)[None]
+    car = np.array([[1.5, 1.8]])                                         # a standing car's front circle
+    args = (paths, s[None], valid, np.zeros((1, 2)), np.zeros(1), np.full(1, 2.1), np.full(1, 0.85),
+            car, np.full(1, 0.97), np.array([-1]), np.zeros(1), np.zeros(1), np.array([0]), 0.35)
+    assert 1.8 < 0.85 + 0.97 + 0.35                                      # in the tube
+    keep = traffic.GRID_MIN_PAIRS
+    try:
+        for grid in (False, True):
+            traffic.GRID_MIN_PAIRS = 0 if grid else 10 ** 15
+            old = traffic.corridor_gaps(*args)
+            new = traffic.corridor_gaps(*args, mid_valid=True)
+            assert np.isinf(old[0][0])                                   # the old narrowing loses it
+            assert np.isfinite(new[0][0]) and new[2][0] == -1            # the ego, 1.5 m ahead of the centre
+            assert new[0][0] < 1.0
+    finally:
+        traffic.GRID_MIN_PAIRS = keep
+    # on a path whose valid part reaches its point P // 2 both narrowings keep the car
+    full = (s <= 40.0)[None]
+    args2 = (paths, s[None], full) + args[3:]
+    assert np.isfinite(traffic.corridor_gaps(*args2)[0][0]) and np.isfinite(traffic.corridor_gaps(*args2, mid_valid=True)[0][0])
+
+
+def test_corridor_mid_breaks_two_waits_for_each_other_beside_a_cars_front():
+    """TrafficConfig.corridor_mid: Traffic._beside_waits. Two NPCs side by side, each beside the other's front (gap < 0)
+    and waiting for it: the one further ahead drives on (bigjunction 3008/9800), or the other if that one is held (a
+    stop within 1 m: a line, a lane change). A person crossing in the middle of the road who stands for the car in
+    front of them (Pedestrians.step) beside that car's front: the car drives on (crosswalks_sub 2004/9850)."""
+    from types import SimpleNamespace as NS
+    from keisim.traffic import Pedestrians, Traffic, corridor_gaps
+    P = 48
+    s = np.arange(P, dtype=float)
+    xy = np.array([[0.0, 0.0], [0.3, 2.0]])                     # side by side along +x, car 1 0.3 m ahead
+    paths = np.stack([np.stack([s + x, np.full(P, y)], -1) for x, y in xy])
+    relc, valid = np.tile(s, (2, 1)), np.tile(s <= 19.5, (2, 1))
+    self = NS(n=2, xy=xy, yaw=np.zeros(2), dims=np.array([[4.2, 1.7], [4.2, 1.7]]))
+    hl = np.full(2, 2.1)
+    cxy, cr, cow = xy.copy(), np.full(2, 1.0), np.arange(2)    # one circle each, at the centre
+    csp, cyw, margin = np.zeros(2), np.zeros(2), np.full((1, 2), 0.35)
+
+    def run(stop_gap, peds=None, c=(cxy, cr, cow, csp, cyw, margin)):
+        g, v, o = corridor_gaps(paths, relc, valid, xy, self.yaw, hl, np.full(2, 0.85), *c[:5], np.arange(2), c[5],
+                                mid_valid=True)
+        raw = (g.copy(), o.copy())
+        Traffic._beside_waits(self, g, v, o, paths, relc, valid, hl, *c, peds, stop_gap)
+        return raw, g, o
+
+    (g0, o0), g, o = run(np.full(2, np.inf))
+    assert (g0 < 0).all() and list(o0) == [1, 0]                # each waits for the other, for ever
+    assert np.isinf(g[1]) and o[0] == 1                         # car 1 (further ahead) drives on, car 0 waits
+    _, g, o = run(np.array([np.inf, 0.5]))                      # car 1 held at a line: car 0 goes instead
+    assert np.isinf(g[0]) and o[1] == 0
+    _, g, o = run(np.array([0.5, 0.5]))                         # both held: as they were
+    assert list(o) == [1, 0]
+    # a person crossing towards -y, standing 1.8 m beside car 0's front, car 0 in front of them (car 1 elsewhere)
+    self.xy = xy = np.array([[0.0, 0.0], [0.0, 60.0]])
+    paths = np.stack([np.stack([s + x, np.full(P, y)], -1) for x, y in xy])
+    pd = NS(n=1, CROSS=Pedestrians.CROSS, mode=np.array([Pedestrians.CROSS]), vel=np.zeros(1),
+            xy=np.array([[1.0, 1.8]]), c1=np.array([[1.0, -6.0]]))
+    c = (pd.xy, np.full(1, 0.35), np.array([-2]), np.zeros(1), np.zeros(1), np.full((1, 1), 0.9))
+    (g0, o0), g, o = run(np.full(2, np.inf), pd, c)
+    assert g0[0] < 0 and o0[0] == -2 and np.isinf(g[0])        # it saw the person beside its front; now drives on
+    pd.vel[:] = 1.3                                             # a person walking on: not waiting for the car
+    _, g, o = run(np.full(2, np.inf), pd, c)
+    assert g[0] < 0 and o[0] == -2
