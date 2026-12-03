@@ -29,7 +29,7 @@
 import { heading, pointOn, wrap } from './nav.js';
 import { LC, Path, changeRoom, changeWindow, changedInto, laneHeading, laneMoves, linkMap, pickMove, projectOn } from './lanes.js';
 import { BIKE_LEN, BIKE_W, SIGNAL_D, SINGLE_AHEAD, corridorGap, createBicycles } from './bicycles.js';
-import { CW, PED, createPedestrians } from './pedestrians.js';
+import { CROSS_RATE, CW, EGO_CROSS_RATE, PED, createPedestrians } from './pedestrians.js';
 import { PK, createParked } from './parked.js';
 
 const TL = { RED: 0, YELLOW: 1, GREEN: 2 };
@@ -222,8 +222,12 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
   // parked cars (src/parked.js; off: null, and nothing else in here changes): who passes which group (c.pkGo), the
   // convoys (group -> cars set off in it), the groups the ego is out round, contacts with them, passes (tests)
   // the people on the sidewalks (src/pedestrians.js): only in towns exported with their walkways (data.walk)
-  // (the zebras at signals need the lane graph's ids: Town.lane_crossings)
-  const peds = pedsOn && data.walk ? createPedestrians(data, { seed: seed + 300, crossings: !!lanes.graph && !!data.walk.lane_crossings, scramble, inRoad, ...(crossRate === undefined ? {} : { crossRate, egoCrossRate: crossRate > 0 ? undefined : 0 }) }) : null;
+  // (the zebras at signals need the lane graph's ids: Town.lane_crossings). crossRate: how often a walker sets off over
+  // the road away from a zebra (1/s; undefined: keisim's cross_rate). Those just ahead of the ego (ego_cross_rate) do so
+  // more or less often by the same factor, so half the rate is half as many of both, and 0 is nobody.
+  const crossX = crossRate === undefined ? 1 : Math.max(0, crossRate) / CROSS_RATE;
+  const peds = pedsOn && data.walk ? createPedestrians(data, { seed: seed + 300, crossings: !!lanes.graph && !!data.walk.lane_crossings, scramble, inRoad,
+    ...(crossRate === undefined ? {} : { crossRate: CROSS_RATE * crossX, egoCrossRate: EGO_CROSS_RATE * crossX }) }) : null;
   const laneCross = new Map();                             // lane id -> [[zebra, s0, s1, u0, u1]] (the zebras in use)
   if (peds && peds.cwOn) for (const [lid, ci, a0, a1, u0, u1] of data.walk.lane_crossings) {
     if (!peds.uses(ci)) continue;

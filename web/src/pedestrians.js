@@ -30,7 +30,8 @@ export const CW = {
 export const PED = { WALK: 0, CROSS: 1, WAIT: 2 };
 // keisim TrafficConfig.cross_rate (1/s per walker), ego_cross_rate (1/s, for those 20..45 m ahead of the ego and within
 // 11 m of its line), the walkway ends where nobody sets off (m), s before the next try, the pace over the road
-const CROSS_RATE = 1 / 90, EGO_CROSS_RATE = 0.12, CROSS_ENDS = 10.0, COOLDOWN = [15, 40], CROSS_SPEED = [1.1, 1.7];
+export const CROSS_RATE = 1 / 90, EGO_CROSS_RATE = 0.12;
+const CROSS_ENDS = 10.0, COOLDOWN = [15, 40], CROSS_SPEED = [1.1, 1.7];
 const BODY_GAP = 0.5;              // m: nobody walks this close past a car's body (veh rows with its length and width)
 const ROADSIDE_ENDS = 6.0;        // keisim walking_in_road: a 路側帯 walker this near the walkway's end counts like anyone
 const SIG_RED = 0, SIG_GREEN = 1, SIG_FLASH = 2;

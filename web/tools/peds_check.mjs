@@ -4,6 +4,7 @@
 //                                 [--peds 0]   (nobody: the cars alone, to compare)
 //                                 [--scramble 0]   (the scramble junctions' zebras and diagonals unused: stage B2)
 //                                 [--inroad 0] [--cross 0]   (nobody in the 路側帯 / crossing away from a zebra: B3)
+//                                 [--cross X]   (crossing away from a zebra X times as often as by default: ?cross=X)
 //                                 [--signals FILE]   (also print every zebra's pedestrian light at t = 0, 7, 14, …
 //                                                     as JSON to FILE, to compare with KeiSim's)
 // Stages of docs/browser_peds.md. B1: nobody walking or waiting is on the road's surface. B2: no moving car touches
@@ -23,7 +24,7 @@ for (let i = 2; i < process.argv.length; i++) {
 const imp = (p) => import(pathToFileURL(path.join(root, p)).href);
 const { buildLanes } = await imp('src/nav.js');
 const { createTraffic } = await imp('src/traffic.js');
-const { PED, pedSignal } = await imp('src/pedestrians.js');
+const { CROSS_RATE, PED, pedSignal } = await imp('src/pedestrians.js');
 const town = args.town || '3000-7eae7d60', tdir = (args.tdir || '.towns').replace(/[^\w.-]/g, '');
 const data = JSON.parse(fs.readFileSync(path.join(root, tdir, `town_${town}.json`), 'utf8'));
 const lanes = buildLanes(data);
@@ -31,7 +32,7 @@ const sec = Number(args.sec || 600), DT = 0.05;
 const roadKm = lanes.reduce((a, l) => a + l.len, 0) / 1000;
 const traffic = createTraffic(data, lanes, { count: Number(args.cars) || Math.min(40, Math.round(roadKm * 12)),
   seed: Number(args.seed || 7), peds: args.peds !== '0', scramble: args.scramble !== '0', inRoad: args.inroad !== '0',
-  ...(args.cross === '0' ? { crossRate: 0 } : {}) });
+  ...(args.cross !== undefined ? { crossRate: Number(args.cross) * CROSS_RATE } : {}) });
 const far = { x: 1e5, y: 1e5, yaw: 0, v: 0, steer: 0 }, nav = { s: 0, decision: null };
 traffic.reset(far);
 

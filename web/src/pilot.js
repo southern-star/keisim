@@ -35,6 +35,7 @@ import * as THREE from 'three';
 import { buildLanes, createNavigator, routeFeatures } from './nav.js';
 import { createNavMap } from './navmap.js';
 import { bandEdges, densify, locate, splitAt, sweptHulls } from './overlay.js';
+import { CROSS_RATE } from './pedestrians.js';
 import { makeRemap, rigShots, shotPose } from './rig.js';
 import { createTraffic } from './traffic.js';
 
@@ -305,11 +306,14 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   // count as inside the junction; ?bikedefer=0: a car in a junction and a rider crossing its way wait for each other's
   // future as before (deferred, bicycles.js TURN_AHEAD) (all three on by default)
   const roadKm = lanes.reduce((a, l) => a + l.len, 0) / 1000;
+  const crossArg = params.get('cross'), crossX = crossArg !== null && crossArg !== '' && Number(crossArg) >= 0 ? Math.min(Number(crossArg), 10) : null;
   const traffic = createTraffic(T.data, lanes, { count: Number(params.get('cars')) || Math.min(40, Math.round(roadKm * 12)), seed: 7,
     bikes: Math.max(0, Math.min(Number(params.get('bikes')) || 0, 30)),
     parked: Math.max(0, Math.min(Number(params.get('parked')) || 0, 20)), sweep: params.get('sweep') !== '0',
     axles: params.get('axles') !== '0', boxFix: params.get('boxfix') !== '0', bikeDefer: params.get('bikedefer') !== '0',
-    peds: params.get('peds') !== '0' });                     // ?peds=0: nobody on the sidewalks (towns with walkways)
+    peds: params.get('peds') !== '0',                        // ?peds=0: nobody on the sidewalks (towns with walkways)
+    // ?cross=X: people walk over the road away from a zebra X times as often as by default (0: nobody does, 0.5: half)
+    ...(crossX === null ? {} : { crossRate: CROSS_RATE * crossX }) });
   const drawActors = () => ctx.services.actors.update(traffic.drawList(car.x, car.y), traffic.pedList(car.x, car.y), traffic.bikeList(car.x, car.y));
   const TRAFFIC_KEY = 'keipilot.traffic';
   let stored = null;
