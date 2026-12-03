@@ -84,6 +84,14 @@ bash docs/learned_map/p4c.sh drive_kv 2>&1 | tee -a logs/p4c_drive_kv.log
 
 - KeiView の正解で、offset が 1 m 以上、tp が 3 m 以上、または誤差のない地図 (map) で交差点を見つけた。
 - mc14d で、offset が 2 m 以上か、tp が 5 m 以上。mc14d には比べるものがないので、数字をそのまま報告してください。
+  - そのときは、`tools/ground_check.py` で、mc14d の種類と深度を KeiView の正解と比べてください (1 つのルートで数分)。距離ごとに、正解の道路をモデルが何と言ったか、深度の誤差、格子のずれが出ます。同じルートを、オラクル、正解、モデルの見えた地図で走らせずに測り、50 m ごとの案内の誤差 (tp、pts、goal、offset) と、見つけたものも出ます。
+
+    ```bash
+    uv run tools/ground_check.py --osm_town osm_nishioi --episode 100 --out runs/p4c_smoke/ground_check_nishioi_100
+    uv run tools/ground_check.py --town 1010 --episode 9990 --out runs/p4c_smoke/ground_check_1010
+    ```
+
+    出た表 (端末に出るもの) と、`pose_*.png` (上: 画像、正解の種類、モデルの種類、正解の深度、モデルの深度。下: オラクル、正解、モデルの格子) を送ってください。
 - テストが失敗した、またはどこかでエラーで止まった。
 
 ### 1. walk (走らせない表)

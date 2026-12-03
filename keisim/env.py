@@ -202,6 +202,14 @@ class KeiEnv:
         h = float(self.route.poly.heading(self.route.s_start))
         self.world = World(town, cfg, rng, (p[0], p[1], h), self.route)
         self.weather = make_weather(weather or cfg.weather, rng)
+        if self.cfg.renderer == "keiview":
+            # the town in KeiView before anything draws: a fused guidance's camera map (local_map truth / model)
+            # draws its first keyframe in the _update_guide below
+            kv = self.keiview()
+            kv.load_town(town_seed, cfg.town)
+            # lighting from its own stream so the simulation is identical to the KeiSim-rendered episode
+            light_rng = np.random.default_rng([0 if episode_seed is None else int(episode_seed), 7707])
+            kv.new_episode(light_rng if self.cfg.weather == "random" else None)
         self.follower.reset()
         self.s_ego = self.route.s_start
         self.lat = 0.0
@@ -220,12 +228,6 @@ class KeiEnv:
         self.status = "running"
         self._render = render
         self.plan = self.expert.plan()
-        if self.cfg.renderer == "keiview":
-            kv = self.keiview()
-            kv.load_town(town_seed, cfg.town)
-            # lighting from its own stream so the simulation is identical to the KeiSim-rendered episode
-            light_rng = np.random.default_rng([0 if episode_seed is None else int(episode_seed), 7707])
-            kv.new_episode(light_rng if self.cfg.weather == "random" else None)
         return self._obs()
 
     # ----------------------------------------------------------------- helpers
@@ -255,11 +257,13 @@ class KeiEnv:
         town, kind = self.assets.town, self._local_map_kind
         if kind == "oracle":
             return OracleLocalMap(town)
+        # the episode's world and weather when a view is drawn (reset makes the guidance before the world)
         if kind == "truth" and self.cfg.renderer == "keiview":
-            return CameraLocalMap(town, keiview_views(self.keiview(), self.cfg.cameras, self.world.scene_state,
-                                                      lambda: self.world.t))
+            return CameraLocalMap(town, keiview_views(self.keiview(), self.cfg.cameras,
+                                                      lambda: self.world.scene_state(), lambda: self.world.t))
         if kind == "truth":
-            return CameraLocalMap(town, sim_views(self.assets.cameras, self.world.scene_state, self.weather))
+            return CameraLocalMap(town, sim_views(self.assets.cameras, lambda: self.world.scene_state(),
+                                                  lambda: self.weather))
         return CameraLocalMap(town, model_views(self._local_ground, self.cfg.cameras,
                                                 lambda pose: [rgb for rgb, _ in self.render_cameras(want_seg=False)]))
 
