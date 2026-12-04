@@ -146,6 +146,31 @@ def test_an_exit_the_world_does_not_have_is_seen_before_the_car_gets_there(nishi
     assert found > 0
 
 
+def test_the_car_is_found_again_on_the_map_after_a_wrong_offset_at_a_bend_back(nishioi, monkeypatch):
+    """Nishioi episode 100 starts up a road and turns sharply back onto another, close to it. An offset 14 m wrong back
+    along the first road for the first 100 m (as mc14d's ground gave on the GPU PC, docs/learned_map/gpu_runs.md) draws
+    the car's place on the map's line back onto the first road; once the offset is right again the place has to come
+    back (it stayed at the route's start: the route ahead and the distance to go off by all the car drove)."""
+    import keisim.fusion as F
+    _, nr, mt = _trip(nishioi, ep=100, length=800.0)
+    at = {}
+    update, fuse = F.FusedGuidance.update, F.FusedGuidance._fuse
+
+    def update_(self, xy, s, yaw=None):
+        at["m"] = s - nr.route.s_start
+        update(self, xy, s, yaw)
+
+    def fuse_(self, pose):
+        fuse(self, pose)
+        if at["m"] < 100.0:
+            self.st.offset.x = 14.0 * np.array([math.cos(math.radians(240)), math.sin(math.radians(240))])
+    monkeypatch.setattr(F.FusedGuidance, "update", update_)
+    monkeypatch.setattr(F.FusedGuidance, "_fuse", fuse_)
+    w = walk(nishioi, nr, mt, "fused")
+    assert w["offset"][:90].mean() > 13.0                     # (the offset was wrong)
+    assert w["pts"][150:].mean() < 5.0 and w["goal"][150:].mean() < 15.0
+
+
 def test_env_guide_fused(towns):
     cfg = EnvConfig()
     cfg.town = town_config("twophase")

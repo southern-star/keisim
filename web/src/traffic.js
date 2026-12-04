@@ -29,6 +29,7 @@
 import { heading, pointOn, wrap } from './nav.js';
 import { LC, Path, changeRoom, changeWindow, changedInto, laneHeading, laneMoves, linkMap, pickMove, projectOn } from './lanes.js';
 import { BIKE_LEN, BIKE_W, SIGNAL_D, SINGLE_AHEAD, corridorGap, createBicycles } from './bicycles.js';
+import { CROSS_RATE, CW, EGO_CROSS_RATE, PED, createPedestrians } from './pedestrians.js';
 import { PK, createParked } from './parked.js';
 
 const TL = { RED: 0, YELLOW: 1, GREEN: 2 };
@@ -176,7 +177,7 @@ function wideLanes(lanes) {
  * ego's route position and next signalised junction), so the other cars know which lane or connector the ego is on.
  */
 export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesPerKm = 0, parked: parkedPerKm = 0,
-  sweep = true, axles = true, boxFix = true, bikeDefer = true } = {}) {
+  sweep = true, axles = true, boxFix = true, bikeDefer = true, peds: pedsOn = true, scramble = true, inRoad = true, crossRate = undefined } = {}) {
   let st = seed >>> 0 || 1;
   const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296);
   const junctions = new Map(data.junctions.map((j) => [j.id, j]));
@@ -203,6 +204,9 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
   const priority = data.junctions.some((J) => !J.signalized && J.arms >= 3);
   const mirrored = !!data.mirrored_turn_yield;
   const stopSigns = !!(data.stop_signs && data.stop_signs.length);   // real towns exported with their 止まれ signs
+  // towns exported with the pedestrians' paths (scripts/export_town.py --walk; a scramble's red lasts over a
+  // minute): a car before its own red light is waiting, not stuck, so it is not moved elsewhere. Other towns: as before
+  const longReds = !!data.walk;
   // lane graph: KeiSim's give-way table comes with the connectors (also the narrow bends of road-type towns)
   const yielding = graph ? graph.conns.some((c) => c.yields.length) : twoPhase || priority;
   if (yielding && !graph) makeYields();
@@ -217,6 +221,24 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
   const touching = new Set();
   // parked cars (src/parked.js; off: null, and nothing else in here changes): who passes which group (c.pkGo), the
   // convoys (group -> cars set off in it), the groups the ego is out round, contacts with them, passes (tests)
+  // the people on the sidewalks (src/pedestrians.js): only in towns exported with their walkways (data.walk)
+  // (the zebras at signals need the lane graph's ids: Town.lane_crossings). crossRate: how often a walker sets off over
+  // the road away from a zebra (1/s; undefined: keisim's cross_rate). Those just ahead of the ego (ego_cross_rate) do so
+  // more or less often by the same factor, so half the rate is half as many of both, and 0 is nobody.
+  const crossX = crossRate === undefined ? 1 : Math.max(0, crossRate) / CROSS_RATE;
+  const peds = pedsOn && data.walk ? createPedestrians(data, { seed: seed + 300, crossings: !!lanes.graph && !!data.walk.lane_crossings, scramble, inRoad,
+    ...(crossRate === undefined ? {} : { crossRate: CROSS_RATE * crossX, egoCrossRate: EGO_CROSS_RATE * crossX }) }) : null;
+  const laneCross = new Map();                             // lane id -> [[zebra, s0, s1, u0, u1]] (the zebras in use)
+  if (peds && peds.cwOn) for (const [lid, ci, a0, a1, u0, u1] of data.walk.lane_crossings) {
+    if (!peds.uses(ci)) continue;
+    if (!laneCross.has(lid)) laneCross.set(lid, []);
+    laneCross.get(lid).push([ci, a0, a1, u0, u1]);
+  }
+  // a person's circle; keisim's corridor margin beside the car to someone on the road, to someone walking in a 路側帯
+  // or waiting at a kerb (passed closely), the reach beside the car for the slow pass of a 路側帯 walker, that speed
+  const PED_R = 0.3, PED_MARGIN = 0.9, PED_CLOSE = 0.2, PED_PASS = 1.25, PASS_SPEED = 3.0;
+  let pedContacts = 0, lastPedContact = -1e9, carPedContacts = 0, carPedMoving = 0, cwYields = 0;
+  const pedTouching = new Set();
   const parked = parkedPerKm > 0 ? createParked(data, lanes, { perKm: parkedPerKm, seed: seed + 200 }) : null;
   const pkConvoy = new Map();
   let egoPkGo = new Set(), pkCircles = [], pkContacts = 0, lastPkContact = -1e9, npcPkContacts = 0, pkPasses = 0, pkFollows = 0;
@@ -1116,11 +1138,80 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
     return out;
   }
 
+  /** keisim Traffic._crosswalk_gaps: the gap at which car c holds for the people on (or setting off over) a zebra its
+   *  route crosses within 40 m: its front bumper CW.MARGIN before the zebra, or, for a turn that gives way, at its
+   *  connector's wait point while the zebra of its exit is taken within CW.REACH s plus the drive on to it. Not past
+   *  the zebra's start, nor when it could not stop at 6 m/s^2 any more. Infinity: nobody to wait for. */
+  function crosswalkGap(c, t) {
+    if (!peds.anyone(t)) return Infinity;
+    const segs = c.route.segs, front = c.s + c.L / 2;
+    let out = Infinity;
+    for (let kk = c.seg; kk < Math.min(segs.length, c.seg + 6); kk++) {
+      const sg = segs[kk];
+      if (sg.s0 - front > 40) break;
+      const lc = sg.kind === 'lane' ? laneCross.get(sg.lane.id) : null;
+      if (!lc) continue;
+      for (const [ci, a0, , u0, u1] of lc) {
+        if (a0 < sg.lo - 1e-6 || a0 > sg.hi + 1e-6) continue;
+        const d = sg.s0 + (a0 - sg.lo) - front;
+        if (d < -0.5 || d > 40) continue;
+        let g = null, x = 0;
+        const pv = kk > c.seg ? segs[kk - 1] : null;
+        if (pv && pv.kind === 'conn' && pv.conn.yields.length) {
+          const dW = pv.s0 + pv.conn.wait - front;
+          if (dW >= -0.5 && peds.blocked(ci, u0, u1, t, CW.REACH + (d - dW) / 3)) { g = Math.max(dW, 0) + IDM.s0 - 0.3; x = dW; }
+        }
+        if (g === null && peds.blocked(ci, u0, u1, t)) { g = d + IDM.s0 - CW.MARGIN; x = d - CW.MARGIN; }
+        if (g !== null && !(c.v > 1 && x < c.v * c.v / 12)) out = Math.min(out, g);
+      }
+    }
+    return out;
+  }
+
+  /** Someone in the car's way (keisim's corridor check, their margin beside the car): {gap: at which it stops for
+   *  them, front bumper about 1.5 m before (Infinity without), vcap: the speed for passing someone who walks in the
+   *  路側帯 beside its way (keisim PASS_SPEED: sqrt(PASS_SPEED^2 + 3 x the way to them))}. */
+  function walkerGap(c, obst) {
+    let gap = Infinity, vcap = Infinity, path = null;
+    for (const p of obst) {
+      if (Math.abs(p.x - c.xy[0]) > 32 || Math.abs(p.y - c.xy[1]) > 32) continue;
+      if (!path) {
+        path = [];
+        for (let a = 0, reach = Math.min(28, c.v * c.v / 6 + 8); a <= reach; a += 1) path.push(c.route.pointAt(c.s + c.L / 2 + a));
+      }
+      const R = c.W / 2 + p.m, RP = c.W / 2 + PED_PASS;
+      let passed = !p.pass;
+      for (let a = 0; a < path.length; a++) {
+        const d = Math.hypot(path[a][0] - p.x, path[a][1] - p.y);
+        if (!passed && d < RP) { vcap = Math.min(vcap, Math.sqrt(PASS_SPEED * PASS_SPEED + 3 * a)); passed = true; }
+        if (d < R) { gap = Math.min(gap, a + 1.0); break; }
+        if (p.rem > 0) {
+          const tau = Math.min(a / Math.max(c.v, 2), p.rem / Math.hypot(p.vx, p.vy));
+          if (Math.hypot(path[a][0] - p.x - p.vx * tau, path[a][1] - p.y - p.vy * tau) < R) { gap = Math.min(gap, a + 1.0); break; }
+        }
+      }
+    }
+    return { gap, vcap };
+  }
+
   function step(dt, t, ego, egoNav) {
     const occ = occupancy(ego, egoNav);
     const bc = bikes ? bikes.circles(true) : null;
     lastOcc = occ;
     const lcg = graph ? laneChangeGaps(dt, ego) : null;
+    // the people a car looks out for: on the road (margin PED_MARGIN beside it), walking in a 路側帯 or waiting at a
+    // kerb (PED_CLOSE; the 路側帯 walkers are passed slowly: pass). The walkers on a sidewalk are out of every car's way.
+    const pedObst = [];
+    if (peds) for (const p of peds.people) {
+      const rs = peds.roadside(p);
+      if (rs || p.mode === PED.WAIT) pedObst.push({ x: p.x, y: p.y, m: PED_CLOSE + PED_R, pass: rs });
+      else if (peds.onRoad(p)) {
+        // (someone crossing: also where they will be when the car gets there, up to the end of their way over)
+        const cr = p.mode === PED.CROSS && p.vel > 0.1, rem = cr ? Math.hypot(p.c1[0] - p.x, p.c1[1] - p.y) : 0;
+        pedObst.push({ x: p.x, y: p.y, m: PED_MARGIN, pass: false, vx: cr ? Math.cos(p.yaw) * p.vel : 0,
+          vy: cr ? Math.sin(p.yaw) * p.vel : 0, rem });
+      }
+    }
     // parked cars: every car's decision first, from where everybody is now (keisim Traffic._parked_gaps)
     let pkRes = null;
     if (parked && parked.n) {
@@ -1160,6 +1251,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
       while (apK >= 0 && segs[apK + 1] && segs[apK + 1].kind === 'change') apK += 2;
       const ap = apK >= 0 && segs[apK] && segs[apK].kind === 'lane' && segs[apK].hi >= segs[apK].lane.len - 1e-6 ? segs[apK] : null;
       // stop line: red / yellow (if it can stop), or the box rule / a full exit at green
+      c.atRed = false;
       if (ap && phaseOf.has(ap.lane.id)) {
         const d = ap.s0 + (ap.lane.len - ap.lo) - STOP_SETBACK - (c.s + c.L / 2);
         if (d > -0.5 && d < LOOK) {
@@ -1167,6 +1259,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
           const ph = phaseOf.get(ap.lane.id);
           const sig = signalState(J, ph, t);
           let stop = sig === TL.RED || (sig === TL.YELLOW && d > c.v * c.v / 7 + 1);
+          c.atRed = sig === TL.RED;
           if (!stop && d < 12) {
             const inBox = occ.box.get(J.id);
             if (inBox && inBox.some((p) => p !== ph)) stop = true;          // a car of another phase is inside
@@ -1211,6 +1304,17 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
           if (gw < gap) { gap = gw; vl = 0; }
         }
       }
+      if (peds && peds.cwOn) {
+        const pg = crosswalkGap(c, t);
+        if (pg < Infinity) { c.givingWay = true; if (!c.cwYield) cwYields++; }
+        c.cwYield = pg < Infinity;
+        if (pg < gap) { gap = pg; vl = 0; }
+      }
+      if (peds) {
+        const wg = walkerGap(c, pedObst);
+        if (wg.gap < gap) { gap = wg.gap; vl = 0; }
+        vmax = Math.min(vmax, wg.vcap);
+      }
       const bk = bikes ? bikeRules(c, dt, bc, pk) : null;    // bicycles: a slower pass, a stop before a left turn
       if (!bikes && pk) integrateShift(c, pk.target, dt, pk.swing);   // (without riders: out round parked cars)
       if (bk) {
@@ -1230,7 +1334,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
       c.brake = acc < -0.4 || c.v < 0.2;
       c.v = Math.max(0, c.v + acc * dt);
       c.s += c.v * dt;
-      c.stuck = c.v < 0.1 ? c.stuck + dt : 0;
+      c.stuck = c.v < 0.1 && !(longReds && c.atRed) ? c.stuck + dt : 0;
       const held = ld.swept && c.v < 0.1;                    // standing for a car its body would touch: minArrival
       if (held && !c.sweepWait) sweepHolds++;
       c.sweepWait = held;
@@ -1251,6 +1355,27 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
         const dx = c.xy[0] - ego.x, dy = c.xy[1] - ego.y, dist = Math.hypot(dx, dy);
         const off = Math.abs(wrap(Math.atan2(dy, dx) - ego.yaw));
         if (dist > 110 || (dist > 8 && off > 1.05)) place(c, ego, 50);
+      }
+    }
+    if (peds) {
+      const veh = cars.map((c) => [c.xy[0], c.xy[1], c.yaw, c.v, c.L, c.W]);
+      if (ego) veh.push([ego.x, ego.y, ego.yaw, ego.v || 0, EGO.L, EGO.W]);
+      peds.step(dt, t, veh, ego);
+      // contacts with someone on the road: the ego's (debounced like the cars') and the other cars' (a check on the
+      // rules; carPedMoving: the car was moving)
+      for (const p of peds.people) {
+        if (p.mode === PED.WALK && !peds.onRoad(p)) continue;      // (on a sidewalk)
+        const hit = (x, y, yaw, hl, hw) => {
+          const dx = p.x - x, dy = p.y - y, co = Math.cos(yaw), si = Math.sin(yaw);
+          return Math.abs(dx * co + dy * si) < hl + PED_R && Math.abs(-dx * si + dy * co) < hw + PED_R;
+        };
+        if (ego && t - lastPedContact > 2 && hit(ego.x, ego.y, ego.yaw, EGO.L / 2, EGO.W / 2)) { pedContacts++; lastPedContact = t; }
+        for (const c of cars) {
+          if (Math.abs(c.xy[0] - p.x) > 8 || Math.abs(c.xy[1] - p.y) > 8) continue;
+          const key = c.id * 10000 + p.id, near = hit(c.xy[0], c.xy[1], c.yaw, c.L / 2, c.W / 2);
+          if (near && !pedTouching.has(key)) { pedTouching.add(key); carPedContacts++; if (c.v > 0.3) carPedMoving++; }
+          else if (!near) pedTouching.delete(key);
+        }
       }
     }
     if (bikes) {
@@ -1321,7 +1446,11 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
   /** Rows for actors.js update(…, …, bike): the riders within r of (cx, cy) (none without bicycles). */
   const bikeList = (cx, cy, r = 140) => (bikes ? bikes.drawList(cx, cy, r) : []);
 
+  /** Rows for actors.js update(…, ped, …): the people within r of (cx, cy) (none in towns without walkways). */
+  const pedList = (cx, cy, r = 140) => (peds ? peds.drawList(cx, cy, r) : []);
+
   function reset(ego) {
+    if (peds) { peds.reset(); pedContacts = 0; lastPedContact = -1e9; carPedContacts = 0; carPedMoving = 0; cwYields = 0; pedTouching.clear(); }
     if (bikes) bikes.riders.length = 0;                       // the cars are placed first, the riders between them
     if (parked) {                                             // the parked cars before both, away from the ego
       parked.place(ego ? [ego.x, ego.y] : null);
@@ -1336,7 +1465,12 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
   }
 
   return {
-    step, drawList, bikeList, reset, cars, twoPhase, priority,
+    step, drawList, bikeList, pedList, reset, cars, twoPhase, priority,
+    // the people (towns with walkways): how many, the ego's contacts with one on the road, the other cars' (tests),
+    // how often a car held for a zebra, and the people's own numbers (src/pedestrians.js stats)
+    get peds() { return peds ? peds.n : 0; }, people: peds ? peds.people : [], get pedContacts() { return pedContacts; },
+    get carPedContacts() { return carPedContacts; }, get carPedMoving() { return carPedMoving; },
+    get cwYields() { return cwYields; }, pedStats: peds ? peds.stats : null, pedCrossings: peds ? peds.crossings : [],
     // bicycles (option bikes): how many ride, the ego's contacts with one, and the other cars' (tests)
     get bikes() { return bikes ? bikes.n : 0; }, get bikeContacts() { return bikeContacts; },
     get carBikeContacts() { return carBikeContacts; }, riders: bikes ? bikes.riders : [],

@@ -1264,6 +1264,41 @@ def test_export_lane_graph():
         assert json.loads(json.dumps(export(seed, cfg))) == ref, seed
 
 
+def test_export_walk():
+    """scripts/export_town.py --walk, where the browser demo's people walk (web/src/pedestrians.js): without it a
+    town's export has no "walk" and is otherwise the same; with it every walkway of the town (those on the road
+    surface marked in_road), every zebra with the walkways at its two kerbs, and each lane's stretch over a zebra by
+    the lane graph's ids; a scramble junction's zebras have the people's own phase, and only there are diagonals. The bundled
+    big-junction towns 3001 and 3008 (the menu's "大きな交差点と歩行者") are the current exports with their walkways."""
+    import json
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+    from export_town import export
+    from keisim.config import town_config, town_key
+
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    cfg = town_config("bigjunction")
+    for seed, scrambles in ((3001, 1), (3008, 5)):
+        T = Town(seed, cfg)
+        d = json.loads(json.dumps(export(seed, cfg, walk=True)))
+        with open(os.path.join(root, "web", "towns", f"town_{town_key(seed, cfg)}.json")) as f:
+            assert d == json.load(f), seed
+        w = d["walk"]
+        assert len(w["walkways"]) == len(T.walkways) and len(w["crossings"]) == len(T.ped_crossings) > 0
+        assert sum(bool(x.get("in_road")) for x in w["walkways"]) == sum(bool(x.get("in_road")) for x in T.walkways) > 0
+        scr = {j["id"] for j in d["junctions"] if j.get("phases") == 3}
+        assert len(scr) == scrambles
+        for c in w["crossings"]:
+            assert all(0 <= k < len(w["walkways"]) for k in c["ww"]) and len(c["pts"]) == 2
+            assert (c["phase"] == 2) == (c["junction"] in scr) and (not c.get("diagonal") or c["junction"] in scr)
+        assert 0 < sum(bool(c.get("diagonal")) for c in w["crossings"]) <= 2 * scrambles
+        n = len(d["lane_graph"]["lanes"])
+        assert w["lane_crossings"] and all(0 <= x[0] < n and 0 <= x[1] < len(w["crossings"]) and x[2] < x[3]
+                                           for x in w["lane_crossings"])
+        if seed == 3001:                                  # (one town is enough: the export is the slow part)
+            plain = json.loads(json.dumps(export(seed, cfg)))
+            assert "walk" not in plain and plain == {k: v for k, v in d.items() if k != "walk"}
+
+
 def test_ramps_expert_and_npcs():
     """The expert takes a ramp (it changes into the deceleration lane, goes round the corner and merges from the
     acceleration lane) and completes its route; NPCs take ramps too, without any two cars overlapping."""
