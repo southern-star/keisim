@@ -19,6 +19,14 @@ rig's images with their true labels and depth, and the model gives its labels an
   and the junctions and missing exits each found.
 - with --out: summary.json, and pictures of three poses (the images, both labels as ground classes, both depths; the
   grids of the oracle, the truth and the model).
+- with --trace M: the walk's every keyframe up to M m of the route, for the truth and the model (keisim/fusion.py
+  measure_offset and the car's place on the map's line, Tracer), and with --out pictures of their grids with the map's
+  roads over them (trace_*m.png: where the model's offset first goes more than 3 m wrong, the keyframe before, and its
+  worst).
+- with --wide_see M: the walk also with the model's ground of the wide camera only up to M m (the far ground it gets
+  wrong most, the pixel table's 20-40 m bands).
+
+  uv run tools/ground_check.py --osm_town osm_nishioi --episode 100 --trace 120 --wide_see 20 --out DIR
 """
 import argparse
 import json
@@ -187,6 +195,11 @@ def main():
     ap.add_argument("--out", default=None, help="folder for summary.json and the pictures")
     ap.add_argument("--stand_in", action="store_true", help="KeiSim's labels for both (checks the tool)")
     ap.add_argument("--no_walk", action="store_true", help="leave out the walk (fusion.walk with each ground)")
+    ap.add_argument("--trace", type=float, default=0.0, metavar="M",
+                    help="the walk's every keyframe up to M m of the route: the offset measured, the car's place on "
+                         "the map's line (with --out: pictures of the grids where the model's offset goes wrong)")
+    ap.add_argument("--wide_see", type=float, default=None, metavar="M",
+                    help="also walk with the model's ground of the wide camera only up to M m (its own depth)")
     args = ap.parse_args()
     if (args.town is None) == (args.osm_town is None):
         ap.error("--town or --osm_town")
@@ -253,9 +266,16 @@ def main():
                        "best shift of the model's road (m east, m north)": [dc * lt.R.res, -dr * lt.R.res],
                        "road IoU at the best shift": round(iou, 3)}
     if not args.no_walk:
-        res["walk"] = walk_trace(town, nr, mt, {"oracle": None,
-                                                "truth": CameraLocalMap(town, lambda p: render(p)[1]),
-                                                "model": CameraLocalMap(town, lambda p: render(p)[2])})
+        maps = {"oracle": None, "truth": CameraLocalMap(town, lambda p: render(p)[1]),
+                "model": CameraLocalMap(town, lambda p: render(p)[2])}
+        if args.wide_see is not None:
+            cut = f"model, wide to {args.wide_see:g} m"
+            maps[cut] = CameraLocalMap(town, lambda p: cut_far(render(p)[2], cams, {"wide": args.wide_see}))
+        res["walk"], grids = walk_trace(town, nr, mt, maps, upto=args.trace)
+        if args.out and args.trace > 0:
+            for m_ in trace_shots(res["walk"]["model"]["keyframes"]):
+                tiles = [(n, *grids[n][m_]) for n in grids if n != "oracle" and m_ in grids[n]]
+                cv2.imwrite(os.path.join(args.out, f"trace_{int(round(m_)):04d}m.png"), trace_picture(tiles))
     print(report(res))
     if args.out:
         with open(os.path.join(args.out, "summary.json"), "w") as f:
@@ -263,17 +283,122 @@ def main():
         print("saved", args.out)
 
 
-def walk_trace(town, nr, mt, maps, seg=50):
+def walk_trace(town, nr, mt, maps, seg=50, upto=0.0):
     """fusion.walk of NavRoute nr with each LocalMap of maps (None: the oracle): per seg steps (1 m) the means of tp,
-    pts, goal and the offset's error, and what each found."""
-    from keisim.fusion import walk
-    out = {}
+    pts, goal and the offset's error, and what each found; with upto > 0, also each keyframe's measurement up to upto m
+    of the route (Tracer: 'keyframes') and its grid (returned apart: {name: {m: (LocalGrid, offset, mask)}})."""
+    import keisim.fusion as F
+    out, grids = {}, {}
     for name, lm in maps.items():
-        w = walk(town, nr, mt, "fused", local_map=lm)
+        tr = Tracer(nr, mt, upto) if upto > 0 else None
+        if tr is not None:
+            with tr:
+                w = F.walk(town, nr, mt, "fused", local_map=lm)
+        else:
+            w = F.walk(town, nr, mt, "fused", local_map=lm)
         n = len(w["tp"])
         out[name] = {"segments": [{k: round(float(np.mean(w[k][i:i + seg])), 2) for k in ("tp", "pts", "goal", "offset")}
                                   for i in range(0, n, seg)],
                      "found": w["found"], "replans": w["replans"]}
+        if tr is not None:
+            out[name]["keyframes"], grids[name] = tr.rows, tr.grids
+    return out, grids
+
+
+def trace_shots(rows, off=3.0):
+    """The keyframes (m) to draw: where the offset's error first goes over `off` m, the one before, and its worst."""
+    err = [float(np.hypot(*r["offset error"])) for r in rows]
+    if not rows or max(err) <= off:
+        return []
+    i = next(k for k, e in enumerate(err) if e > off)
+    return sorted({rows[max(0, i - 1)]["m"], rows[i]["m"], rows[int(np.argmax(err))]["m"]})
+
+
+class Tracer:
+    """fusion.walk's keyframes up to `upto` m of the route (--trace), by wrapping fusion.measure_offset and
+    FusedGuidance.update while it walks: per keyframe, the measurement's error (less the map's true error at the car),
+    its two standard deviations and score, the score of the best offset within 2 m of the true one, the filter's
+    offset error after it, and the car's place on the map's line less where it is (m along the line; 'lost' where it
+    did not fit). Keeps each keyframe's grid for the pictures."""
+
+    def __init__(self, nr, mt, upto):
+        self.route, self.shift, self.upto = nr.route, mt.shift, float(upto)
+        self.rows, self.grids, self._cur, self._s_true = [], {}, {}, None
+
+    def __enter__(self):
+        import keisim.fusion as F
+        self.F, self.m0, self.u0 = F, F.measure_offset, F.FusedGuidance.update
+        tr = self
+
+        def meas(grid, mask, prior, P):
+            r = tr.m0(grid, mask, prior, P)
+            tr._cur.update(grid=grid, mask=mask, meas=r)
+            return r
+
+        def update(g, xy, s, yaw=None):
+            tr._cur.clear()
+            tr.u0(g, xy, s, yaw)
+            tr._row(g, xy, s)
+        F.measure_offset, F.FusedGuidance.update = meas, update
+        return self
+
+    def __exit__(self, *exc):
+        self.F.measure_offset, self.F.FusedGuidance.update = self.m0, self.u0
+        return False
+
+    def _row(self, g, xy, s):
+        m = float(s - self.route.s_start)
+        if not self._cur or m > self.upto:
+            return
+        xy = np.asarray(xy, float)
+        true_off = self.shift(xy) if self.shift is not None else np.zeros(2)
+        _, L, _, _ = g._plan_line()
+        lo = 0.0 if self._s_true is None else max(0.0, self._s_true - 5.0)
+        self._s_true, _ = L.project(xy + true_off, lo, min(L.length, lo + 50.0))
+        r, grid, mask = self._cur.get("meas"), self._cur["grid"], self._cur["mask"]
+        at_truth = self.m0(grid, mask, true_off, np.eye(2) * 0.01)
+        rnd = lambda v: [round(float(a), 1) for a in v]                     # noqa: E731
+        self.rows.append({
+            "m": round(m, 1),
+            "measured error": None if r is None else rnd(r[0] - true_off),
+            "measured sd": None if r is None else rnd(np.sqrt(np.linalg.eigvalsh(r[1]))),
+            "score": None if r is None else round(float(r[2]), 1),
+            "score near the truth": None if at_truth is None else round(float(at_truth[2]), 1),
+            "offset error": rnd(g.st.offset.x - true_off),
+            "place error": round(float(g.s_line - self._s_true), 1),
+            "lost": bool(g.lost)})
+        self.grids[round(m, 1)] = (grid, g.st.offset.x.copy(), mask)
+
+
+def trace_picture(entries, scale=2):
+    """Grids side by side ([(title, LocalGrid, offset, mask)]), each with the map's roads where the map has them (red
+    outline) and moved back by the offset (yellow), the car at the middle (white)."""
+    from keisim.fusion import _crop
+    tiles = []
+    for title, g, off, mask in entries:
+        img = draw(g, scale).copy()
+        n, res = g.cls.shape[0], g.raster.res
+        for o, col in ((np.zeros(2), (40, 40, 230)), (off, (0, 220, 255))):
+            mm = _crop(mask, g.r0 + int(round(-o[1] / res)), g.c0 + int(round(o[0] / res)), n, n)
+            mm = cv2.resize((mm > 0).astype(np.uint8), None, fx=scale, fy=scale, interpolation=cv2.INTER_NEAREST)
+            cs, _ = cv2.findContours(mm, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+            cv2.drawContours(img, cs, -1, col, 1)
+        cv2.circle(img, (n * scale // 2, n * scale // 2), 3, (255, 255, 255), -1)
+        cv2.putText(img, title, (6, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
+        tiles.append(cv2.copyMakeBorder(img, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=(255, 255, 255)))
+    return np.hstack(tiles)
+
+
+def cut_far(views, cams, see):
+    """The views with the labels of camera name -> metres `see` dropped (as not ground) where its depth is farther."""
+    from keisim.config import SEM
+    out = []
+    for c, v in zip(cams, views):
+        if c.name in see and v.depth is not None:
+            seg = v.seg.copy()
+            seg[v.depth > see[c.name]] = SEM["sky"]
+            v = View(v.cfg, seg, v.depth, v.step, v.centres)
+        out.append(v)
     return out
 
 
@@ -313,6 +438,19 @@ def report(res):
             lines.append(f"| {50 * i} | " + " | ".join(cells) + " |")
         for n in names:
             lines.append(f"{n} found: {w[n]['found']}; replans: {w[n]['replans']}")
+        for n in names:
+            kf = w[n].get("keyframes")
+            if n == "oracle" or not kf:
+                continue
+            cols = ["measured error", "measured sd", "score", "score near the truth", "offset error", "place error"]
+            lines += ["", f"{n}: every keyframe (errors m east, north; sd m; place error m along the map's line, "
+                          f"* where it did not fit)", "", "| m | " + " | ".join(cols) + " |",
+                      "|" + "---|" * (len(cols) + 1)]
+            for r in kf:
+                cells = ["–" if r[c] is None else (", ".join(f"{v:.1f}" for v in r[c]) if isinstance(r[c], list)
+                                                  else f"{r[c]:.1f}") for c in cols]
+                cells[-1] += " *" if r["lost"] else ""
+                lines.append(f"| {r['m']:.0f} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
 
