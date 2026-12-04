@@ -19,7 +19,8 @@ const ONLY = params.get('only') ? params.get('only').split(',').map(s => s.trim(
 const SEED = params.get('town') || '1000';
 const EGO = params.has('ego');                    // KeiSim ego-camera mode (src/ego.js)
 // road surface detailing (src/world/roaddeco.js): opt-in, the default "plain" is the look the KeiView-trained models know
-const ROADS = params.get('roads') === 'detail' ? 'detail' : 'plain';
+// (?roads=pave: only the kind of pavement of each road, src/world/pavement.js, without the signs and markings)
+const ROADS = ['detail', 'pave'].includes(params.get('roads')) ? params.get('roads') : 'plain';
 // wet roads after the rain (src/world/wetroad.js): opt-in with ?wet=1, works with either road look
 const WET = params.get('wet') === '1';
 const PILOT = params.has('pilot');                // KeiPilot drives in the browser (src/pilot.js)
@@ -140,7 +141,7 @@ function setProgress(frac, label) {
   const lab = $('loadlabel'); if (lab && label) lab.textContent = label;
 }
 const LABELS = { ground: '地面', roads: '道路と歩道', houses: '家並み', trees: '桜並木', signals: '信号機', poles: '電柱と電線',
-  roaddeco: '路面標示と道路の付属物', wetroad: '濡れた路面', guardrails: 'ガードレール' };
+  roaddeco: '路面標示と道路の付属物', wetroad: '濡れた路面', pavement: '舗装', guardrails: 'ガードレール' };
 
 let town = null;
 async function build() {
@@ -210,7 +211,8 @@ async function build() {
     const mc = $('mapcredit'); if (mc) { mc.innerHTML = `地図データ ${credit}`; mc.classList.add('on'); }
   }
   await loadFonts();
-  const base = (ROADS === 'detail' ? MODULES.concat(['roaddeco']) : MODULES).concat(WET ? ['wetroad'] : []);
+  const looks = { plain: [], pave: ['pavement'], detail: ['roaddeco', 'pavement'] }[ROADS];
+  const base = MODULES.concat(looks, WET ? ['wetroad'] : []);
   const mods = EGO || PILOT ? base.concat(['actors']) : base;            // pilot: the surrounding traffic
   const list = ONLY ? mods.filter(m => ONLY.includes(m)).concat(ONLY.filter(m => !mods.includes(m))) : mods;
   let i = 0;
@@ -433,6 +435,22 @@ function wireMenus() {
       for (const [k, want, n] of [['parked', pk, '4'], ['bikes', bk, '8']]) {
         if (!want) u.searchParams.delete(k); else if (!on(k)) u.searchParams.set(k, n);
       }
+      location.href = u.toString();
+    });
+    // and the road's look: the pavement of each road (?roads=pave, src/world/pavement.js) and wet roads after the
+    // rain (?wet=1, src/world/wetroad.js). Road variations the models have not been trained on: how they cope.
+    const looks = { plain: ['標準', 'plain', false], pave: ['舗装', 'pave', false], wet: ['雨上がり', 'plain', true],
+      both: ['舗装＋雨上がり', 'pave', true] };
+    const lsel = document.createElement('select');
+    lsel.id = 'looksel'; lsel.setAttribute('aria-label', 'Road look');
+    if (ROADS === 'detail') looks.detail = ['作り込み' + (WET ? '＋雨上がり' : ''), 'detail', WET];   // from the URL only
+    lsel.innerHTML = Object.entries(looks).map(([v, [t]]) => `<option value="${v}">見た目: ${t}</option>`).join('');
+    lsel.value = Object.keys(looks).find((k) => looks[k][1] === ROADS && looks[k][2] === WET);
+    rsel.after(lsel);
+    lsel.addEventListener('change', () => {
+      const u = new URL(location.href), [, look, wet] = looks[lsel.value];
+      if (look === 'plain') u.searchParams.delete('roads'); else u.searchParams.set('roads', look);
+      if (wet) u.searchParams.set('wet', '1'); else u.searchParams.delete('wet');
       location.href = u.toString();
     });
   } else if (rsel) {

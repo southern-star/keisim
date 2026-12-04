@@ -335,15 +335,16 @@ def half_res(img):
 
 def sim_views(renderers, scene, weather=None):
     """views(pose) of KeiSim's own renderers (keisim/render/rig.py make_renderer, a rig's cameras): their true labels
-    at half resolution, no depth (KeiSim's ground is flat). scene: a SceneState, or a callable giving the current
-    one."""
+    at half resolution, no depth (KeiSim's ground is flat). scene, weather: a SceneState and a weather, or callables
+    giving the current ones."""
     if weather is None:
         from .render.camera import make_weather
         weather = make_weather("noon", np.random.default_rng(0))
 
     def views(pose):
         st = scene() if callable(scene) else scene
-        return [View(cam.cfg, half_res(cam.render(pose, st, weather, want_rgb=False, want_seg=True)[1]), None, 2,
+        w = weather() if callable(weather) else weather
+        return [View(cam.cfg, half_res(cam.render(pose, st, w, want_rgb=False, want_seg=True)[1]), None, 2,
                      "keisim") for cam in renderers]
     return views
 

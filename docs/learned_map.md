@@ -1,7 +1,7 @@
 # 学習した地図 (ナビゲーション P4)
 
 2026-12-01 に設計し、同じ日に P4a (見えた地図はオラクル、重ね合わせ、直した案内、`keisim/localmap.py`、`keisim/fusion.py`) と P4b (覚えた地図、`keisim/memory.py`) を実装しました。
-2026-12-02 に P4c (カメラから作る見えた地図、`localmap.CameraLocalMap`) を実装し、KeiSim の描画の正解の種類で測りました (12 章)。KeiView の正解の深度とモデル (mc14d) で測るのは、GPU のある PC です ([learned_map/p4c.sh](learned_map/p4c.sh))。
+2026-12-02 に P4c (カメラから作る見えた地図、`localmap.CameraLocalMap`) を実装し、KeiSim の描画の正解の種類で測りました (12 章)。KeiView の正解の深度とモデル (mc14d) で測るのは、GPU のある PC です ([learned_map/gpu_runs.md](learned_map/gpu_runs.md))。
 P4d (ブラウザ) は、まだです (7 章)。
 
 P0〜P3 ([navigation.md](navigation.md)) では、車は前もって持っている地図 (OSM、または誤差を入れた町の道路の地図) だけを頼りに案内されます。
@@ -286,7 +286,7 @@ P2 のスイート (`scripts/navmap_suite.py`) の条件に、案内の作り方
 |---|---|---|
 | P4a (済み) | 見えた地図 (オラクル)、重ね合わせ、直した案内、早めの選び直し。`guide="fused"`、`guide_walk.py`、`navmap_suite.py --guide fused` | ここ (CPU だけ)。モデルの表は GPU のある PC で |
 | P4b (済み) | 覚えた地図。ほかの車の走行で覚えてから、ルートを続けて走る (`memory`)。`map_memory`、`--map_memory` | ここ |
-| P4c (途中) | カメラから作る見えた地図 (`truth`、`model`)。オラクルとの差を同じ表で (12 章) | KeiSim の描画の正解の種類はここ (CPU)。KeiView の正解の深度とモデルは GPU のある PC で ([learned_map/p4c.sh](learned_map/p4c.sh)) |
+| P4c (途中) | カメラから作る見えた地図 (`truth`、`model`)。オラクルとの差を同じ表で (12 章) | KeiSim の描画の正解の種類はここ (CPU)。KeiView の正解の深度とモデルは GPU のある PC で ([learned_map/gpu_runs.md](learned_map/gpu_runs.md)) |
 | P4d | ブラウザ。見えた地図を `seg` と `depth` から作り、左下の地図に重ねて描く。直した案内をモデルに渡す | ブラウザ。誤差のある地図をブラウザに持ってくる必要がある (P1 の残り) |
 
 P4 のあと (まだ決めていません):
@@ -394,7 +394,7 @@ P4c で決めたこと:
 | 西大井の OSM の地図のない出口に、15 m 以上手前で気づく | 届かない (11 本中 1 回) |
 | 覚えた地図で、20 本走ったあとの長さが 1.02 倍以内 | P4b (11 章) |
 
-モデルで走らせた表 (`navmap_suite.py --guide fused`) は、まだです。GPU のある PC で、nav1.sh のモデルと一緒に測ります。
+モデルで走らせた表 (`navmap_suite.py --guide fused`) は、まだです。GPU のある PC で、mc16 で測ります ([learned_map/gpu_runs.md](learned_map/gpu_runs.md))。
 
 テスト: `tests/test_fusion.py` (7 本)。見えた地図、決まった量だけずらした地図のずれの測り方、誤差のない地図で案内が変わらないこと、ずれた地図、抜けた道、西大井のない出口、KeiEnv の `guide="fused"` を確かめます。すべてのテストは、172 本通りました (9 本はスキップ: mc14 のチェックポイント、公開版の ONNX、Node.js がないもの)。
 
@@ -487,14 +487,14 @@ P4c で決めたこと:
 | 西大井の OSM の地図のない出口に、15 m 以上手前で気づく | 届かない (11 本中 1 回) | 見て気づくのは同じ。同じルートをもう一度走ると、たどれなかった 11 か所のうち 8 か所を最初から避ける |
 | 覚えた地図で、20 本走ったあとの長さが 1.02 倍以内 | | 届くのは、nav の抜けた道 (0.998〜1.013) と oneway10、西大井の drop5 と drop10、札幌の oneway10。ほかは 1.03〜1.15 倍。ほかの車が走らなかった道と一方通行が残るため |
 
-モデルで走らせた表 (`navmap_suite.py --guide fused --memory_dir ...`) は、まだです。GPU のある PC で、nav1.sh のモデルと一緒に測ります。
+モデルで走らせた表 (`navmap_suite.py --guide fused --memory_dir ...`) は、まだです。GPU のある PC で、mc16 で測ります ([learned_map/gpu_runs.md](learned_map/gpu_runs.md))。
 
 テスト: `tests/test_memory.py` (7 本)。覚えたことの場所ごとの持ち方とファイル、ほかの車の走行から地図にない道を道の真ん中に足すこと (地図の道の上や、ずれた地図では足さないこと)、覚えた地図で旅が短くなりコマンドが合うこと、ずれた地図を戻して遠くの目標点も直ること、ない出口を覚えて次から避けること、車線だけの食い違いを覚えないこと、KeiEnv の `map_memory` を確かめます。すべてのテストは、179 本通りました (9 本はスキップ。10 章と同じもの)。
 
 ## 12. P4c の結果
 
 2026-12-02 に、ここ (CPU) で、KeiSim の描画の正解の種類から作った見えた地図 (`--local_map truth`、深度なし、地面は平ら) を、P4a と P4b と同じルートで測りました (`runs/eval/navmap/walk_*_lmtruth`)。
-ほかの車も人もいません。KeiView の深度と、モデル (mc14d) の見えた地図は、GPU のある PC で測ります ([learned_map/p4c.sh](learned_map/p4c.sh))。
+ほかの車も人もいません。KeiView の深度と、モデル (mc14d) の見えた地図は、GPU のある PC で測ります ([learned_map/gpu_runs.md](learned_map/gpu_runs.md)、[learned_map/p4c.sh](learned_map/p4c.sh))。
 
 ### 見えた地図そのもの: 道路かどうかは 99 % 以上合う
 
