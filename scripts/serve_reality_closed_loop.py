@@ -189,11 +189,23 @@ if __name__ == "__main__":
     parser.add_argument("--background-repair", action="store_true", help="Start with the released 384×192 background repair.")
     parser.add_argument("--vehicle-edge-experiment", action="store_true",
                         help="Enable the prerelease vehicle-boundary depth option alongside the recommended v1.1.0.")
+    parser.add_argument("--pixel-memory", nargs="?", const="", metavar="HEAD",
+                        help="Add the camera-pixel memory experiment (with the background repair and the vehicle-boundary "
+                             "depth). HEAD is its 384 head; default runs/reality/pixel_memory/fit384/Mr3/head.pt.")
     args = parser.parse_args()
     torch.set_num_threads(2)
     cv2.setNumThreads(1)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
-        runtime = Runtime(background_repair=args.background_repair, vehicle_edge_experiment=args.vehicle_edge_experiment)
+        if args.pixel_memory is None:
+            runtime = Runtime(background_repair=args.background_repair, vehicle_edge_experiment=args.vehicle_edge_experiment)
+        else:
+            from reality_pixel_memory_live import HEAD, LiveMemoryRuntime
+            print("カメラ画素メモリを準備しています（初回は30秒ほど）…", flush=True)
+            try:
+                runtime = LiveMemoryRuntime(Path(args.pixel_memory).resolve() if args.pixel_memory else HEAD)
+            except FileNotFoundError as missing:
+                raise SystemExit(str(missing))
+            print(f"カメラ画素メモリの準備ができました（{runtime.built_s:.1f} 秒）", flush=True)
         server.session = Session(runtime)
         try:
             print(f"KeiPilot × KeiReality http://127.0.0.1:{args.port}/", flush=True)
