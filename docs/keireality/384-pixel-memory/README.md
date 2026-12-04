@@ -1,6 +1,6 @@
 # KeiReality 384×192 カメラ画素メモリ実験
 
-**追尾視点の絵を、まず運転用カメラが実際に撮った画素から描く実験です。未配布で、重みはこのリポジトリにもリリースにもありません。** 走った距離ごとにカメラ画素を覚えておき、見たことのある場所はその画素で、見たことのない場所だけ従来の表示で埋めます。その絵を土台にして384×192の仕上げを学習し直すと、v1.2.0-alpha.1に対して町40・41の追尾視点でL1が14〜16%下がり、白線のコントラストが7〜9%上がり、静止物のちらつきが11〜13%減りました。描画はRTX 3060で1視点5.3 ms、走行中の表示1枚は現行の77 msから66 msになりました。
+**追尾視点の絵を、まず運転用カメラが実際に撮った画素から描く実験です。仕上げの重みは実験用のプレリリース[keireality-pixel-memory-rm3](https://github.com/southern-star/keisim/releases/tag/keireality-pixel-memory-rm3)で配布しています。配布版の起動スクリプトにはつないでいません。** 走った距離ごとにカメラ画素を覚えておき、見たことのある場所はその画素で、見たことのない場所だけ従来の表示で埋めます。その絵を土台にして384×192の仕上げを学習し直すと、v1.2.0-alpha.1に対して町40・41の追尾視点でL1が14〜16%下がり、白線のコントラストが7〜9%上がり、静止物のちらつきが11〜13%減りました。描画はRTX 3060で1視点5.3 ms、走行中の表示1枚は現行の77 msから66 msになりました。
 
 ![町41の16.0秒。左上が正解、右上が現行のv1.2.0-alpha.1、左下が土台だけ替えたもの、右下がこの実験](town41-chase-16s.png)
 
@@ -75,11 +75,39 @@ RTX 3060、町41を再生。メモリの描画だけ（256×128、1視点）：
 ## 未対応
 
 - 配布版の起動スクリプト（`serve_reality_closed_loop.py`）やブラウザ・Android版にはつないでいません。走行中の計測は`Runtime`を継承した計測用のクラスで行いました。
-- 仕上げの重みは未配布です。下の手順で作り直せます（GPUでの学習は毎回同じ値にはなりません。乱数の種を変えた3回の差は選定用の町でL1 0.0920〜0.0921でした）。
+- 仕上げの重みは実験用のプレリリースで、KeiRealityの配布版が取得するファイルの一覧（`scripts/download_reality_release.py`）には入れていません。
+
+## 配布した重みで走らせる
+
+仕上げの重みはプレリリース[keireality-pixel-memory-rm3](https://github.com/southern-star/keisim/releases/tag/keireality-pixel-memory-rm3)にあります。v1.2.0-alpha.1の13ファイルと組み合わせて、計測用のスクリプトで走らせます。Linux、CUDA 13に対応するNVIDIA GPUとドライバー、uv、Python 3.12、Node.js 20、WebGL 2が使えるChromeまたはChromiumが必要です。
+
+```bash
+git clone --depth 1 --branch keireality-pixel-memory-rm3 https://github.com/southern-star/keisim.git
+cd keisim
+uv sync --frozen --extra cu130
+npm ci --prefix web --no-audit --no-fund
+.venv/bin/python scripts/download_reality_release.py --tag keireality-384-v1.2.0-alpha.1
+mkdir -p runs/reality/pixel_memory/fit384/Mr3
+curl -L -o runs/reality/pixel_memory/fit384/Mr3/head.pt https://github.com/southern-star/keisim/releases/download/keireality-pixel-memory-rm3/pixel-memory-384-head.pt
+.venv/bin/python scripts/time_reality_pixel_memory_closed_loop.py --town 41
+```
+
+最後のコマンドは町41を4回、各32秒走らせ、`runs/reality/pixel_memory/closed_loop/town41/`に各走行の最後の絵と時間の記録を書きます。
+
+学習データ・モデル・仮想環境のない新しいクローンでこの手順をそのまま実行しました（RTX 3060、各320コマ）。4回とも合格条件を満たし、違反は0でした。[測定値](clean-clone-town41.json)
+
+| 走行（実行順） | 制御 | 制御処理 中央値／95% | 表示1枚 中央値／95%／最大 | カメラ画像から絵まで 中央値 | 絵の枚数 |
+|---|---:|---:|---:|---:|---:|
+| R | 9.990 Hz | 56.8／63.6 ms | 77.2／86.9／92.9 ms | 126.4 ms | 317/320 |
+| **RM3＋`PixelMemoryCompiled`＋下絵を1回だけ描く** | 9.988 Hz | 53.3／61.3 ms | **65.0**／81.0／94.3 ms | 110.6 ms | 318/320 |
+| R＋下絵を1回だけ描く | 9.990 Hz | 57.6／66.2 ms | 63.9／80.2／100.4 ms | 114.0 ms | 320/320 |
+| R（再計測） | 9.991 Hz | 56.8／63.8 ms | 78.9／87.6／93.0 ms | 127.3 ms | 320/320 |
+
+メモリのコンパイルは走行前に23秒かかりました（そのマシンで初回）。2回目以降の3回は、133コマ目からカメラ画像が1回目と変わり、車の位置が最大17 mmずれました（3回どうしの差は約1 mm）。表示は運転に入力していないので、表示の方式の違いではなく、KeiViewのカメラ画像の揺れと見ています。
 
 ## 再現する
 
-KeiRealityの開発用データ（`data/reality`と`runs/reality`の下の収録・選定結果）がある環境で動かします。書き込み先は`runs/reality/pixel_memory/`だけです。
+KeiRealityの開発用データ（`data/reality`と`runs/reality`の下の収録・選定結果）がある環境で動かします。書き込み先は`runs/reality/pixel_memory/`だけです。仕上げの重みもこの手順で作り直せます（GPUでの学習は毎回同じ値にはなりません。乱数の種を変えた3回の差は選定用の町でL1 0.0920〜0.0921でした）。
 
 ```bash
 # 仕上げの入力を両方の土台で作る（町0〜7、約10分、約10 GB）→ 学習 → 選定用の町6・7で採点
@@ -105,6 +133,6 @@ HEADS="--head RM3=runs/reality/pixel_memory/fit384/Mr3/head.pt --head R3=runs/re
 
 | ファイル | SHA-256 |
 |---|---|
-| `runs/reality/pixel_memory/fit384/Mr3/head.pt`（未配布） | `0656d3fd6651fa44545b4e95bb51373ccb041d6e0bdc8e3e1fb30af6a51bcd42` |
+| `runs/reality/pixel_memory/fit384/Mr3/head.pt`（[プレリリース](https://github.com/southern-star/keisim/releases/tag/keireality-pixel-memory-rm3)の`pixel-memory-384-head.pt`） | `0656d3fd6651fa44545b4e95bb51373ccb041d6e0bdc8e3e1fb30af6a51bcd42` |
 
 [選定用の町での採点](selection.json)
