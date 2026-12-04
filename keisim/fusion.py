@@ -43,7 +43,7 @@ import cv2
 import numpy as np
 
 from .geometry import Polyline
-from .guidance import TP_PAST_EXIT, MapGuidance, guidance_error, route_command
+from .guidance import TP_PAST_EXIT, TRACK_AHEAD, TRACK_BACK, MapGuidance, guidance_error, route_command
 from .localmap import ROAD, UNSEEN, ground_raster
 from .navigation import LanePos
 from .roadnet import turn_labels
@@ -77,6 +77,8 @@ BAD_RUN = 8.0            # m of the map's line on end over ground seen that is n
 BAD_ACROSS = (-1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5)   # ... anywhere across it (x its half width; the map's line
 #                           may be a few metres off where its error changes fast)
 NEAR_JUNCTION = 30.0     # m: walk() counts the command wrong this close to a junction apart
+FIT_D = 10.0             # m: the car (moved by the offset) farther than this from its place on the map's line: the
+#                          place does not fit (_place)
 R_MIN, R_MAX = 5.0, 15.0          # m: radius of a junction the map does not know (from the width of its mouth)
 
 
@@ -234,6 +236,9 @@ class FusedGuidance(MapGuidance):
         self._plan_cache = {}
         self.uc = None           # the car's arc length on the plan's path, placed on the map's line moved by the offset
         self.s_line = None       # ... and on that line itself
+        self.s_far = None        # ... the furthest on it the car has been placed, and the metres driven then (_place)
+        self.lost = False        # the car's place on the line did not fit at the last step (FIT_D)
+        self._odo, self._odo_far, self._xy = 0.0, 0.0, None
 
     def remember(self, memory):
         """Start with the junctions a MapMemory has (keisim/memory.py) that the map does not (no junction of its
@@ -300,7 +305,8 @@ class FusedGuidance(MapGuidance):
         i0 = self.i
         super().update(xy, s)
         if self.i != i0:
-            self.uc = self.s_line = None
+            self.uc = self.s_line = self.s_far = None
+            self.lost = False
         xy = np.asarray(xy, float)
         if yaw is not None:
             if self.st.last_xy is not None:
@@ -312,11 +318,29 @@ class FusedGuidance(MapGuidance):
         self._place(xy)
 
     def _place(self, xy):
+        """The car's place on the map's line (s_line, uc): where xy moved by the offset projects, from TRACK_BACK to
+        TRACK_AHEAD m of where it was (10 m more each way: a new offset moves it). Where that place does not fit (the
+        car more than FIT_D m from it: the offset was wrong, and on a route that bends back on itself it may have
+        drawn the place back onto the road before the bend), it is looked for up to as far on as the car may have got:
+        the furthest it was placed and the metres driven since. Without that, a place drawn back to the route's start
+        stays there once the car has driven more than TRACK_AHEAD m on."""
         _, L, _, _ = self._plan_line()
-        q = np.asarray(xy, float) + self.st.offset.x
-        lo, hi = (0.0, 60.0) if self.s_line is None else (self.s_line - 4.0 - 10.0, self.s_line + 25.0 + 10.0)
+        xy = np.asarray(xy, float)
+        if self._xy is not None:
+            self._odo += float(np.hypot(*(xy - self._xy)))
+        self._xy = xy
+        q = xy + self.st.offset.x
+        if self.s_line is None:
+            lo, hi = 0.0, 60.0
+        else:
+            lo, hi = self.s_line - TRACK_BACK - 10.0, self.s_line + TRACK_AHEAD + 10.0
+            if self.lost:
+                hi = max(hi, self.s_far + TRACK_AHEAD + 10.0 + self._odo - self._odo_far)
         hi = min(L.length, hi)
         self.s_line, _ = L.project(q, min(max(0.0, lo), hi), hi)
+        self.lost = float(np.hypot(*(q - L.interp(self.s_line)))) > FIT_D
+        if self.s_far is None or self.s_line > self.s_far:
+            self.s_far, self._odo_far = self.s_line, self._odo
         self.uc = float(self._path_s(self.s_line))
 
     def _fuse(self, pose):
