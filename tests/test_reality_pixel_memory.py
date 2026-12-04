@@ -1,4 +1,6 @@
 import math
+from pathlib import Path
+import re
 
 import torch
 
@@ -143,3 +145,12 @@ def test_the_memory_stands_where_the_base_display_stood():
     assert 0 < int(covered.sum()) < covered.numel()
     assert torch.all(out[0, :, ~covered] == .25)                       # the base shows where no camera pixel is held
     assert math.isfinite(float(out.sum()))
+
+
+def test_the_live_page_names_the_display_the_server_offers():
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    mode = re.search(r'^MODE = "(\w+)"$', (scripts / "reality_pixel_memory_live.py").read_text(encoding="utf-8"), re.M).group(1)
+    page = (scripts / "reality_closed_loop.html").read_text(encoding="utf-8")
+    assert f'info.modes.includes("{mode}")' in page and f'new Option(names.{mode},"{mode}")' in page
+    assert re.search(rf'\b{mode}:"[^"]+"', page)                                    # its name in the menu
+    assert "--pixel-memory" in (scripts / "serve_reality_closed_loop.py").read_text(encoding="utf-8")
