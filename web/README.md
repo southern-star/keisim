@@ -30,6 +30,7 @@ KeiSim Town(seed)  ──scripts/export_town.py──▶  web/towns/town_<seed>.
 uv run scripts/export_town.py --town 1000 1001 1002 1003     # web/towns/ に出力（サンプル 4 つは同梱）
 uv run scripts/export_town.py --town 1015 1018 --style twophase   # 二段階の信号の町 → town_1015-98782ab7.json など（同梱）
 uv run scripts/export_town.py --town 2000 2002 --style ramps      # 片側2車線とランプの町 → town_2000-8c5d282b.json など（同梱）
+uv run scripts/export_town.py --town 3001 3008 --style bigjunction --walk   # 大きな交差点と歩行者の町 → town_3001-7eae7d60.json など（同梱。--walk: 人の歩く道も書き出す）
 uv run scripts/import_osm.py --name osm_sapporo --out web/towns     # 実在の町（札幌、OpenStreetMap）→ town_osm_sapporo.json（同梱、data/osm/ の抜き出しから）
 uv run scripts/export_town.py --curve                         # カーブの試験コース 10 種類と弱点の試験コース 2 種類 → town_curve_*.json（同梱）
 cd web && node tools/serve.mjs                               # → http://localhost:5174/?town=1000
@@ -290,6 +291,11 @@ cd web && node tools/serve.mjs                    # → http://localhost:5174/?p
   - `?cardetail=0` で、表示も簡易な形の車に戻せます。
 
   ![周りの車の詳しい形](../docs/keiview_cars.jpg)
+- **大きな交差点と歩行者の町**: town 3001 と 3008（`?pilot=mc&town=3001-7eae7d60`、`?pilot=mc&town=3008-7eae7d60`、メニューの「大きな交差点と歩行者」。`?pilot=mc` のメニューにだけ出ます）は KeiSim の bigjunction の街です。
+  - 右折専用車線とスクランブル交差点（3001 に 1 つ、3008 に 5 つ）があり、周りの車も同じ規則で走ります。
+  - 歩く道つき（`--walk`）で書き出した街なので、人が出ます（`src/pedestrians.js`）。歩道と路側帯を歩き、歩行者用の信号に合わせて横断歩道を渡り、スクランブル交差点では斜めにも渡ります。横断歩道のない所を渡る人もいます。周りの車は人に譲ります。
+  - `?peds=0` で人を消せます。`?cross=0.5` で、横断歩道のない所で渡る頻度が既定の半分になります（`?cross=0` で誰も渡らない）。
+  - `node tools/peds_check.mjs --town 3001-7eae7d60`: 人と周りの車だけを早送りで動かす検査です。`node tools/peds_drive.mjs --town 3001-7eae7d60 --model models/keipilot_mc.onnx`: 実時間で 10 分走らせて、接触・やり直し・止まり続けを数えます。結果は [../docs/browser_peds.md](../docs/browser_peds.md)。
 - **片側2車線とランプの町**: town 2000 と 2002（`?town=2000-8c5d282b`、`?town=2002-8c5d282b`、メニューの「片側2車線とランプ」）は KeiSim の ramps の街（[../README.md](../README.md) 3 章の郊外の街と平面の左折ランプ）です。
   - 幹線道路は片側2車線、信号は二段階、道路の種類（幹線・通常・生活道路・路地）があります。
   - 車線は JavaScript で作り直さず、KeiSim の車線をそのまま使います（エクスポートの `lane_graph`: 車線・隣の車線・ランプのつながり・交差点の接続・譲り合いの表・信号の現示）。共通の部分は `src/lanes.js` です。
@@ -328,7 +334,7 @@ cd web && node tools/serve.mjs                    # → http://localhost:5174/?p
   - `?pace=0` を付けると、町は判断を待ちません（前の動き）。
 - モデルの重みは float16 で保存し、グラフの中で float32 に戻します（30 MB、計算は float32）。値は Release の重みと同じです。
 
-URL パラメータ: `?town=1001`（二段階の信号の町は `?town=1015-98782ab7`、札幌は `?town=osm_sapporo`）、`?q=low`（表示の画質。モデルの入力は常に medium）、`?ep=wasm` / `?ep=webgpu`（推論エンジンを固定）、`?pace=0.25`（モデルの判断に何秒までかかってよいか。それより長くかかるときは町の時間をゆっくり進めて待つ、既定 0.25。HUD に「スロー ×0.5」などと出る。`?pace=0` で待たない）、`?model=<URL>`、`?traffic=0`（周りの車なし）、`?cars=20`（周りの車の台数）、`?bikes=8`（自転車を出す。道路 1 km あたりの台数、最大 30。付けなければ自転車なし）、`?parked=4`（路上駐車。止められる路肩 1 km あたりの台数、最大 20。付けなければなし）、`?cardetail=0`（周りの車を簡易な形で表示）、`?overlay=swept`（計画の帯に加えて、3 秒のあいだに車体が通る範囲も表示）、`?overlay=line`（計画を帯ではなく線で表示。以前の表示）、`?tdir=.towns`（`scripts/import_osm.py` が `web/.towns` に書き出した町、例 `?tdir=.towns&town=osm_nishioi`: 一方通行の道路は中心線の上の車線 1 本で、周りの車もその向きにだけ走ります）、`?ramp=N`（ランプのある町: N 本目のランプの手前から。`-1` でふつうの出発点）、`?goal=x,y`（目的地。KeiSim の座標でメートル、x が東、y が北）、`?ort=node_modules/onnxruntime-web/dist/`（onnxruntime-web を CDN ではなくこのサイトから読む。同じサイトの相対パスだけ。CDN に出られない環境のテスト用: `npm install --no-save onnxruntime-web@1.20.1`）
+URL パラメータ: `?town=1001`（二段階の信号の町は `?town=1015-98782ab7`、札幌は `?town=osm_sapporo`）、`?q=low`（表示の画質。モデルの入力は常に medium）、`?ep=wasm` / `?ep=webgpu`（推論エンジンを固定）、`?pace=0.25`（モデルの判断に何秒までかかってよいか。それより長くかかるときは町の時間をゆっくり進めて待つ、既定 0.25。HUD に「スロー ×0.5」などと出る。`?pace=0` で待たない）、`?model=<URL>`、`?traffic=0`（周りの車なし）、`?cars=20`（周りの車の台数）、`?bikes=8`（自転車を出す。道路 1 km あたりの台数、最大 30。付けなければ自転車なし）、`?peds=0`（歩行者なし。歩く道つきの町だけに出る）、`?cross=0.5`（横断歩道のない所で渡る頻度を既定の何倍にするか。0 でなし）、`?parked=4`（路上駐車。止められる路肩 1 km あたりの台数、最大 20。付けなければなし）、`?cardetail=0`（周りの車を簡易な形で表示）、`?overlay=swept`（計画の帯に加えて、3 秒のあいだに車体が通る範囲も表示）、`?overlay=line`（計画を帯ではなく線で表示。以前の表示）、`?tdir=.towns`（`scripts/import_osm.py` が `web/.towns` に書き出した町、例 `?tdir=.towns&town=osm_nishioi`: 一方通行の道路は中心線の上の車線 1 本で、周りの車もその向きにだけ走ります）、`?ramp=N`（ランプのある町: N 本目のランプの手前から。`-1` でふつうの出発点）、`?goal=x,y`（目的地。KeiSim の座標でメートル、x が東、y が北）、`?ort=node_modules/onnxruntime-web/dist/`（onnxruntime-web を CDN ではなくこのサイトから読む。同じサイトの相対パスだけ。CDN に出られない環境のテスト用: `npm install --no-save onnxruntime-web@1.20.1`）
 
 ```bash
 node tools/pilot_check.mjs --town 1000 --sec 60   # headless Chrome で 60 秒（シミュレーション時間）走らせて記録を表示

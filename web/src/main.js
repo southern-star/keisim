@@ -173,7 +173,11 @@ async function build() {
     if (sum) sum.insertAdjacentHTML('afterbegin', '<p class="tp">幹線道路は片側2車線で、中央にゼブラの帯（導流帯）があり、' +
       '信号の手前で右折専用車線に分かれます。ナビのルートは、次の交差点での動きに合わせて車線を変えます。' +
       '斜めの横断歩道がある交差点はスクランブル交差点で、車の青が 2 回終わるたびに、車が全部赤になる時間があります。' +
-      '周りの車も同じ規則で走ります。信号は二段階です。</p>');
+      '周りの車も同じ規則で走ります。信号は二段階です。</p>' +
+      // towns exported with their walkways (scripts/export_town.py --walk): the people of src/pedestrians.js
+      (town.data.walk ? '<p class="tp">人が歩道と路側帯を歩き、歩行者用の信号に合わせて横断歩道を渡ります。' +
+        'スクランブル交差点では、車が全部赤の間に斜めにも渡ります。横断歩道のない所を渡る人もいます。' +
+        '周りの車は人に譲ります。モデルは、横断歩道で人に譲ることと、人へのブレーキがまだ苦手です。</p>' : ''));
   } else if (PILOT && town.data && town.data.lane_graph) {             // 片側2車線 and ramps (src/lanes.js)
     const kana = document.querySelector('#intro .kana'); if (kana) kana.textContent = 'KeiPilot · 片側2車線とランプの町';
     const sum = $('townsum');
@@ -444,6 +448,8 @@ function wireMenus() {
   // pilot: not the walk-only towns (data-nopilot: the road-types town, whose narrow-road and give-way rules the
   // in-browser traffic does not have; town styles: keisim/config.py). The two-phase towns 1015 / 1018 stay.
   if (tsel && PILOT) for (const o of [...tsel.options]) if ('nopilot' in o.dataset) o.remove();
+  // the single-camera model has never driven the big-junction towns with their people (data-mconly: docs/browser_peds.md B5)
+  if (tsel && PILOT && !PILOT_MC) for (const o of [...tsel.options]) if ('mconly' in o.dataset && o.value !== SEED) o.remove();
   if (tsel) { tsel.value = SEED; tsel.addEventListener('change', () => { const u = new URL(location.href); u.searchParams.set('town', tsel.value); location.href = u.toString(); }); }
 }
 main();
