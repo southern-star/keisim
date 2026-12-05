@@ -20,7 +20,8 @@ ground (road and its markings, sidewalk, other ground: buildings, trees, cars an
 The labels come from views(pose) -> [View]: KeiSim's own renderer (true labels, on its flat ground: sim_views),
 KeiView (true labels and depth: keiview_views) or a model's seg and depth of KeiView's images (model_views). With a
 depth image, a ground pixel counts only if its depth puts it on the ground, and buildings are put in where their
-depth puts them. A cell keeps what its finest view (the smallest footprint on the ground) saw.
+depth puts them. A cell keeps what its finest view (the smallest footprint on the ground) saw. cut_far: a camera's
+labels only up to some metres (by its depth).
 """
 from __future__ import annotations
 
@@ -367,6 +368,24 @@ def model_views(ground, cameras, images):
     def views(pose):
         return [View(cfg, seg, dep, 2) for cfg, (seg, dep) in zip(cameras, ground(images(pose)))]
     return views
+
+
+def cut_far(views, see):
+    """views(pose) with what camera name -> m `see` saw farther than that (by its depth) taken as sky: neither ground
+    nor buildings there (e.g. {"wide": 20.0}: a model's far ground from the wide camera, a pixel row of which is
+    metres of ground, is poor; docs/learned_map.md 4.1). Views without depth are left as they are."""
+    def cut(pose):
+        out = []
+        for v in views(pose):
+            m = see.get(v.cfg.name)
+            if m is not None and v.depth is not None:
+                seg = v.seg.copy()
+                seg[v.depth > m] = SEM["sky"]
+                v = View(v.cfg, seg, v.depth, v.step, v.centres)
+            out.append(v)
+        return out
+    return cut
+
 
 def draw(grid: LocalGrid, scale=4):
     """A BGR picture of a LocalGrid (for looking at it): road grey, sidewalk light, other ground green, buildings

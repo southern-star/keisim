@@ -31,6 +31,8 @@ memory, again, and the fleet's) from the wide_narrow rig's cameras at the keyfra
 true labels (--renderer keisim: KeiSim's own renderer, on its flat ground, no depth; keiview: KeiView's labels and
 depth, Node.js and Chrome), "model" a model's seg and depth of KeiView's images (--ckpt: one with the depth head, e.g.
 mc14d). No traffic: the views are of the static town. Into ..._lmtruth (keiview: ..._lmtruthkv) / ..._lmmodel.
+--wide_see M: the wide camera's labels only up to M m by their depth (a model's far ground is poor; docs/learned_map.md
+4.1), into ..._wide<M>. results.json has, per route, where the fusion forgot the map's offset ('forgot').
 
 Written to runs/eval/navmap/walk_<nav or the town>/table.md and results.json.
 """
@@ -76,13 +78,14 @@ _VIEWS = {}
 
 
 def local_map(town, lm):
-    """A new LocalMap of town for --local_map lm = (kind, renderer, ckpt): None for the oracle (fusion.walk's and
-    learn_drive's own); otherwise a CameraLocalMap on the wide_narrow rig's views of the static town."""
-    kind, renderer, ckpt = lm
+    """A new LocalMap of town for --local_map lm = (kind, renderer, ckpt, wide_see): None for the oracle (fusion.walk's
+    and learn_drive's own); otherwise a CameraLocalMap on the wide_narrow rig's views of the static town (wide_see: the
+    wide camera's only up to that far, localmap.cut_far)."""
+    kind, renderer, ckpt, wide_see = lm
     if kind == "oracle":
         return None
     from keisim.config import CAMERA_RIGS
-    from keisim.localmap import CameraLocalMap, empty_scene, keiview_views, model_views, sim_views
+    from keisim.localmap import CameraLocalMap, cut_far, empty_scene, keiview_views, model_views, sim_views
     cams = CAMERA_RIGS["wide_narrow"]
     key = (id(town), lm)
     if key not in _VIEWS:
@@ -114,6 +117,8 @@ def local_map(town, lm):
                 views = model_views(_VIEWS["ground"], cams,
                                     lambda pose: [rgb for rgb, _ in kv.render_rig(pose, scene, 0.0, want_seg=False)])
             _VIEWS[key] = lambda pose, views=views: (load(), views(pose))[1]
+        if wide_see is not None:
+            _VIEWS[key] = cut_far(_VIEWS[key], {"wide": wide_see})
     return CameraLocalMap(town, _VIEWS[key])
 
 
@@ -132,7 +137,8 @@ def run(job):
     w = walk(town, nr, mt, guide, local_map=local_map(town, lm) if guide == "fused" else None)
     return {"cond": cond, "guide": guide, "town": town_id, "ep": ep, "no_route": False,
             "rows": np.stack([w[k].astype(float) for k in KEYS], -1).tolist(),
-            "length_ratio": w["length"] / max(trip.length, 1e-6), "found": w["found"], "replans": w["replans"]}
+            "length_ratio": w["length"] / max(trip.length, 1e-6), "found": w["found"], "replans": w["replans"],
+            "forgot": w["forgot"]}
 
 
 def run_memory(job):
@@ -169,7 +175,7 @@ def run_memory(job):
             w = walk(town, nr2, lm, "fused", memory=mem, local_map=local_map(town, lmk))
             out.append({**base, "no_route": False, "rows": np.stack([w[k].astype(float) for k in KEYS], -1).tolist(),
                         "length_ratio": w["length"] / max(trip.length, 1e-6), "found": w["found"],
-                        "replans": w["replans"], "events": len(nr2.events),
+                        "replans": w["replans"], "forgot": w["forgot"], "events": len(nr2.events),
                         "learned": {"roads_added": lm.roads_added, "two_way_made": lm.two_way_made,
                                     "bans": len(lm.memory_bans)}})
     return out
@@ -251,6 +257,9 @@ def main():
     ap.add_argument("--renderer", default="keisim", choices=["keisim", "keiview"],
                     help="--local_map truth: KeiSim's own renderer (labels, flat ground) or KeiView (labels and depth)")
     ap.add_argument("--ckpt", default=None, help="--local_map model: a checkpoint with the depth head (e.g. mc14d)")
+    ap.add_argument("--wide_see", type=float, default=None, metavar="M",
+                    help="--local_map truth | model: the wide camera's labels only up to M m by their depth "
+                         "(KeiView's: views with depth; localmap.cut_far); suffix _wide<M>")
     ap.add_argument("--osm_town", default=None)
     ap.add_argument("--routes", type=int, default=20)
     ap.add_argument("--route_length", type=float, default=800.0)
@@ -269,9 +278,13 @@ def main():
         trips, length = NAV_JOBS, 1200.0
     if args.local_map == "model" and (args.renderer != "keiview" or not args.ckpt):
         ap.error("--local_map model takes KeiView's images: add --renderer keiview and --ckpt (with the depth head)")
-    lmk = (args.local_map, "keiview" if args.local_map == "model" else args.renderer, args.ckpt)
+    if args.wide_see is not None and (args.local_map == "oracle" or args.renderer != "keiview"
+                                      and args.local_map == "truth"):
+        ap.error("--wide_see cuts by depth: --local_map model, or truth with --renderer keiview")
+    lmk = (args.local_map, "keiview" if args.local_map == "model" else args.renderer, args.ckpt, args.wide_see)
     lm_tag = "" if args.local_map == "oracle" else \
-        f"_lm{args.local_map}" + ("kv" if args.local_map == "truth" and args.renderer == "keiview" else "")
+        f"_lm{args.local_map}" + ("kv" if args.local_map == "truth" and args.renderer == "keiview" else "") + \
+        ("" if args.wide_see is None else f"_wide{args.wide_see:g}")
     guides = args.guides or (["map", "fused"] + (["memory"] if args.memory else []))
     folder = args.out or os.path.join("runs", "eval", "navmap", f"walk_{args.osm_town or 'nav'}"
                                       + ("_memory" if "memory" in guides else "") + lm_tag)

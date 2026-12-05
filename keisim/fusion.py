@@ -11,9 +11,12 @@ ground) laid over the map, at every keyframe of it:
   offset weighed by how much of the map's road lies on road seen less how much on other ground (TAU). The weights'
   mean is the measurement and their spread its uncertainty; along a straight road they spread along it, and a
   direction they spread over more than PLATEAU m says nothing (the estimate keeps its value there). A Kalman filter
-  keeps the offset from one keyframe to the next (Q_DRIFT per m). The target point and the route ahead are taken from
-  the map's line moved back by it, fully within MATCH_HALF m of the car and less and less beyond (OFFSET_REACH); the car
-  finds its place on the moved line, so the distance to the destination is measured along it.
+  keeps the offset from one keyframe to the next (Q_DRIFT per m). Where nothing in the window fits (the best offset
+  scores below LOST_SCORE) but something fits well over the whole window (REFIT_SCORE), the offset held is wrong, and
+  held too surely for its window to reach the right one: it is forgotten (fuse_offset). The target point and the
+  route ahead are taken from the map's line moved back by it, fully within MATCH_HALF m of the car and less and less
+  beyond (OFFSET_REACH); the car finds its place on the moved line, so the distance to the destination is measured
+  along it.
 - Junctions the map does not know (a road it is missing, _find_junctions): road seen more than EXPLAIN_D m from the
   map's roads, leaving the route's road at least BRANCH_OUT m out, as wide as a lane (BRANCH_HALF), at an angle
   (BRANCH_ANGLE, BRANCH_ASPECT), its mouth no wider than BRANCH_SPAN, no junction of the map near (NODE_CLEAR), seen on
@@ -58,6 +61,10 @@ OFFSET_REACH = 60.0      # m: beyond where it was measured, the offset counts le
 PLATEAU = 1.0            # m: a spread wider than this (a straight road's ridge) says nothing in its direction
 SIGMA0 = 12.0            # m: the offset's uncertainty before anything is seen
 Q_DRIFT = 0.2            # m^2 per m driven: the offset drifts (a map's error changes over ~300 m)
+LOST_SCORE = 0.0         # cells of match: the best offset in the window scoring below this (wherever it is put,
+#                          more of the map's road on ground seen as not road than on road) ...
+REFIT_SCORE = 1000.0     # ... and the best over the whole window this much (some 40 m of a 7 m road; a weaker fit there
+#                          may be another road, docs/learned_map.md 4.1): forgotten (fuse_offset)
 EXPLAIN_D = 2.0          # m: road seen this far from the map's roads (moved by the offset) is the map's
 BRANCH_OUT = 6.0         # m: a junction the map does not know: road seen reaching this far beyond the route's road
 BRANCH_SPAN = 30.0       # m: ... and no longer than this along it (wider road all along is not a junction)
@@ -144,8 +151,13 @@ class OffsetFilter:
     of a random walk (Q_DRIFT per m driven)."""
 
     def __init__(self, sigma0=SIGMA0):
+        self.sigma0 = float(sigma0)
+        self.forget()
+
+    def forget(self):
+        """Back to before anything was seen: no offset, sigma0 m each way."""
         self.x = np.zeros(2)
-        self.P = np.eye(2) * sigma0 ** 2
+        self.P = np.eye(2) * self.sigma0 ** 2
 
     def predict(self, ds):
         self.P = self.P + np.eye(2) * Q_DRIFT * max(0.0, float(ds))
@@ -160,8 +172,8 @@ class OffsetFilter:
 
 def measure_offset(grid, mask, prior, P):
     """(offset m (2,), its covariance (2, 2), best score) of map image `mask` (map_raster) over LocalGrid `grid`,
-    looked for within MATCH_R m (and 3 sigma of P) of `prior`; None without enough road seen, or when nothing in the
-    window stands out.
+    looked for within MATCH_R m (and 3 sigma of P) of `prior`; None without enough road seen; (None, None, best score)
+    when nothing in the window stands out.
 
     Every offset in the window is weighed by exp((score - best) / TAU): the offset is their mean and the spread of the
     weights its covariance (with SIGMA_MIN for the cell). Along a straight road the score is the same for any offset
@@ -197,12 +209,35 @@ def measure_offset(grid, mask, prior, P):
     if edge > 0.05:
         vague[-1] = True                  # the weights run off the window: the widest direction is unknown
     if vague.all():
-        return None
+        return None, None, best
     lam[vague] = SIGMA_MAX ** 2
     info = V[:, ~vague]
     prior = np.asarray(prior, float)
     mean = prior + info @ (info.T @ (mean - prior))          # nothing said along the rest
     return mean, V @ np.diag(lam) @ V.T, best
+
+
+def fuse_offset(filt, grid, mask, refit=True):
+    """The offset measured on LocalGrid `grid` (measure_offset of map image `mask`) put into OffsetFilter `filt`.
+    Where the best offset in the window scores below LOST_SCORE, nothing there fits. If something fits well over the
+    whole window as before anything was seen (MATCH_R around no offset; its best REFIT_SCORE or more), the offset held
+    is wrong, and held too surely for its window (3 sigma) to reach the right one (a far ground seen wrong pulled it
+    off, and the next measurements, in a narrow window, only kept it there): the filter forgets it and takes that
+    measurement. If nothing fits well there either, it is the map that is wrong here (a road the town does not have),
+    not the offset (a weak fit there is another road; docs/learned_map.md 4.1): measured as always. refit=False never
+    forgets (the fleet's drives, memory.learn_drive). Returns (measured, forgotten)."""
+    meas = measure_offset(grid, mask, filt.x, filt.P)
+    forgot = False
+    if refit and meas is not None and meas[2] < LOST_SCORE:
+        fresh = OffsetFilter(filt.sigma0)
+        again = measure_offset(grid, mask, fresh.x, fresh.P)
+        if again is not None and again[2] >= REFIT_SCORE:
+            filt.forget()
+            meas, forgot = again, True
+    if meas is None or meas[0] is None:
+        return False, forgot
+    filt.update(meas[0], meas[1])
+    return True, forgot
 
 
 # ---------------------------------------------------------------------- what is found, kept over replans
@@ -215,6 +250,7 @@ class FusionState:
     bans: set = field(default_factory=set)
     ban_hits: dict = field(default_factory=lambda: defaultdict(int))
     found: list = field(default_factory=list)
+    forgot: list = field(default_factory=list)       # [car xy] where the offset was forgotten (fuse_offset)
     last_xy: tuple | None = None
     measurements: int = 0
     samples: list = field(default_factory=list)      # [(car xy, offset, covariance)] where known across (memory)
@@ -346,9 +382,10 @@ class FusedGuidance(MapGuidance):
     def _fuse(self, pose):
         g = self.lm.grid(pose)
         st = self.st
-        meas = measure_offset(g, self.mask, st.offset.x, st.offset.P)
-        if meas is not None:
-            st.offset.update(meas[0], meas[1])
+        measured, forgot = fuse_offset(st.offset, g, self.mask)
+        if forgot:
+            st.forgot.append([round(float(pose[0]), 1), round(float(pose[1]), 1)])
+        if measured:
             st.measurements += 1
             if float(np.sqrt(np.linalg.eigvalsh(st.offset.P)[0])) < CONF_ACROSS:
                 st.samples.append(((float(pose[0]), float(pose[1])), st.offset.x.copy(), st.offset.P.copy()))
@@ -582,7 +619,7 @@ def walk(town, nr, nav_map, guide="fused", step=1.0, local_map=None, max_replans
     junction with a choice is within NEAR_JUNCTION m: where the command decides the turn), 'pts' (mean m of the route
     ahead from the world route's, at the same distances), 'goal' (m off in the distance to the destination), 'offset'
     (m off in the map's offset: the one used, less the map's true error at the car); 'replans' (what was banned,
-    where), 'found', 'length' (m driven to the destination)."""
+    where), 'found', 'forgot' (where the offset was forgotten, fuse_offset), 'length' (m driven to the destination)."""
     from .config import ROUTE_PTS, ROUTE_STEP
     from .localmap import OracleLocalMap
     ds = ROUTE_STEP * np.arange(1, ROUTE_PTS + 1)
@@ -633,4 +670,5 @@ def walk(town, nr, nav_map, guide="fused", step=1.0, local_map=None, max_replans
     return {"tp": a[:, 0], "angle": a[:, 1], "cmd": a[:, 2], "pts": a[:, 3], "goal": a[:, 4], "offset": a[:, 5],
             "near": a[:, 6] > 0,
             "replans": replans, "found": list(g.st.found) if guide == "fused" else [],
+            "forgot": list(g.st.forgot) if guide == "fused" else [],
             "length": done + route.s_end - route.s_start}

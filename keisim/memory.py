@@ -329,9 +329,11 @@ def learn_drive(town, m, route, mem, step=1.0, local_map=None):
     map's offset as last known across the road: off its roads there is nothing to measure it by; not running along
     one of them, ROAD_BESIDE; put in at their middle, by the ground seen across them, CENTRE_SCAN), the one-ways of m
     it drove the other way (AGAINST_MIN m), and m's offset where it was measured (as fusion.FusedGuidance measures it,
-    with an oracle LocalMap by default). Returns what it added: {"roads", "two_way", "offsets"}."""
+    with an oracle LocalMap by default; but never forgotten, fusion.fuse_offset refit=False: in nav's shift10 the
+    fleet's forgets made the offsets kept a little worse and one trip's target point 71 m off, docs/learned_map.md
+    4.1). Returns what it added: {"roads", "two_way", "offsets"}."""
     import cv2
-    from .fusion import CONF_ACROSS, OffsetFilter, map_raster, measure_offset
+    from .fusion import CONF_ACROSS, OffsetFilter, fuse_offset, map_raster
     from .localmap import ROAD, UNSEEN, OracleLocalMap, cell_of, ground_raster
     lm = local_map if local_map is not None else OracleLocalMap(town)
     lm.reset()
@@ -382,9 +384,7 @@ def learn_drive(town, m, route, mem, step=1.0, local_map=None):
             filt.predict(math.hypot(xy[0] - last[0], xy[1] - last[1]))
         last = xy
         if lm.observe((xy[0], xy[1], yaw)):
-            meas = measure_offset(lm.grid((xy[0], xy[1], yaw)), mask, filt.x, filt.P)
-            if meas is not None:
-                filt.update(meas[0], meas[1])
+            if fuse_offset(filt, lm.grid((xy[0], xy[1], yaw)), mask, refit=False)[0]:
                 if float(np.sqrt(np.linalg.eigvalsh(filt.P)[0])) < CONF_ACROSS:
                     mem.add_offset(xy, filt.x + (field_(xy) if field_ is not None else 0.0), filt.P)
         if float(np.sqrt(np.linalg.eigvalsh(filt.P)[0])) < CONF_ACROSS:

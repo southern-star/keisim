@@ -43,7 +43,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import guide_walk as GW  # noqa: E402
 from keisim.config import CAMERA_RIGS  # noqa: E402
 from keisim.localmap import (GROUND_OF, GROUND_Z, OTHER, ROAD, SOLID, UNSEEN, WALK, CameraLocalMap,  # noqa: E402
-                             OracleLocalMap, View, draw, empty_scene, half_res)
+                             OracleLocalMap, View, cut_far, draw, empty_scene, half_res)
 from keisim.navigation import nav_map_of, trip_route  # noqa: E402
 from keisim.render import rays as RY  # noqa: E402
 
@@ -270,7 +270,7 @@ def main():
                 "model": CameraLocalMap(town, lambda p: render(p)[2])}
         if args.wide_see is not None:
             cut = f"model, wide to {args.wide_see:g} m"
-            maps[cut] = CameraLocalMap(town, lambda p: cut_far(render(p)[2], cams, {"wide": args.wide_see}))
+            maps[cut] = CameraLocalMap(town, cut_far(lambda p: render(p)[2], {"wide": args.wide_see}))
         res["walk"], grids = walk_trace(town, nr, mt, maps, upto=args.trace)
         if args.out and args.trace > 0:
             for m_ in trace_shots(res["walk"]["model"]["keyframes"]):
@@ -337,8 +337,9 @@ class Tracer:
 
         def update(g, xy, s, yaw=None):
             tr._cur.clear()
+            n = len(g.st.forgot)
             tr.u0(g, xy, s, yaw)
-            tr._row(g, xy, s)
+            tr._row(g, xy, s, len(g.st.forgot) > n)
         F.measure_offset, F.FusedGuidance.update = meas, update
         return self
 
@@ -346,7 +347,7 @@ class Tracer:
         self.F.measure_offset, self.F.FusedGuidance.update = self.m0, self.u0
         return False
 
-    def _row(self, g, xy, s):
+    def _row(self, g, xy, s, forgot=False):
         m = float(s - self.route.s_start)
         if not self._cur or m > self.upto:
             return
@@ -360,13 +361,13 @@ class Tracer:
         rnd = lambda v: [round(float(a), 1) for a in v]                     # noqa: E731
         self.rows.append({
             "m": round(m, 1),
-            "measured error": None if r is None else rnd(r[0] - true_off),
-            "measured sd": None if r is None else rnd(np.sqrt(np.linalg.eigvalsh(r[1]))),
+            "measured error": None if r is None or r[0] is None else rnd(r[0] - true_off),
+            "measured sd": None if r is None or r[1] is None else rnd(np.sqrt(np.linalg.eigvalsh(r[1]))),
             "score": None if r is None else round(float(r[2]), 1),
             "score near the truth": None if at_truth is None else round(float(at_truth[2]), 1),
             "offset error": rnd(g.st.offset.x - true_off),
             "place error": round(float(g.s_line - self._s_true), 1),
-            "lost": bool(g.lost)})
+            "lost": bool(g.lost), "forgot": bool(forgot)})
         self.grids[round(m, 1)] = (grid, g.st.offset.x.copy(), mask)
 
 
@@ -387,19 +388,6 @@ def trace_picture(entries, scale=2):
         cv2.putText(img, title, (6, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
         tiles.append(cv2.copyMakeBorder(img, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=(255, 255, 255)))
     return np.hstack(tiles)
-
-
-def cut_far(views, cams, see):
-    """The views with the labels of camera name -> metres `see` dropped (as not ground) where its depth is farther."""
-    from keisim.config import SEM
-    out = []
-    for c, v in zip(cams, views):
-        if c.name in see and v.depth is not None:
-            seg = v.seg.copy()
-            seg[v.depth > see[c.name]] = SEM["sky"]
-            v = View(v.cfg, seg, v.depth, v.step, v.centres)
-        out.append(v)
-    return out
 
 
 def report(res):
@@ -444,11 +432,13 @@ def report(res):
                 continue
             cols = ["measured error", "measured sd", "score", "score near the truth", "offset error", "place error"]
             lines += ["", f"{n}: every keyframe (errors m east, north; sd m; place error m along the map's line, "
-                          f"* where it did not fit)", "", "| m | " + " | ".join(cols) + " |",
+                          f"* where it did not fit; offset error ! where the offset was forgotten)", "",
+                      "| m | " + " | ".join(cols) + " |",
                       "|" + "---|" * (len(cols) + 1)]
             for r in kf:
                 cells = ["–" if r[c] is None else (", ".join(f"{v:.1f}" for v in r[c]) if isinstance(r[c], list)
                                                   else f"{r[c]:.1f}") for c in cols]
+                cells[-2] += " !" if r.get("forgot") else ""
                 cells[-1] += " *" if r["lost"] else ""
                 lines.append(f"| {r['m']:.0f} | " + " | ".join(cells) + " |")
     return "\n".join(lines)

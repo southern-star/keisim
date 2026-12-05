@@ -114,7 +114,8 @@ class KeiEnv:
     # ------------------------------------------------------------------ reset
     def reset(self, town_seed=0, episode_seed=None, route_length=None, weather=None, render=True, via_ramp=False,
               route=None, via_right=False, via_nav=False, goal=None, nav_map="town", reroute=False, map_error=None,
-              map_seed=0, guide="route", stop_at_goal=False, local_map="oracle", map_memory=None, local_ground=None):
+              map_seed=0, guide="route", stop_at_goal=False, local_map="oracle", map_memory=None, local_ground=None,
+              local_see=None):
         """town_seed: a procedural town's seed, or a Town (keisim/realworld.py) to drive in. via_ramp: a route that
         takes one of the town's ramps (route.ramp_route; towns without ramps: a random route). via_right: a route
         that starts before a signalised right turn across two or more oncoming lanes (route.right_turn_route; none
@@ -133,11 +134,12 @@ class KeiEnv:
         local_map: where what the car sees of the ground comes from (keisim/localmap.py), "oracle" (the town's true
         ground where the cameras would see it), "truth" (the rig's cameras' true labels, at keyframes: KeiView's with
         their depth, or KeiSim's own renderer's on its flat ground; navigation P4c) or "model" (a model's seg and depth
-        of the rig's images: local_ground, e.g. keipilot.agent.KeiPilotAgent.ground). map_memory (navigation P4b,
-        keisim/memory.py; a road-level map only): a MapMemory, or the path of one (a "{town}" in it: the town's name):
-        the trip is planned on the map with what is remembered put in (LearnedNavMap), a fused guidance starts with
-        the junctions remembered, and (a MapMemory given) what the trip finds is remembered in it when the episode
-        ends. reroute: when the car
+        of the rig's images: local_ground, e.g. keipilot.agent.KeiPilotAgent.ground); local_see: {camera name: m},
+        those cameras' labels only up to that far by their depth (localmap.cut_far; views with depth). map_memory
+        (navigation P4b, keisim/memory.py; a road-level map only): a MapMemory, or the path of one (a "{town}" in it:
+        the town's name): the trip is planned on the map with what is remembered put in (LearnedNavMap), a fused
+        guidance starts with the junctions remembered, and (a MapMemory given) what the trip finds is remembered in it
+        when the episode ends. reroute: when the car
         leaves a route to a destination (route_deviation), plan again from the road it is on instead of ending the
         episode (self.reroutes). stop_at_goal (navigation P3; a route to a destination only): the expert stops the
         car at the destination, and the episode ends there once the car stands within GOAL_TOL m of it (success) or
@@ -164,7 +166,10 @@ class KeiEnv:
         if local_map == "model" and local_ground is None:
             raise ValueError("local_map 'model' needs local_ground (the model's seg and depth of the rig's images)")
         self._guide_kind = guide
-        self._local_map_kind, self._local_ground = local_map, local_ground
+        if local_see and (local_map == "oracle" or not set(local_see) <= {c.name for c in cfg.cameras}):
+            raise ValueError(f"local_see {local_see!r}: for a camera local_map ('truth' or 'model'), by the names of "
+                             f"the rig's cameras ({[c.name for c in cfg.cameras]})")
+        self._local_map_kind, self._local_ground, self._local_see = local_map, local_ground, local_see
         if route is not None:
             self.route = route
         elif via_nav or goal is not None:
@@ -253,19 +258,25 @@ class KeiEnv:
 
     def _new_local_map(self):
         """The LocalMap of a fused guidance (reset's local_map)."""
-        from .localmap import CameraLocalMap, OracleLocalMap, keiview_views, model_views, sim_views
+        from .localmap import CameraLocalMap, OracleLocalMap, cut_far
         town, kind = self.assets.town, self._local_map_kind
         if kind == "oracle":
             return OracleLocalMap(town)
+        views = self._camera_views()
+        return CameraLocalMap(town, cut_far(views, self._local_see) if self._local_see else views)
+
+    def _camera_views(self):
+        """views(pose) of a camera LocalMap (reset's local_map 'truth' or 'model')."""
+        from .localmap import keiview_views, model_views, sim_views
+        kind = self._local_map_kind
         # the episode's world and weather when a view is drawn (reset makes the guidance before the world)
         if kind == "truth" and self.cfg.renderer == "keiview":
-            return CameraLocalMap(town, keiview_views(self.keiview(), self.cfg.cameras,
-                                                      lambda: self.world.scene_state(), lambda: self.world.t))
+            return keiview_views(self.keiview(), self.cfg.cameras, lambda: self.world.scene_state(),
+                                 lambda: self.world.t)
         if kind == "truth":
-            return CameraLocalMap(town, sim_views(self.assets.cameras, lambda: self.world.scene_state(),
-                                                  lambda: self.weather))
-        return CameraLocalMap(town, model_views(self._local_ground, self.cfg.cameras,
-                                                lambda pose: [rgb for rgb, _ in self.render_cameras(want_seg=False)]))
+            return sim_views(self.assets.cameras, lambda: self.world.scene_state(), lambda: self.weather)
+        return model_views(self._local_ground, self.cfg.cameras,
+                           lambda pose: [rgb for rgb, _ in self.render_cameras(want_seg=False)])
 
     def _update_guide(self, e, s):
         if self._guide_kind == "fused":
