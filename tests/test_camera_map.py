@@ -13,8 +13,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from keisim.config import CAMERA_RIGS, SEM, EnvConfig, set_camera_rig, town_config  # noqa: E402
 from keisim.env import KeiEnv  # noqa: E402
 from keisim.fusion import FusedGuidance  # noqa: E402
-from keisim.localmap import (OTHER, ROAD, SOLID, UNSEEN, WALK, CameraLocalMap, OracleLocalMap,  # noqa: E402
-                             empty_scene, ground_raster, sim_views)
+from keisim.localmap import (OTHER, ROAD, SOLID, UNSEEN, WALK, CameraLocalMap, OracleLocalMap, View,  # noqa: E402
+                             cut_far, empty_scene, ground_raster, sim_views)
 from keisim.navigation import nav_map_of, trip_route  # noqa: E402
 from keisim.render import rays as RY  # noqa: E402
 from keisim.render.camera import StaticScene, make_weather  # noqa: E402
@@ -151,6 +151,26 @@ def test_env_guide_fused_with_the_cameras(town):
         env.reset(**kw, local_map="model")                          # no model given
     with pytest.raises(ValueError):
         env.reset(**kw, local_map="lidar")
+    env.reset(**kw, local_map="model", local_ground=ground, local_see={"wide": 20.0})
+    assert isinstance(env._guide.lm, CameraLocalMap)
+    for see in ({"side": 20.0}, None):                                # a camera the rig does not have; the oracle
+        with pytest.raises(ValueError):
+            env.reset(**kw, local_map="model" if see else "oracle", local_ground=ground,
+                      local_see=see or {"wide": 20.0})
+
+
+def test_cut_far_takes_a_cameras_far_labels_as_sky():
+    wide, narrow = CAMERA_RIGS["wide_narrow"]
+    seg = np.full((4, 5), SEM["road"], np.uint8)
+    seg[0] = SEM["building"]
+    depth = np.tile(np.array([0.0, 10.0, 19.9, 20.1, 35.0]), (4, 1))
+    given = [View(wide, seg, depth), View(narrow, seg, depth), View(wide, seg, None)]
+    got = cut_far(lambda pose: given, {"wide": 20.0})((0.0, 0.0, 0.0))
+    far = depth > 20.0
+    assert (got[0].seg[far] == SEM["sky"]).all() and (got[0].seg[~far] == seg[~far]).all()    # buildings too
+    assert got[0].depth is depth and got[0].cfg is wide
+    assert got[1] is given[1] and got[2] is given[2]               # another camera; no depth to cut by
+    assert (seg[far] != SEM["sky"]).all()                          # (the views given are left as they were)
 
 
 def test_keiview_views(town, route):

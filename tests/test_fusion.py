@@ -11,7 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from keisim.config import EnvConfig, town_config  # noqa: E402
 from keisim.env import KeiEnv  # noqa: E402
-from keisim.fusion import SIGMA_MAX, FusedGuidance, map_raster, measure_offset, walk  # noqa: E402
+from keisim.fusion import SIGMA_MAX, FusedGuidance, FusionState, map_raster, measure_offset, walk  # noqa: E402
 from keisim.localmap import ROAD, SOLID, UNSEEN, OracleLocalMap, ground_raster  # noqa: E402
 from keisim.navigation import nav_map_of, trip_route  # noqa: E402
 from keisim.navmap import perturbed  # noqa: E402
@@ -76,7 +76,7 @@ def test_the_offset_of_a_map_moved_bodily_is_measured(towns):
         p = perturbed(m, "shift=5", 0)
         p.shift = (lambda q, c=np.array(const): np.zeros_like(np.asarray(q, float)) + c)
         got = measure_offset(lm.grid((xy[0], xy[1], yaw)), map_raster(p), np.zeros(2), np.eye(2) * 12.0 ** 2)
-        assert got is not None
+        assert got is not None and got[0] is not None
         z, cov, _ = got
         sd = np.sqrt(np.linalg.eigvalsh(cov))
         good = sd < 2.0
@@ -169,6 +169,42 @@ def test_the_car_is_found_again_on_the_map_after_a_wrong_offset_at_a_bend_back(n
     w = walk(nishioi, nr, mt, "fused")
     assert w["offset"][:90].mean() > 13.0                     # (the offset was wrong)
     assert w["pts"][150:].mean() < 5.0 and w["goal"][150:].mean() < 15.0
+
+
+def test_a_wrong_offset_held_too_surely_is_forgotten_and_found_again(towns, monkeypatch):
+    """An offset 17 m and 20 m wrong, held to 0.5 m (as mc14d's far ground left it on Nishioi route 100, docs/
+    learned_map.md 4.1): its window (3 sigma) cannot reach the right one, and nothing in it fits (the best scores below
+    LOST_SCORE). It is forgotten and found again at the first keyframe; without that, it stays wrong. The fleet's
+    drives never forget (refit=False)."""
+    import keisim.fusion as F
+    town = towns[1010]
+    _, nr, mt = _trip(town)
+    r = nr.route
+
+    def drive(wrong):
+        st = FusionState()
+        st.offset.x, st.offset.P = np.array(wrong), np.eye(2) * 0.5 ** 2
+        g = FusedGuidance(nr, mt, OracleLocalMap(town), mt.shift, st)
+        for s, xy, yaw in _along(r, r.s_start, r.s_start + 50.0):
+            g.update(xy, s, yaw)
+        return st
+    for wrong in ((12.0, -12.0), (20.0, 0.0)):
+        st = drive(wrong)
+        assert len(st.forgot) == 1 and np.hypot(*st.offset.x) < 1.0       # (a clean map: no offset)
+        with monkeypatch.context() as mp:
+            mp.setattr(F, "LOST_SCORE", -np.inf)
+            assert np.hypot(*drive(wrong).offset.x) > 10.0
+    # the fleet's drives (memory.learn_drive) never forget: refit=False
+    lm, mask = OracleLocalMap(town), F.map_raster(mt)
+    lm.reset()
+    xy, yaw = r.poly.interp(r.s_start), float(r.poly.heading(r.s_start))
+    assert lm.observe((xy[0], xy[1], yaw))
+    grid = lm.grid((xy[0], xy[1], yaw))
+    for refit, forgot in ((True, True), (False, False)):
+        f = F.OffsetFilter()
+        f.x, f.P = np.array((20.0, 0.0)), np.eye(2) * 0.5 ** 2
+        assert F.fuse_offset(f, grid, mask, refit=refit)[1] is forgot
+        assert bool(np.hypot(*f.x) < 1.0) == forgot
 
 
 def test_env_guide_fused(towns):
