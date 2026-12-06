@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { SIDEWALK_Y } from '../town.js';
 import { flatShapes, wallGeometry, bandGeometry } from '../lib/rings.js';
+import { followGrade } from '../lib/grade.js';
 
 export function build(ctx) {
   const T = ctx.town;
@@ -12,6 +13,7 @@ export function build(ctx) {
   const merge = (geos) => { if (!geos.length) return null; const g = ctx.geo.mergeGeometries(geos, false); geos.forEach(x => x.dispose()); return g; };
   const add = (geo, mat, name, { shadow = false, receive = true } = {}) => {
     if (!geo) return null;
+    if (T.data.hills && geo.attributes.position.count) geo = followGrade(geo, T.elevation);
     const m = new THREE.Mesh(geo, mat); m.name = name; m.castShadow = shadow; m.receiveShadow = receive;
     ctx.addStatic(m); return m;
   };
@@ -49,7 +51,7 @@ export function build(ctx) {
     for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(120,110,100,${0.05 + R() * 0.08})`; g.fillRect(R() * w, R() * h, 1.5, 1.5); }
   }, { key: 'kv_pavers', repeat: [1, 1] });
 
-  const mAsphalt = ctx.mat.toon('#6f7176', { map: asphaltTex, paint: 0.06 });
+  const mAsphalt = ctx.mat.toon(T.data.hills ? '#686974' : '#6f7176', { map: asphaltTex, paint: 0.06 });
   const mGutter = ctx.mat.toon('#b9b8b1', { paint: 0.05, polygonOffset: -1 });
   const mPave = ctx.mat.toon('#d5d0c5', { map: paveTex, paint: 0.05 });
   const mCurb = ctx.mat.toon('#c7c5bd', { paint: 0.04 });
@@ -58,7 +60,17 @@ export function build(ctx) {
 
   // ------------------------------------------------------------------ road surface + gutters
   add(merge(flatShapes(roadShapes, 0, 8)), mAsphalt, 'road');
-  add(bandGeometry(ringsOf(roadShapes), 0.42, 0.004, 'in', 1), mGutter, 'gutter');
+  add(bandGeometry(ringsOf(roadShapes), T.data.hills ? 0.32 : 0.42, 0.004, 'in', 1), mGutter, 'gutter');
+  for (const r of T.data.hills ? T.roads.filter((road) => road.id === T.data.hills.startRoad) : []) {
+    const strip = (lo, hi, y) => {
+      // d m to the right of the road's direction, whichever way it runs (at(): the left normal)
+      const edge = (d) => r.pts.map(([x, z], i) => { const { nx, nz } = r.at(r.cum[i]); return [x - nx * d, z - nz * d]; });
+      return flatShapes([{ outer: [...edge(lo), ...edge(hi).reverse()], holes: [] }], y)[0];
+    };
+    const green = ctx.mat.toon('#498b68', { paint: 0.04 });
+    ctx.noOutline(add(strip(r.hw - .64, r.hw - .30, .009), green, 'green shoulder'));
+    ctx.noOutline(add(strip(r.hw - .72, r.hw - .63, .011), mPaint, 'edge line'));
+  }
 
   // ------------------------------------------------------------------ sidewalks (raised slab + kerb)
   const walkRings = ringsOf(walkShapes);

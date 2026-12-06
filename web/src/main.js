@@ -8,7 +8,7 @@ import { createRenderPipeline } from '../vendor/sakuragaoka/core/renderer.js';
 import { createSky } from '../vendor/sakuragaoka/core/sky.js';
 import { Player } from '../vendor/sakuragaoka/core/player.js';
 import { batchStatic } from '../vendor/sakuragaoka/core/batch2.js';
-import { loadTown } from './town.js';
+import { HILLS_MODULES, loadTown } from './town.js';
 import { installEgo, tagSemantics } from './ego.js';
 
 export const MODULES = ['ground', 'roads', 'houses', 'trees', 'signals', 'poles', 'guardrails'];
@@ -17,12 +17,14 @@ const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');
 const ONLY = params.get('only') ? params.get('only').split(',').map(s => s.trim()).filter(Boolean) : null;
 const SEED = params.get('town') || '1000';
+const HILLS = SEED === 'hills';
 const EGO = params.has('ego');                    // KeiSim ego-camera mode (src/ego.js)
 // road surface detailing (src/world/roaddeco.js): opt-in, the default "plain" is the look the KeiView-trained models know
 // (?roads=pave: only the kind of pavement of each road, src/world/pavement.js, without the signs and markings)
 const ROADS = ['detail', 'pave'].includes(params.get('roads')) ? params.get('roads') : 'plain';
 // wet roads after the rain (src/world/wetroad.js): opt-in with ?wet=1, works with either road look
 const WET = params.get('wet') === '1';
+if (HILLS && !EGO && !params.has('pilot')) params.set('pilot', 'mc');
 const PILOT = params.has('pilot');                // KeiPilot drives in the browser (src/pilot.js)
 const PILOT_MC = params.get('pilot') === 'mc';     // ... with the multi-camera model (two cameras, src/rig.js)
 const GALLERY = params.get('gallery');            // ?gallery=cars|people: models on a flat ground (src/gallery.js)
@@ -55,7 +57,7 @@ if (PILOT) {                                      // the intro board describes t
   set('#loadlabel', '読み込み中…');
 }
 const TDIR = (params.get('tdir') || 'towns').replace(/[^\w.-]/g, '');
-const TOWN_LABELS = { osm_sapporo: '札幌', osm_nishioi: '西大井' };       // real towns: the name on the intro board (others: the seed)
+const TOWN_LABELS = { hills: 'KeiView Hills', osm_sapporo: '札幌', osm_nishioi: '西大井' };       // real towns: the name on the intro board (others: the seed)
 const $ = (id) => document.getElementById(id);
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -81,7 +83,7 @@ renderer.info.autoReset = false;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 2500);
-const sunDir = new THREE.Vector3(...L.SUN_DIR).normalize();
+const sunDir = new THREE.Vector3(...(HILLS ? [-.67, .86, .57] : L.SUN_DIR)).normalize();
 const sky = createSky(scene, sunDir, quality);
 const pipeline = createRenderPipeline(renderer, quality);
 const audio = { start() {}, update() {}, loop: () => ({ setVolume() {}, setParam() {}, setPosition() {}, stop() {} }), play() {}, muted: true };
@@ -140,7 +142,7 @@ function setProgress(frac, label) {
   const bar = $('bar'); if (bar) bar.style.transform = `scaleX(${frac})`;
   const lab = $('loadlabel'); if (lab && label) lab.textContent = label;
 }
-const LABELS = { ground: '地面', roads: '道路と歩道', houses: '家並み', trees: '桜並木', signals: '信号機', poles: '電柱と電線',
+const LABELS = { ground: '地面', roads: '道路と歩道', hills: '坂の住宅街', houses: '家並み', trees: '桜並木', signals: '信号機', poles: '電柱と電線',
   roaddeco: '路面標示と道路の付属物', wetroad: '濡れた路面', pavement: '舗装', guardrails: 'ガードレール' };
 
 let town = null;
@@ -157,7 +159,9 @@ async function build() {
   const name = $('townname');
   if (name) name.textContent = TOWN_LABELS[SEED] || (curve ? (SEED.startsWith('curve_weak') ? '弱点のカーブ' : 'カーブ') : SEED.split('-')[0]);   // '1015-98782ab7': settings hash
   const real = !!(town.data && town.data.attribution);                      // a real town (keisim/realworld.py)
-  if (PILOT && real) {
+  if (PILOT && HILLS) {
+    $('townsum').innerHTML = '<p>一方通行の坂道から出発します。地図をクリックすると、KeiPilot が目的地までのルートを選んで走ります。</p>';
+  } else if (PILOT && real) {
     const kana = document.querySelector('#intro .kana'); if (kana) kana.textContent = 'KeiPilot · 実在の町';
     const sum = $('townsum');
     const about = {                                                        // per real town: where it is, what is special
@@ -212,7 +216,7 @@ async function build() {
   }
   await loadFonts();
   const looks = { plain: [], pave: ['pavement'], detail: ['roaddeco', 'pavement'] }[ROADS];
-  const base = MODULES.concat(looks, WET ? ['wetroad'] : []);
+  const base = HILLS ? HILLS_MODULES : MODULES.concat(looks, WET ? ['wetroad'] : []);
   const mods = EGO || PILOT ? base.concat(['actors']) : base;            // pilot: the surrounding traffic
   const list = ONLY ? mods.filter(m => ONLY.includes(m)).concat(ONLY.filter(m => !mods.includes(m))) : mods;
   let i = 0;
@@ -446,7 +450,7 @@ function wireMenus() {
     if (ROADS === 'detail') looks.detail = ['作り込み' + (WET ? '＋雨上がり' : ''), 'detail', WET];   // from the URL only
     lsel.innerHTML = Object.entries(looks).map(([v, [t]]) => `<option value="${v}">見た目: ${t}</option>`).join('');
     lsel.value = Object.keys(looks).find((k) => looks[k][1] === ROADS && looks[k][2] === WET);
-    rsel.after(lsel);
+    if (!HILLS) rsel.after(lsel);
     lsel.addEventListener('change', () => {
       const u = new URL(location.href), [, look, wet] = looks[lsel.value];
       if (look === 'plain') u.searchParams.delete('roads'); else u.searchParams.set('roads', look);
@@ -468,6 +472,17 @@ function wireMenus() {
   if (tsel && PILOT) for (const o of [...tsel.options]) if ('nopilot' in o.dataset) o.remove();
   // the single-camera model has never driven the big-junction towns with their people (data-mconly: docs/browser_peds.md B5)
   if (tsel && PILOT && !PILOT_MC) for (const o of [...tsel.options]) if ('mconly' in o.dataset && o.value !== SEED) o.remove();
-  if (tsel) { tsel.value = SEED; tsel.addEventListener('change', () => { const u = new URL(location.href); u.searchParams.set('town', tsel.value); location.href = u.toString(); }); }
+  // Hills is driven by KeiPilot Mc only (?town=hills turns the pilot on): not in the walk-through viewer's menu
+  if (tsel && !PILOT) for (const o of [...tsel.options]) if (o.value === 'hills' && o.value !== SEED) o.remove();
+  if (tsel) {
+    tsel.value = SEED;
+    tsel.addEventListener('change', () => {
+      const u = new URL(location.href);
+      u.searchParams.set('town', tsel.value);
+      if (PILOT_MC) u.searchParams.set('pilot', 'mc');
+      if (HILLS || tsel.value === 'hills') u.searchParams.delete('goal');
+      location.href = u.toString();
+    });
+  }
 }
 main();

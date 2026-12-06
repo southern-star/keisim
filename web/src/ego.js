@@ -213,6 +213,10 @@ export function installEgo({ ctx, renderer, scene, camera, pipeline, sky, sunDir
     camera.position.set(cx - ox, cz, -(cy - oy));
     camera.up.set(0, 1, 0);
     camera.lookAt(camera.position.x + fx, camera.position.y + fz, camera.position.z - fy);
+    if (T.data.hills) {
+      camera.position.y += T.elevation(camera.position.z);
+      camera.rotateOnWorldAxis(new THREE.Vector3(1, 0, 0), T.gradeAngle(camera.position.z));
+    }
     camera.updateMatrixWorld();
   }
 
