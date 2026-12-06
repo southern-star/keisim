@@ -328,7 +328,13 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   const gpu = want === 'webgpu' || !!adapter;
   const MB = (n) => (n / 1e6).toFixed(0);
   const mc = params.get('pilot') === 'mc';                  // the multi-camera demo
-  const bytes = await fetchModel(params.get('model') || (mc ? (params.get('recon') === 'model' ? 'models/keipilot_mc_depth.onnx' : 'models/keipilot_mc.onnx') : 'models/keipilot.onnx'),
+  // Resolve ReconView before choosing the model: Hills needs no depth weights even with ?recon=model.
+  let reconMode = ['oracle', 'model'].includes(params.get('recon')) ? params.get('recon') : null;
+  if (reconMode && T.data.hills) {
+    console.warn('[pilot] ?recon is not available on Hills: it assumes level ground');
+    reconMode = null;
+  }
+  const bytes = await fetchModel(params.get('model') || (mc ? (reconMode === 'model' ? 'models/keipilot_mc_depth.onnx' : 'models/keipilot_mc.onnx') : 'models/keipilot.onnx'),
     (got, total) => { status(`運転モデルを読み込み中… ${MB(got)}${total >= got ? ` / ${MB(total)}` : ''} MB`); if (total) progress(0.9 * got / total); });
   status('運転モデルを準備中…');
   // the model runs in a worker unless ?infer=main or the worker cannot start it
@@ -372,12 +378,14 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   const el = {};
   for (const e of hud.querySelectorAll('[data-k]')) el[e.dataset.k] = e;
   // the other demo (single camera <-> multi-camera) with the same town, if this site has its model
-  const other = new URL(location.href);
-  other.searchParams.set('pilot', rig ? '1' : 'mc');
-  other.searchParams.delete('model');
-  fetch(rig ? 'models/keipilot.onnx' : 'models/keipilot_mc.onnx', { method: 'HEAD' }).then((r) => {
-    if (r.ok) el.switch.innerHTML = `<a href="${other.href}">${rig ? '単眼 100° 版で走る' : 'マルチカメラ（Mc）版で走る'} →</a>`;
-  }).catch(() => {});
+  if (!T.data.hills) {
+    const other = new URL(location.href);
+    other.searchParams.set('pilot', rig ? '1' : 'mc');
+    other.searchParams.delete('model');
+    fetch(rig ? 'models/keipilot.onnx' : 'models/keipilot_mc.onnx', { method: 'HEAD' }).then((r) => {
+      if (r.ok) el.switch.innerHTML = `<a href="${other.href}">${rig ? '単眼 100° 版で走る' : 'マルチカメラ（Mc）版で走る'} →</a>`;
+    }).catch(() => {});
+  }
   const side = document.createElement('div');
   side.id = 'pilot-side';
   const CAMS_JA = { wide: '広角 180°（円筒）', narrow: '望遠 50°' };
@@ -619,12 +627,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   const rigW = rig ? Math.max(...views.map((v) => v.w)) : CAM.W, rigH = rig ? Math.max(...views.map((v) => v.h)) : CAM.H;
   if (needBuffer) needBuffer(rigW, rigH);                   // the camera images are drawn into the canvas: it must hold them
   // ReconView (?recon=oracle): with every model frame the same shots' depth, and from both a 3D view of its own
-  let reconMode = ['oracle', 'model'].includes(params.get('recon')) ? params.get('recon') : null;
   if (reconMode && !rig) console.warn('[pilot] ?recon needs the multi-camera model (?pilot=mc)');
-  if (reconMode && T.data.hills) {      // its 3D view, chase camera and car body all stand on level ground (src/recon.js)
-    console.warn('[pilot] ?recon is not available on Hills: it assumes level ground');
-    reconMode = null;
-  }
   if (reconMode === 'model' && !session.outputNames.includes('depth')) {
     console.warn('[pilot] ?recon=model needs a model with a depth output (models/keipilot_mc_depth.onnx)');
     reconMode = null;

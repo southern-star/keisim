@@ -24,7 +24,7 @@ const EGO = params.has('ego');                    // KeiSim ego-camera mode (src
 const ROADS = ['detail', 'pave'].includes(params.get('roads')) ? params.get('roads') : 'plain';
 // wet roads after the rain (src/world/wetroad.js): opt-in with ?wet=1, works with either road look
 const WET = params.get('wet') === '1';
-if (HILLS && !EGO && !params.has('pilot')) params.set('pilot', 'mc');
+if (HILLS && !EGO) params.set('pilot', 'mc');   // old links can still carry ?pilot=1
 const PILOT = params.has('pilot');                // KeiPilot drives in the browser (src/pilot.js)
 const PILOT_MC = params.get('pilot') === 'mc';     // ... with the multi-camera model (two cameras, src/rig.js)
 const GALLERY = params.get('gallery');            // ?gallery=cars|people: models on a flat ground (src/gallery.js)
