@@ -61,10 +61,10 @@ export function build(ctx) {
   // ------------------------------------------------------------------ road surface + gutters
   add(merge(flatShapes(roadShapes, 0, 8)), mAsphalt, 'road');
   add(bandGeometry(ringsOf(roadShapes), T.data.hills ? 0.32 : 0.42, 0.004, 'in', 1), mGutter, 'gutter');
-  if (T.data.hills) {
-    const r = T.roads.find((road) => road.id === T.data.hills.startRoad);
+  for (const r of T.data.hills ? T.roads.filter((road) => road.id === T.data.hills.startRoad) : []) {
     const strip = (lo, hi, y) => {
-      const edge = (d) => r.pts.map(([x, z]) => [x + d, z]);
+      // d m to the right of the road's direction, whichever way it runs (at(): the left normal)
+      const edge = (d) => r.pts.map(([x, z], i) => { const { nx, nz } = r.at(r.cum[i]); return [x - nx * d, z - nz * d]; });
       return flatShapes([{ outer: [...edge(lo), ...edge(hi).reverse()], holes: [] }], y)[0];
     };
     const green = ctx.mat.toon('#498b68', { paint: 0.04 });

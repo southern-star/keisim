@@ -112,6 +112,12 @@ export function prepareTown(data) {
   // Levels are specified in KeiSim northings. Keep the crossing streets level and ease
   // the grade in and out over 16 m so a camera never changes pitch at a seam.
   const levels = data.hills?.levels;
+  if (levels) {                // 10 m level at each line and a grade between: a closer pair would divide by zero below
+    if (!levels.length) throw new Error('hills.levels is empty');
+    for (let i = 1; i < levels.length; i++) {
+      if (!(levels[i][0] - levels[i - 1][0] > 20)) throw new Error(`hills.levels: level lines must be more than 20 m apart, south to north (${levels[i - 1][0]} m, ${levels[i][0]} m)`);
+    }
+  }
   T.elevation = levels ? (z) => {
     const y = oy - z;
     for (let i = 1; i < levels.length; i++) {

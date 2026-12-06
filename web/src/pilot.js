@@ -621,6 +621,10 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   // ReconView (?recon=oracle): with every model frame the same shots' depth, and from both a 3D view of its own
   let reconMode = ['oracle', 'model'].includes(params.get('recon')) ? params.get('recon') : null;
   if (reconMode && !rig) console.warn('[pilot] ?recon needs the multi-camera model (?pilot=mc)');
+  if (reconMode && T.data.hills) {      // its 3D view, chase camera and car body all stand on level ground (src/recon.js)
+    console.warn('[pilot] ?recon is not available on Hills: it assumes level ground');
+    reconMode = null;
+  }
   if (reconMode === 'model' && !session.outputNames.includes('depth')) {
     console.warn('[pilot] ?recon=model needs a model with a depth output (models/keipilot_mc_depth.onnx)');
     reconMode = null;

@@ -197,20 +197,31 @@ function streetFurniture(ctx, kit, road, concrete, dark, steel) {
     const offset = sign * (road.hw - .14);
     for (let s = .6; s < road.len; s += 1.2) {
       const joint = kit.box(.24, .008, .012, steel, point(s, offset, .012), [0, rot, 0]);
-      joint.castShadow = false;
+      joint.castShadow = false; joint.userData.semClass = 1;      // label image (src/ego.js SEM): road
       const slot = kit.box(.063, .012, .125, dark, point(s - .12, offset, .016), [0, rot, 0]);
-      slot.castShadow = false;
+      slot.castShadow = false; slot.userData.semClass = 1;
     }
   }
-  const side = road.id % 2 ? -1 : 1, edge = side * (road.hw + .12);
+  // Poles stand clear of the road surface, in line with the front walls, and where one would stand in front of a
+  // plot (its wall, or its stairs) it moves to the nearer boundary between that plot and the next.
+  const side = road.id % 2 ? -1 : 1, edge = side * (road.hw + .28);
   const count = Math.max(1, Math.round(road.len / 24));
+  const plots = T.buildings.filter((b) => b.road === road.id && b.side === side);
+  const stand = [];
   for (let i = 0; i <= count; i++) {
-    const s = 1 + (road.len - 2) * i / count;
-    kit.cyl(.107, .156, 9.1, concrete, point(s, edge, 4.55), null, 10);
-    for (const y of [6.05, 8.65]) kit.box(1.74, .085, .1, steel, point(s, edge, y), [0, rot, 0]);
-    kit.cyl(.225, .225, .72, steel, point(s, edge + .28, 7.05), null, 10);
+    let s = 1 + (road.len - 2) * i / count;
+    const b = plots.find((b) => Math.abs(s - b.s) < (b.l + .8) / 2);       // plots are l + 0.8 m apart (export_hills.py)
+    if (b) s = Math.min(road.len - 1, Math.max(1, b.s + Math.sign(s - b.s || 1) * (b.l + .8) / 2));
+    stand.push(s);
+  }
+  for (let i = 0; i <= count; i++) {
+    const s = stand[i];
+    const pole = [kit.cyl(.107, .156, 9.1, concrete, point(s, edge, 4.55), null, 10)];
+    for (const y of [6.05, 8.65]) pole.push(kit.box(1.74, .085, .1, steel, point(s, edge, y), [0, rot, 0]));
+    pole.push(kit.cyl(.225, .225, .72, steel, point(s, edge + .28, 7.05), null, 10));
+    for (const m of pole) m.userData.semClass = 7;                          // label image (src/ego.js SEM): pole
     if (i === count) continue;
-    const span = (road.len - 2) / count;
+    const span = stand[i + 1] - s;
     for (const [across, h] of [[-.70, 8.8], [0, 8.8], [.70, 8.8], [-.49, 6.2], [-.3, 6.13]]) {
       const pts = [];
       for (let j = 0; j <= 12; j++) {

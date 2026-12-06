@@ -12,6 +12,9 @@ from export_town import export_town
 from keisim.realworld import town_config
 from keisim.roadnet import RoadSpec, Town
 
+FACADE = (0, 21.6)      # the middle house at the head of the T, which export_hills turns to the cross street
+PATH = Path(__file__).resolve().parents[1] / "web/towns/town_hills.json"
+
 
 def make_hills():
     # Three level cross streets joined by hills. The uphill lane ends at a T,
@@ -38,7 +41,9 @@ def make_hills():
         yaw = math.atan2(tangent[1], tangent[0])
         normal = np.array([-tangent[1], tangent[0]])
         for side in (-1, 1):
-            margin = 12 if tangent[0] else 9
+            # A street's end plots start behind the backs of the plots on the lane it meets (that lane's half
+            # width, the deepest setback and the deepest house), so the plots at a corner never overlap.
+            margin = lane.half_width + 2.65 + 8.2 + .3 if tangent[0] else 9
             count = max(1, round((length - 2 * margin) / 9.1))
             span = (length - 2 * margin) / count
             for i in range(count):
@@ -49,7 +54,7 @@ def make_hills():
                 boxes.append(dict(x=centre[0], y=centre[1], yaw=yaw, l=span - .8,
                                   w=depth, h=rng.uniform(5.9, 6.9)))
     # Continue the frontage across the head of the T, where there is no side street.
-    for x, y, h in [(-8, 21.4, 6.2), (0, 21.6, 6.8), (8, 21.3, 6.1)]:
+    for x, y, h in [(-8, 21.4, 6.2), (*FACADE, 6.8), (8, 21.3, 6.1)]:
         boxes.append(dict(x=x, y=y, yaw=0., l=7.2, w=7., h=h))
     town = Town.from_graph(4701, cfg, nodes, roads, buildings=boxes, name="hills")
     town.extra_lots = False
@@ -57,15 +62,21 @@ def make_hills():
     return town
 
 
-if __name__ == "__main__":
+def export_hills():
+    """The town as web/towns/town_hills.json holds it (tests/test_realworld.py compares the two)."""
     data = export_town(make_hills(), walk=True)
     # The middle house fronts the cross street exactly at the junction, beyond
     # the cut ends of both road segments. Nearest-road matching picks the hill.
-    facade = next(b for b in data["buildings"] if b["x"] == 0 and b["y"] == 21.6)
-    cross = data["roads"][3]
+    away = lambda b: math.hypot(b["x"] - FACADE[0], b["y"] - FACADE[1])
+    facade = min(data["buildings"], key=away)
+    assert away(facade) < .05, "the house at the head of the T is missing"
+    cross = next(r for r in data["roads"] if (r["a"], r["b"]) == (3, 4))      # the street west of the T, by its nodes
     facade.update(road=cross["id"], s=-cross["center"][0][0], side=1, setback=2.4, gable=True)
     data["walk"]["max_peds"] = 8
     data["hills"] = {"levels": [[-90, 0], [12, 5.1], [90, 8.1]], "startRoad": 0}
     data["far_town"] = False
-    path = Path(__file__).resolve().parents[1] / "web/towns/town_hills.json"
-    path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    return data
+
+
+if __name__ == "__main__":
+    PATH.write_text(json.dumps(export_hills(), ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")

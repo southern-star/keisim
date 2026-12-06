@@ -89,7 +89,8 @@
   .hills-compact #pilot-hud .btns button { flex: 1; font-size: 12px; }
   .hills-compact #pilot-side canvas { width: min(14vw, 176px); height: auto; }
   .hills-compact #pilot-side figcaption, .hills-compact #pilot-map figcaption { color: white; text-shadow: 0 1px 3px #111; }
-  @media (min-width: 960px) { body.pilot.hills-compact #pilot-hud { top: calc(16px + env(safe-area-inset-top, 0px)); } }
+  /* beside the menus, where both fit with room to spare: at 960 px they are 1-10 px apart, depending on the font */
+  @media (min-width: 1000px) { body.pilot.hills-compact #pilot-hud { top: calc(16px + env(safe-area-inset-top, 0px)); } }
   @media (min-width: 761px) and (min-height: 501px) {
     .hills-compact #pilot-map canvas { width: 180px !important; height: 180px !important; }
   }

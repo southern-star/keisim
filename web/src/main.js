@@ -472,6 +472,8 @@ function wireMenus() {
   if (tsel && PILOT) for (const o of [...tsel.options]) if ('nopilot' in o.dataset) o.remove();
   // the single-camera model has never driven the big-junction towns with their people (data-mconly: docs/browser_peds.md B5)
   if (tsel && PILOT && !PILOT_MC) for (const o of [...tsel.options]) if ('mconly' in o.dataset && o.value !== SEED) o.remove();
+  // Hills is driven by KeiPilot Mc only (?town=hills turns the pilot on): not in the walk-through viewer's menu
+  if (tsel && !PILOT) for (const o of [...tsel.options]) if (o.value === 'hills' && o.value !== SEED) o.remove();
   if (tsel) {
     tsel.value = SEED;
     tsel.addEventListener('change', () => {
