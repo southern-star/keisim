@@ -233,7 +233,8 @@ export function build(ctx) {
         carRoot.add(s.g);
       }
       const [X, Z] = T.P([x, y]);
-      s.g.position.set(X, 0, Z);
+      s.g.position.set(X, T.elevation(Z), Z);
+      s.g.rotation.x = T.gradeAngle(Z);
       s.g.rotation.y = T.rotYOf(yaw);
       s.g.visible = true;
       const bk = brake ? 1 : 0;
@@ -285,7 +286,8 @@ export function build(ctx) {
         bikeRoot.add(s.g);
       }
       const [X, Z] = T.P([x, y]);
-      s.g.position.set(X, 0, Z);
+      s.g.position.set(X, T.elevation(Z), Z);
+      s.g.rotation.x = T.gradeAngle(Z);
       s.g.rotation.y = T.rotYOf(yaw);
       s.g.visible = true;
       s.pose(b.slice(18, 25));

@@ -5,6 +5,7 @@
 
 export const SURF = { terrain: 0, road: 1, sidewalk: 2, building: 3 };
 export const SIDEWALK_Y = 0.15;   // sidewalk slab height above the road (KeiSim itself is flat)
+export const HILLS_MODULES = ['roads', 'hills', 'signals'];
 
 export async function loadTown(url) {
   const res = await fetch(url);
@@ -108,7 +109,25 @@ export function prepareTown(data) {
   T.surfaceAt = (x, z) => { const k = cell(x, z); return k < 0 ? SURF.terrain : grid.cls[k]; };
   /** metres to the nearest road surface (0 on the road; large far away) */
   T.roadDist = (x, z) => { const k = cell(x, z); return k < 0 ? 99 : grid.dist[k]; };
-  T.heightAt = (x, z) => (T.surfaceAt(x, z) === SURF.sidewalk ? SIDEWALK_Y : 0);
+  // Levels are specified in KeiSim northings. Keep the crossing streets level and ease
+  // the grade in and out over 16 m so a camera never changes pitch at a seam.
+  const levels = data.hills?.levels;
+  T.elevation = levels ? (z) => {
+    const y = oy - z;
+    for (let i = 1; i < levels.length; i++) {
+      const [south, low] = levels[i - 1], [north, high] = levels[i];
+      if (y > north) continue;
+      const length = north - south - 20, ramp = Math.min(16, length / 2);
+      const u = Math.min(length, Math.max(0, y - south - 10));
+      const end = length - u;
+      const rise = u < ramp ? u * u / (2 * ramp)
+        : end < ramp ? length - ramp - end * end / (2 * ramp) : u - ramp / 2;
+      return low + (high - low) * rise / (length - ramp);
+    }
+    return levels[levels.length - 1][1];
+  } : () => 0;
+  T.gradeAngle = (z) => Math.atan((T.elevation(z - 1.3) - T.elevation(z + 1.3)) / 2.6);
+  T.heightAt = (x, z) => T.elevation(z) + (T.surfaceAt(x, z) === SURF.sidewalk ? SIDEWALK_Y : 0);
   /** is (x, z) on the road surface? Exact, from the exported road polygons (works without a canvas, unlike the grid
    *  of surfaceAt: tools/check.mjs) */
   T.onRoad = roadTest(data, P);

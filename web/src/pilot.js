@@ -360,7 +360,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   hud.innerHTML = `<div><b>KeiPilot</b> <span class="cams">${rig ? 'Mc · 広角 180° + 望遠 50°' : '単眼 100°'}</span> <span class="ep" data-k="ep"></span></div>
     <div class="switch" data-k="switch"></div>
     <div>速度 <b data-k="v">0</b> km/h　目標 <b data-k="t">–</b> km/h <span class="hold" data-k="hold"></span></div>
-    <div>信号 <b data-k="tl">–</b> <span data-k="tlp"></span></div>
+    <div class="signal">信号 <b data-k="tl">–</b> <span data-k="tlp"></span></div>
     <div>次の交差点 <b data-k="cmd">–</b> <span data-k="dist"></span></div>
     <div class="lc" data-k="lc"></div>
     <div class="goal" data-k="goal"></div>
@@ -388,6 +388,21 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     : names.map((n) => `<figure><canvas width="320" height="160"></canvas><figcaption>${n} 320×160</figcaption></figure>`).join('') +
       names.map((n) => `<figure><canvas width="80" height="40"></canvas><figcaption>${n}の領域分割</figcaption></figure>`).join('');
   if (rig) side.classList.add('rig');
+  if (T.data.hills) {
+    // Keep the navigation, both camera views and pause available while driving.
+    // Only the presentation changes. Both cameras and inference run in either view.
+    const details = document.createElement('button');
+    details.setAttribute('aria-controls', 'pilot-hud pilot-side');
+    const expand = (open) => {
+      document.body.classList.toggle('hills-compact', !open);
+      details.setAttribute('aria-expanded', String(open));
+      details.textContent = open ? '詳細を閉じる' : '運転の詳細';
+    };
+    expand(false);
+    details.addEventListener('click', () => expand(details.getAttribute('aria-expanded') !== 'true'));
+    hud.querySelector('.btns').appendChild(details);
+    for (const c of [...side.children].slice(K)) c.classList.add('segmentation');
+  }
   document.body.appendChild(side);
   const canvases = [...side.querySelectorAll('canvas')];
   const ins = canvases.slice(0, K).map((c) => { const g = c.getContext('2d'); return { g, img: g.createImageData(CAM.W, CAM.H) }; });
@@ -465,8 +480,19 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     camera.position.set(X, CAM.height, Z);
     camera.up.set(0, 1, 0);
     camera.lookAt(X + fx, CAM.height + fz, Z - fy);
+    alignWithRoad(Z);
+    ctx.player.position.set(X, T.elevation(Z), Z);
+  }
+
+  // Rotate all faces of the wide camera together, including their up vectors.
+  // Tilting each face about its own right axis would leave seams in the panorama.
+  const east = new THREE.Vector3(1, 0, 0);
+  function alignWithRoad(z) {
+    if (T.data.hills) {
+      camera.position.y += T.elevation(z);
+      camera.rotateOnWorldAxis(east, T.gradeAngle(z));
+    }
     camera.updateMatrixWorld();
-    ctx.player.position.set(X, 0, Z);
   }
 
   // ---------------------------------------------------------------- closed loop
@@ -666,7 +692,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     camera.position.set(X, p.pos[2], Z);
     camera.up.set(0, 1, 0);
     camera.lookAt(X + p.fwd[0], p.pos[2] + p.fwd[2], Z - p.fwd[1]);
-    camera.updateMatrixWorld();
+    alignWithRoad(Z);
     renderer.setViewport(0, 0, v.w / pr, v.h / pr);
     if (ctx.wires) ctx.wires.setResolution(v.w, v.h);
     v.pipe.render(scene, camera, sunDir, t, { shadows: first, leak: !v.face });
@@ -846,7 +872,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
 
   // ---------------------------------------------------------------- overlay
   const NEAR = 0.5;
-  const camPt = (x, y, h) => { const [X, Z] = T.P([x, y]); return new THREE.Vector3(X, h, Z).applyMatrix4(camera.matrixWorldInverse); };
+  const camPt = (x, y, h) => { const [X, Z] = T.P([x, y]); return new THREE.Vector3(X, h + T.elevation(Z), Z).applyMatrix4(camera.matrixWorldInverse); };
   const toPx = (p) => {
     const q = p.clone().applyMatrix4(camera.projectionMatrix);
     return [(q.x + 1) / 2 * overlay.width, (1 - q.y) / 2 * overlay.height];

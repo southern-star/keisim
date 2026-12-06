@@ -369,7 +369,8 @@ export function createNavigator(data, lanes = buildLanes(data)) {
   /** The route's lane changes: [{from, to (lane ids), s0, s1 (route arc lengths)}]. */
   const changes = () => path.segs.filter((g) => g.kind === 'change').map((g) => ({ from: g.from.id, to: g.to.id, s0: g.s0, s1: g.s1, ramp: g.from.kind === 'ramp' || g.to.kind === 'ramp' }));
 
-  const startLane = lanes.filter((L) => L.kind !== 'ramp').reduce((a, b) => (b.len > a.len ? b : a));
+  const startLane = (data.hills && lanes.find((L) => L.road === data.hills.startRoad && L.kind === 'road'))
+    || lanes.filter((L) => L.kind !== 'ramp').reduce((a, b) => (b.len > a.len ? b : a));
   // ramps (lane graph): the approach lanes they are entered from (keisim Town.ramps 'from')
   // (first the ones whose approach lane is long enough to start on: no junction before the diverge)
   const hasRamp = (L) => [...L.links.values()].some((k) => k.lane.kind === 'ramp');
@@ -382,7 +383,7 @@ export function createNavigator(data, lanes = buildLanes(data)) {
    *  the car does not pass another ramp's diverge first, then straight on if it can). */
   function start(ramp = null) {
     const rp = ramp === null || !ramps.length ? null : ramps[ramp % ramps.length];
-    if (!rp) return reset(startLane, startLane.len * 0.25);
+    if (!rp) return reset(startLane, data.hills ? 5 : startLane.len * 0.25);
     want.turn = null;
     const takeRamp = () => {                                // the ramp, from the approach lane (the route's last piece)
       const P = path.last, mv = laneMoves(P.lane, lowOn(P)).find((m) => m.ramp === rp.R && !m.pre);

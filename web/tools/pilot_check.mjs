@@ -18,6 +18,7 @@
 //                              [--ramp N]   (towns with ramps: start before ramp N; -1: the usual start)
 //                              [--frames DIR]   (a screenshot at every report: DIR/f0001.png, ...)
 //                              [--pilot mc]   (the multi-camera demo, models/keipilot_mc.onnx: ?pilot=mc)
+//                              [--goal X,Y]   (a destination in metres, e.g. --town hills --goal -63,12)
 //                              [--images DIR]   (the model's input images at every report: DIR/i0001_c0.png, ...)
 //                              [--realtime SEC]   (first let the page drive in real time for SEC s and print its speed:
 //                              frames per second, model calls per second, inference and model-frame times, town time
@@ -65,6 +66,7 @@ try {
   page.on('pageerror', (e) => console.log(`[pageerror] ${e.message}`));
   const q = new URLSearchParams({ pilot: args.pilot || '1', town, ...(args.ep ? { ep: args.ep } : {}), ...(args.tdir ? { tdir: args.tdir } : {}),
     ...(args.traffic ? { traffic: args.traffic } : {}), ...(args.cars ? { cars: args.cars } : {}),
+    ...(args.goal ? { goal: args.goal } : {}),
     ...(args.bikes ? { bikes: args.bikes } : {}), ...(args.parked ? { parked: args.parked } : {}),
     ...(args.roads ? { roads: args.roads } : {}), ...(args.wet ? { wet: args.wet } : {}),
     ...(args.model ? { model: args.model } : {}), ...(args.ort ? { ort: args.ort } : {}), ...(args.ramp ? { ramp: args.ramp } : {}),
