@@ -377,10 +377,31 @@ node tools/pilot_check.mjs --pilot mc --town curve_weak_w1 --sec 90   # headless
 - 推論は単眼版の約 2 倍、モデル用の描画は約 3 倍の重さです。判断が間に合わないときは、町の時間をゆっくり進めて待ちます（上の `?pace`）。
 - 安全層は、BrakeHold / RedHold に譲りのための YieldHold を加えたものです（`keipilot/agent.py`）。保持しているあいだ、HUD の目標速度の横に「（譲り待ち）」と出ます。
 - 12-03 から、RedHold は発進も止めます（`evaluate.py --start_hold` と同じ）。止まっていて、モデル自身が赤か黄と確か（0.8 以上）なら、目標速度に関係なく 0 にします。赤＋右矢印は、右折のときだけ進めます。`?starthold=0` で前の RedHold（徐行だけを止める）に戻せます。
-- HUD のリンクで、同じ町の単眼版（`?pilot=1`）と行き来できます。
+- HUD のリンクで、同じ町の単眼版（`?pilot=1`）と行き来できます。KeiView Hills は Mc 専用のため、切り替えリンクは表示されません。
 - 信号の出力 `tl_probs` は、v0.13 から 5 つ（赤・黄・青・なし・赤＋右矢印）です。HUD は 4 つでも 5 つでも表示します。
 - ONNX の画像の入力は `imgs`（1 × カメラの数 × 3 × 160 × 320）です。単眼のモデルは `img` で、どちらも同じ `src/pilot.js` で動きます。
 - ルートの入力のあるモデル（`train.py --route_input`）の ONNX には、`route`（1 × 24）の入力があります。`src/pilot.js` は、それがあるときだけルートの点と目的地までの距離を渡し、目的地で止めます（例 `?pilot=mc&model=models/keipilot_nav2.onnx`）。
+
+### KeiView Hills
+
+KeiPilot Mc の町メニューから「KeiView Hills · 坂の住宅街」を選ぶと、幅 4.9 m の一方通行から走り始めます。上の手順で v0.13.0 の `keipilot_mc.onnx` を置き、`web` で `node tools/serve.mjs` を実行すると、[坂を上って左折するルート](http://localhost:5174/?pilot=mc&town=hills&goal=-63,12)を開けます。
+
+![KeiPilot Mc の車載画面。左下に目的地と経路、右下に広角と望遠のカメラ映像](../docs/keiview_hills.png)
+
+左下の地図をクリックして目的地を変更できます。右クリックか長押しで解除します。操舵と加減速は KeiPilot が受け持ちます。v0.13.0 は到着後も走行を続けます。「運転の詳細」で推論時間、周辺交通、領域分割などを確認できます。
+
+Hills では `?pilot=1` を指定しても Mc で起動します。ReconView は平らな地面を前提にしているため、Hills では `recon=oracle` と `recon=model` を無視します。深度モデルの追加は不要です。
+
+最初の T 字路までの高低差は 5.1 m、上段の通りまでは 8.1 m です。路面、車、人、ナビの線、車載画面とモデルの両カメラが勾配に沿います。KeiSim の車両運動と経路探索は平面上で計算し、坂での重力や駆動力の変化は扱いません。
+
+町の再生成と確認はリポジトリのルートで実行します。経路テストは車を経路上で進めるもので、モデルの運転は最後のコマンドで別に確認します。
+
+```bash
+uv run scripts/export_hills.py
+node web/tools/check.mjs --town hills
+node web/tools/nav_check.mjs --towns town_hills --n 50
+node web/tools/pilot_check.mjs --pilot mc --town hills --goal -63,12 --sec 35
+```
 
 ## 構成
 
@@ -389,6 +410,8 @@ index.html, src/main.js     ブートストラップ（レンダラ・空・モ�
 src/town.js                 KeiSim → three.js 座標変換、路面グリッド（歩道の高さ・道路までの距離）、視点プリセット
 src/world/ground.js         地面
 src/world/roads.js          車道・側溝・縁石付き歩道・白線・横断歩道
+src/world/hills.js          坂に沿った宅地、戸建て、擁壁、外構、電柱・電線
+src/lib/grade.js            路面と路面標示を同じ高さで分割して勾配に合わせる処理
 src/world/houses.js         KeiSim の建物と追加区画 → 家 / マンション / 畑など（Sakuragaoka の家キットを使用）
 src/world/mansion.js        マンション生成器
 src/world/plots.js          畑・月極駐車場・空き地・公園

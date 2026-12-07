@@ -94,11 +94,18 @@ export function build(ctx) {
     return new THREE.ShapeGeometry(sh);
   };
   const gRim = tri(0.9), gRed = tri(0.75);
+  const stopText = T.data.hills && ctx.mat.toon('#ffffff', {
+    map: ctx.tex.draw(256, 96, (c) => {
+      c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = 'white';
+      c.font = '900 82px "Noto Sans JP", sans-serif'; c.fillText('止まれ', 128, 46);
+    }, { key: 'hills-stop' }), alphaTest: .45, paint: 0,
+  });
   for (const s of T.stopSigns || []) {
     const [px, pz] = s.poleP;
     const g0 = ctx.L.heightAt(px, pz);
     K.cyl(0.035, 0.035, s.z + 0.2, mPole, [px, g0 + (s.z + 0.2) / 2, pz], null, 8);
     const sign = K.group([px, g0 + s.z, pz], s.rotY);
+    if (stopText) ctx.noOutline(ctx.kit(sign).plane(.43, .16, stopText, [0, .067, .051]));
     for (const [geo, mat, z, ry] of [[gRim, mBack, 0.035, Math.PI], [gRim, mWhite, 0.04, 0], [gRed, mRed, 0.045, 0]]) {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(0, 0, z); m.rotation.y = ry;

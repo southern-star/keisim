@@ -2126,6 +2126,8 @@ KeiSim の閉ループ（モデルの入力の描画、制御器、車両モデ�
 カメラの近くの車は、軽トラや SUV など 8 車種の詳しい形で描きます（モデルの入力は学習のときと同じ簡易な形の車のままなので、再学習は要りません）。
 二段階の信号の町（town 1015, 1018）では、周りの車も KeiSim と同じ右折待ちのルールで走ります。
 
+[KeiView Hills](web/README.md#keiview-hills)（`?town=hills`）では、KeiPilot Mc が住宅街の坂道を走ります。左下の地図で目的地を選べます。
+
 ### KeiView の画像で KeiPilot を学習する
 
 ![学習前後の比較](docs/keiview_before_after.jpg)

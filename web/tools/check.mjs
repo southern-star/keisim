@@ -55,7 +55,7 @@ const THREE = await import('three');
 const L = await imp('vendor/sakuragaoka/world/layout.js');
 const { createContext } = await imp('vendor/sakuragaoka/core/ctx.js');
 const { batchStatic } = await imp('vendor/sakuragaoka/core/batch2.js');
-const { prepareTown } = await imp('src/town.js');
+const { HILLS_MODULES, prepareTown } = await imp('src/town.js');
 // module order as in src/main.js (not imported: main.js needs a real browser)
 const MODULES = JSON.parse(/export const MODULES = (\[[^\]]*\])/.exec(fs.readFileSync(path.join(root, 'src/main.js'), 'utf8'))[1].replace(/'/g, '"'));
 
@@ -66,13 +66,31 @@ const camera = new THREE.PerspectiveCamera(58, 16 / 9, 0.1, 2500);
 const audio = { start() {}, update() {}, loop: () => ({ setVolume() {}, setParam() {}, setPosition() {}, stop() {} }), play() {} };
 const quality = { name: 'high', pixelRatio: 1, msaa: 4, shadowMap: 4096, shadowSize: 75, petals: 1 };
 const ctx = createContext({ scene, camera, renderer: null, audio, quality, sunDir: new THREE.Vector3(...L.SUN_DIR).normalize() });
-ctx.sky = { sun: new THREE.DirectionalLight(), hemi: new THREE.HemisphereLight(), uniforms: {} };
+const { createSky } = await imp('vendor/sakuragaoka/core/sky.js');
+ctx.sky = createSky(scene, ctx.sunDir, quality);
 ctx.town = town;
 
 const triCount = (o) => { const g = o.geometry; if (!g || !g.attributes.position) return 0; return (g.index ? g.index.count / 3 : g.attributes.position.count / 3) * (o.isInstancedMesh ? o.count : 1); };
 let failed = false, total = 0;
+if (town.data.hills) {
+  const { default: assert } = await import('node:assert/strict');
+  const { createNavigator } = await imp('src/nav.js');
+  const nav = createNavigator(town.data), start = nav.start();
+  const [x, z] = town.P([start.x, start.y]);
+  assert(town.onRoad(x, z) && town.gradeAngle(z) > 0, 'Hills must start on the uphill road');
+  for (const [north, height] of town.data.hills.levels) {
+    const [, Z] = town.P([0, north]);
+    assert(Math.abs(town.elevation(Z) - height) < 1e-6);
+    assert(Math.abs(town.gradeAngle(Z)) < 1e-6, 'level cross street');
+  }
+  for (const [east, turn] of [[-63, 'left'], [63, 'right']]) {
+    assert(nav.setGoal([east, 12], () => {}));
+    assert.equal(nav.nextDecision().turn, turn);
+  }
+  log('Hills: uphill start, level junctions and both routes at the T OK');
+}
 log(`town ${seed}: ${town.data.summary}  (surface grid ${town.grid.ok ? 'rasterised' : 'stubbed: no canvas in node'})`);
-for (const name of names.length ? names : MODULES) {
+for (const name of names.length ? names : town.data.hills ? HILLS_MODULES : MODULES) {
   const before = new Set(); scene.traverse(o => before.add(o));
   const upd0 = ctx._updates.length, t0 = Date.now();
   let err = null;

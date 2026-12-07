@@ -238,6 +238,41 @@ def test_procedural_export_unchanged():
     assert export(1000) == ref
 
 
+def test_bundled_hills_export_unchanged():
+    """The bundled web/towns/town_hills.json (KeiView Hills, ?town=hills) must equal scripts/export_hills.py's export
+    (regenerate with `uv run scripts/export_hills.py`), and no two of its plots may overlap: neither the house boxes
+    nor the raised lots web/src/world/hills.js builds under them (0.66 m wider than the box, from the road's edge to
+    the back of the house)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+    from export_hills import PATH, export_hills
+    data = json.loads(json.dumps(export_hills()))
+    with open(PATH, encoding="utf-8") as f:
+        assert data == json.load(f)
+
+    def plot(b, wider, front):
+        u = np.array([math.cos(b["yaw"]), math.sin(b["yaw"])])
+        v = b["side"] * np.array([-u[1], u[0]])                             # from the road to the house
+        c = np.array([b["x"], b["y"]]) - v * front / 2
+        return np.array([c + i * (b["l"] + wider) / 2 * u + j * (b["w"] + front) / 2 * v
+                         for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+
+    def apart(p, q):                                                        # a separating axis among the edge normals
+        for quad in (p, q):
+            for k in range(4):
+                n = (quad[(k + 1) % 4] - quad[k])[::-1] * (-1, 1)
+                if (p @ n).max() <= (q @ n).min() + 1e-9 or (q @ n).max() <= (p @ n).min() + 1e-9:
+                    return True
+        return False
+
+    B = data["buildings"]
+    for wider, lots in ((0.0, False), (0.66, True)):
+        quads = [plot(b, wider, b["setback"] if lots else 0.0) for b in B]
+        for i in range(len(B)):
+            for j in range(i + 1, len(B)):
+                if math.hypot(B[i]["x"] - B[j]["x"], B[i]["y"] - B[j]["y"]) < 25:
+                    assert apart(quads[i], quads[j]), ("lots" if lots else "houses", i, j)
+
+
 def test_bundled_sapporo_export_unchanged():
     """The bundled real town web/towns/town_osm_sapporo.json (the browser demo's 札幌) must equal the export of the
     bundled OpenStreetMap extract data/osm/osm_sapporo.json with the current importer and rules, so the browser's

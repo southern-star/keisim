@@ -159,7 +159,8 @@ async function main() {
   const path = await import('node:path');
   const args = {};
   for (let i = 2; i < process.argv.length; i++) { const a = process.argv[i]; if (a.startsWith('--')) args[a.slice(2)] = process.argv[++i]; }
-  const dir = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'towns');
+  const { fileURLToPath } = await import('node:url');
+  const dir = fileURLToPath(new URL('../towns/', import.meta.url));
   const towns = (args.towns || 'town_1015-98782ab7,town_2002-8c5d282b,town_osm_sapporo,town_osm_nishioi').split(',');
   let bad = 0;
   for (const t of towns) {
@@ -176,4 +177,7 @@ async function main() {
   process.exit(bad ? 1 : 0);
 }
 
-if (typeof process !== 'undefined' && process.argv && import.meta.url === `file://${process.argv[1]}`) main();
+if (typeof process !== 'undefined' && process.argv?.[1]) {
+  const { pathToFileURL } = await import('node:url');
+  if (import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+}
