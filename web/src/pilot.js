@@ -437,13 +437,13 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   function flash(text) { msg = text; msgT = 4; }
   // the destination (src/nav.js setGoal): a click on the town map (src/navmap.js), or ?goal=x,y (KeiSim metres).
   // Route-input models stop there; one that drives GOAL.PAST m past it gets the way back to it (again).
-  // picked: the last destination chosen, also after the car has arrived there (nav.js then forgets it, unless the
-  // model stops at it); only clearing it on the map, or a pick with no way there, ends it (src/main.js: the town menu)
+  // The Hills town menu keeps the last successful pick even after arrival or a rejected click.
+  // Only a new destination or an explicit clear on the map changes it.
   let picked = null;
   function goTo(xy, again = false) {
     const over = () => { if (!goTo(xy, true)) flash('目的地を通り過ぎました'); };
     if (!nav.setGoal(xy, () => flash('目的地に着きました'), { stop: useRoute, onOvershoot: over })) {
-      if (!again) { picked = null; flash('そこへ行ける道がありません'); }
+      if (!again) flash('そこへ行ける道がありません');
       return false;
     }
     picked = [xy[0], xy[1]];
