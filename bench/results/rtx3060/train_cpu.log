@@ -1,0 +1,16 @@
+[run_script] train.py device=default amp=off
+camera rig wide_narrow: 2 camera(s)
+4000 frames from 10 shards, 17 episodes; train 3729 / val 271
+frames with light-decision inputs (counterfactual speeds): 3729
+frames with stand_m: 3729 / 3729
+frames with a previous frame: 0
+dropped 0 yellow frames labelled with an older rule
+dropped 0 frames after a stop, recorded before the 徐行 rule
+KeiView frames 0 / 3729; expected KeiView share per batch 0.00
+backbone init: random init | model_cfg: {'speed_input': True, 'aux_yield': True, 'mem_input': True, 'n_cams': 2, 'n_tl': 5}
+initialised from runs/keipilot_mc.pt 
+params: 15.10 M
+ep 0 it 0/60 path=0.054 speed=0.558 tl=0.000 seg=0.071 loss=0.647  8 img/s
+== ep 0 val loss=0.465 ADE=0.090m speedMAE=0.171 stop_acc=0.996 tl_acc=0.996 mIoU=0.845 speedMAE(no speed)=0.232 (179s)
+done. best val loss 0.4649464063538836
+MEMWATCH {"cmd": "uv run python bench/run_script.py scripts/train.py --data bench/data/collect_r1 --epochs 1 --bs 32 --workers 6 --max_iters 60 --speed_input --mem_input --aux_weight 0.5 --tl_visible --init runs/keipilot_mc.pt --device cpu --out bench/train_cpu", "exit": 0, "wall_s": 182.3478500843048, "sys_used_gb": 6.298946380615234, "anon_gb": 6.374519348144531, "tree_rss_gb": 20.266796112060547, "gpu_mem_gb": 0.1083984375, "procs": 12, "base_sys_used_gb": 4.921173095703125}
