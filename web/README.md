@@ -403,6 +403,22 @@ node web/tools/nav_check.mjs --towns town_hills --n 50
 node web/tools/pilot_check.mjs --pilot mc --town hills --goal -63,12 --sec 35
 ```
 
+### KeiView Hills 2 · 暮らしの坂
+
+KeiPilot Mc の町メニューの「KeiView Hills 2 · 暮らしの坂」か [Hills 2 の左折ルート](http://localhost:5174/?pilot=mc&town=hills2&goal=-63,12) から始めます。初代と同じ169区画に、庭付きの家、格子戸の木造住宅、瓦屋根の平屋、カーポートや青空駐車場のある家を混ぜました。初代と同じく Mc 専用で、ReconView は無効です。
+
+![坂を上る車から見た木塀と庭木、カーポートの軽自動車と自転車](../docs/keiview_hills2.png)
+
+両版の道路、歩行経路、標高、出発点は共通です。地図で目的地を選んでから町メニューで両版を切り替えると、選んだ目的地へ向けて坂の下から再出発します。敷地内の車と自転車はカメラに映る静止物で、走行中の周辺車や路上駐車の設定とは独立しています。
+
+`scripts/export_hills.py` が両方の町を生成します。建物の配置、道路へのはみ出し、ナビ、自動運転を次のコマンドで確認できます。
+
+```bash
+node web/tools/check.mjs --town hills2
+node web/tools/nav_check.mjs --towns town_hills,town_hills2 --n 50
+node web/tools/pilot_check.mjs --pilot mc --town hills2 --goal -63,12 --sec 36
+```
+
 ## 構成
 
 ```
@@ -411,6 +427,7 @@ src/town.js                 KeiSim → three.js 座標変換、路面グリッ�
 src/world/ground.js         地面
 src/world/roads.js          車道・側溝・縁石付き歩道・白線・横断歩道
 src/world/hills.js          坂に沿った宅地、戸建て、擁壁、外構、電柱・電線
+src/world/homes.js          Hills 2 の住宅、庭、敷地内の駐車場、駐輪
 src/lib/grade.js            路面と路面標示を同じ高さで分割して勾配に合わせる処理
 src/world/houses.js         KeiSim の建物と追加区画 → 家 / マンション / 畑など（Sakuragaoka の家キットを使用）
 src/world/mansion.js        マンション生成器

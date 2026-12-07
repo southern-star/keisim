@@ -161,7 +161,7 @@ export function build(ctx) {
       k.cyl(.223, .223, .03, steel, [unit - .10, ledge + .36, front + .46], [Math.PI / 2, 0, 0], 12);
     }
   }
-  for (const b of T.buildings) house(b);
+  for (const b of T.buildings) if (!b.home) house(b);
   for (const r of T.roads) streetFurniture(ctx, kit, r, concrete, trim, steel);
 
   // Close the sight lines beyond the outer junctions. These distant houses

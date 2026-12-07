@@ -4,6 +4,7 @@
 """
 import json
 import math
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,8 @@ from keisim.roadnet import RoadSpec, Town
 
 FACADE = (0, 21.6)      # the middle house at the head of the T, which export_hills turns to the cross street
 PATH = Path(__file__).resolve().parents[1] / "web/towns/town_hills.json"
+HILLS2_PATH = PATH.with_name("town_hills2.json")
+MIN_DEPTH = 4.5         # of a Hills 2 house with parking in front of it (m)
 
 
 def make_hills():
@@ -78,5 +81,59 @@ def export_hills():
     return data
 
 
+def varied_homes(original):
+    """Keep the road graph and lot boundaries. Move the fronts back within each parcel."""
+    data = deepcopy(original)
+    data["name"] = "hills2"
+    data["summary"] = data["summary"].replace("Town(hills,", "Town(hills2,")
+    data["hills"]["homes"] = True
+    rng = np.random.default_rng(2047)
+    # Both sides of the approach, south to north. Keep sight lines at the T.
+    # "garden@3.6" gives the front too, instead of drawing it: the third plot on the left was an open driveway, and
+    # beside it, 30 m up the hill, KeiPilot Mc v0.13.0 braked to walking pace in most runs of tools/pilot_check.mjs
+    # (seldom in real time). A written front leaves the random numbers of all the other plots as they were.
+    approach = ("garden carport timber terrace drive garden cottage garden terrace "
+                "timber cottage garden@3.6 garden terrace timber garden terrace terrace").split()
+    types = ["garden", "carport", "timber", "terrace", "drive", "cottage", "terrace"]
+    # The plots are picked by their road, side and place along it, not by their number in the list.
+    climb = sorted((b for b in data["buildings"] if b["road"] == data["hills"]["startRoad"]),
+                   key=lambda b: (b["side"], b["s"]))
+    assert len(climb) == len(approach), "the plots along the climb changed: lay its homes out again"
+    chosen = {id(b): kind for b, kind in zip(climb, approach)}
+    # Concentrate driveway cuts on the cross streets. The last 25 m of the
+    # one-way climb need a continuous edge so the T is easy to distinguish.
+    foot = next(r["id"] for r in data["roads"] if (r["a"], r["b"]) == (0, 1))      # the street west of the foot of the hill
+    south = sorted((b for b in data["buildings"] if (b["road"], b["side"]) == (foot, -1)), key=lambda b: b["s"])
+    cross_street = {id(south[0]): "carport", id(south[3]): "carport"}
+    for b in data["buildings"]:
+        kind = chosen.get(id(b)) or str(rng.choice(types))
+        kind = cross_street.get(id(b), kind)
+        kind, _, fixed = kind.partition("@")                                  # "kind@front", see approach
+        if b.get("gable"):
+            kind = "timber"
+        if kind == "terrace":
+            continue
+        b["home"] = kind
+        parking = kind in ("drive", "carport")
+        # Keep the original rear wall. The exported building box and its surface
+        # mask must follow the visible facade, including the lower single-storey homes.
+        # A house with parking stays MIN_DEPTH deep: on a shallow plot its rear wall moves back, never beyond the
+        # deepest plot make_hills lays out (setback 2.65 + depth 8.2), so the plots at the corners stay apart.
+        front = 5.35 if parking else float(fixed) if fixed else round(rng.uniform(3.05, 4.05), 2)
+        depth = max(b["w"] - (front - b["setback"]), MIN_DEPTH if parking else 0)
+        move = front + depth / 2 - b["setback"] - b["w"] / 2                  # of the centre, away from the road
+        b["x"] = round(b["x"] - math.sin(b["yaw"]) * b["side"] * move, 3)
+        b["y"] = round(b["y"] + math.cos(b["yaw"]) * b["side"] * move, 3)
+        b["w"] = round(depth, 2)
+        b["setback"] = front
+        if kind == "cottage":
+            b["h"] = round(rng.uniform(3.05, 3.55), 2)
+        if kind == "timber":
+            b["h"] = round(rng.uniform(5.25, 5.8), 2)
+    return data
+
+
 if __name__ == "__main__":
-    PATH.write_text(json.dumps(export_hills(), ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    hills = export_hills()
+    for path, town in [(PATH, hills), (HILLS2_PATH, varied_homes(hills))]:
+        path.write_text(json.dumps(town, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")

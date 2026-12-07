@@ -17,7 +17,8 @@ const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');
 const ONLY = params.get('only') ? params.get('only').split(',').map(s => s.trim()).filter(Boolean) : null;
 const SEED = params.get('town') || '1000';
-const HILLS = SEED === 'hills';
+const isHills = (town) => town === 'hills' || town === 'hills2';
+const HILLS = isHills(SEED);
 const EGO = params.has('ego');                    // KeiSim ego-camera mode (src/ego.js)
 // road surface detailing (src/world/roaddeco.js): opt-in, the default "plain" is the look the KeiView-trained models know
 // (?roads=pave: only the kind of pavement of each road, src/world/pavement.js, without the signs and markings)
@@ -57,7 +58,7 @@ if (PILOT) {                                      // the intro board describes t
   set('#loadlabel', '読み込み中…');
 }
 const TDIR = (params.get('tdir') || 'towns').replace(/[^\w.-]/g, '');
-const TOWN_LABELS = { hills: 'KeiView Hills', osm_sapporo: '札幌', osm_nishioi: '西大井' };       // real towns: the name on the intro board (others: the seed)
+const TOWN_LABELS = { hills: 'KeiView Hills', hills2: 'KeiView Hills 2', osm_sapporo: '札幌', osm_nishioi: '西大井' };
 const $ = (id) => document.getElementById(id);
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -142,7 +143,7 @@ function setProgress(frac, label) {
   const bar = $('bar'); if (bar) bar.style.transform = `scaleX(${frac})`;
   const lab = $('loadlabel'); if (lab && label) lab.textContent = label;
 }
-const LABELS = { ground: '地面', roads: '道路と歩道', hills: '坂の住宅街', houses: '家並み', trees: '桜並木', signals: '信号機', poles: '電柱と電線',
+const LABELS = { ground: '地面', roads: '道路と歩道', hills: '坂の住宅街', homes: '庭と家並み', houses: '家並み', trees: '桜並木', signals: '信号機', poles: '電柱と電線',
   roaddeco: '路面標示と道路の付属物', wetroad: '濡れた路面', pavement: '舗装', guardrails: 'ガードレール' };
 
 let town = null;
@@ -218,6 +219,7 @@ async function build() {
   const looks = { plain: [], pave: ['pavement'], detail: ['roaddeco', 'pavement'] }[ROADS];
   const base = HILLS ? HILLS_MODULES : MODULES.concat(looks, WET ? ['wetroad'] : []);
   const mods = EGO || PILOT ? base.concat(['actors']) : base;            // pilot: the surrounding traffic
+  if (town.data.hills?.homes) mods.push('homes');
   const list = ONLY ? mods.filter(m => ONLY.includes(m)).concat(ONLY.filter(m => !mods.includes(m))) : mods;
   let i = 0;
   for (const name of list) {
@@ -472,15 +474,22 @@ function wireMenus() {
   if (tsel && PILOT) for (const o of [...tsel.options]) if ('nopilot' in o.dataset) o.remove();
   // the single-camera model has never driven the big-junction towns with their people (data-mconly: docs/browser_peds.md B5)
   if (tsel && PILOT && !PILOT_MC) for (const o of [...tsel.options]) if ('mconly' in o.dataset && o.value !== SEED) o.remove();
-  // Hills is driven by KeiPilot Mc only (?town=hills turns the pilot on): not in the walk-through viewer's menu
-  if (tsel && !PILOT) for (const o of [...tsel.options]) if (o.value === 'hills' && o.value !== SEED) o.remove();
+  // Both Hills towns start KeiPilot Mc, so keep them out of the walk-through viewer.
+  if (tsel && !PILOT) for (const o of [...tsel.options]) if (isHills(o.value) && o.value !== SEED) o.remove();
   if (tsel) {
     tsel.value = SEED;
     tsel.addEventListener('change', () => {
       const u = new URL(location.href);
       u.searchParams.set('town', tsel.value);
       if (PILOT_MC) u.searchParams.set('pilot', 'mc');
-      if (HILLS || tsel.value === 'hills') u.searchParams.delete('goal');
+      if (HILLS && isHills(tsel.value)) {
+        // Both streetscapes share the graph. Carry over the actual map pick,
+        // including a changed or cleared goal, and drive it from the same start
+        // (also after the car has arrived: nav.goalInfo() is empty by then).
+        const xy = pilot?.picked();
+        if (xy) u.searchParams.set('goal', xy.join(','));
+        else u.searchParams.delete('goal');
+      } else if (HILLS || isHills(tsel.value)) u.searchParams.delete('goal');
       location.href = u.toString();
     });
   }

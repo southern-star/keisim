@@ -248,7 +248,30 @@ def test_bundled_hills_export_unchanged():
     data = json.loads(json.dumps(export_hills()))
     with open(PATH, encoding="utf-8") as f:
         assert data == json.load(f)
+    _assert_hills_plots_separate(data["buildings"])
 
+
+def test_bundled_hills2_export_unchanged():
+    """The two streetscapes share the road graph, walking routes, grade and number of plots."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
+    from export_hills import HILLS2_PATH, MIN_DEPTH, export_hills, varied_homes
+    original = export_hills()
+    with open(HILLS2_PATH, encoding="utf-8") as f:
+        data = json.load(f)
+    assert data == json.loads(json.dumps(varied_homes(original)))
+    assert len(data["buildings"]) == len(original["buildings"])
+    assert data["hills"] == {**original["hills"], "homes": True}
+    _assert_hills_plots_separate(data["buildings"])
+    # no driveway along the last 25 m of the climb (a continuous edge up to the T), and a house with parking in front
+    # of it is not a slab: at least MIN_DEPTH deep
+    parking = [b for b in data["buildings"] if b.get("home") in ("drive", "carport")]
+    climb = next(r for r in data["roads"] if r["id"] == data["hills"]["startRoad"])
+    length = sum(math.dist(p, q) for p, q in zip(climb["center"], climb["center"][1:]))
+    assert not [b for b in parking if b["road"] == climb["id"] and b["s"] + b["l"] / 2 > length - 25]
+    assert parking and min(b["w"] for b in parking) >= MIN_DEPTH
+
+
+def _assert_hills_plots_separate(buildings):
     def plot(b, wider, front):
         u = np.array([math.cos(b["yaw"]), math.sin(b["yaw"])])
         v = b["side"] * np.array([-u[1], u[0]])                             # from the road to the house
@@ -264,7 +287,7 @@ def test_bundled_hills_export_unchanged():
                     return True
         return False
 
-    B = data["buildings"]
+    B = buildings
     for wider, lots in ((0.0, False), (0.66, True)):
         quads = [plot(b, wider, b["setback"] if lots else 0.0) for b in B]
         for i in range(len(B)):

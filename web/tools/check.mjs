@@ -88,9 +88,22 @@ if (town.data.hills) {
     assert.equal(nav.nextDecision().turn, turn);
   }
   log('Hills: uphill start, level junctions and both routes at the T OK');
+  if (town.data.hills.homes) {
+    const original = JSON.parse(fs.readFileSync(path.join(root, tdir, 'town_hills.json'), 'utf8'));
+    for (const key of ['origin', 'roads', 'junctions', 'surfaces', 'walk', 'stop_signs', 'markings']) {
+      assert.deepEqual(town.data[key], original[key], 'Hills 2 must preserve ' + key);
+    }
+    const types = new Set(town.buildings.map((b) => b.home || 'terrace'));
+    for (const type of ['terrace', 'garden', 'carport', 'drive', 'timber', 'cottage']) assert(types.has(type), type);
+    for (const b of town.buildings) {
+      assert(b.w > 0 && b.l > 0 && b.h > 0);
+      if (b.home === 'drive' || b.home === 'carport') assert(b.setback >= 5.3 && b.w >= 4.5);   // room for the car, and no slab of a house
+    }
+  }
 }
 log(`town ${seed}: ${town.data.summary}  (surface grid ${town.grid.ok ? 'rasterised' : 'stubbed: no canvas in node'})`);
-for (const name of names.length ? names : town.data.hills ? HILLS_MODULES : MODULES) {
+const modules = town.data.hills?.homes ? [...HILLS_MODULES, 'actors', 'homes'] : town.data.hills ? HILLS_MODULES : MODULES;
+for (const name of names.length ? names : modules) {
   const before = new Set(); scene.traverse(o => before.add(o));
   const upd0 = ctx._updates.length, t0 = Date.now();
   let err = null;
@@ -110,6 +123,32 @@ for (const name of names.length ? names : town.data.hills ? HILLS_MODULES : MODU
   if (err) log('   build error:', err.stack.split('\n').slice(0, 6).join('\n   '));
   if (updErr) log('   update error:', updErr.stack.split('\n').slice(0, 6).join('\n   '));
   if (nan) failed = true;
+}
+if (ctx.services.homes && !ctx.services.actors) log('Hills 2: homes built without the actors module, no parked cars to check');
+else if (ctx.services.homes) {
+  const { default: assert } = await import('node:assert/strict');
+  const { parked, bicycles } = ctx.services.homes;
+  assert(parked.length && bicycles.length, 'Hills 2 needs parked cars and bicycles');
+  const boxes = [];
+  for (const group of [...parked, ...bicycles]) {
+    group.traverse((o) => { if (o.isMesh) assert.equal(o.userData.semClass, 11, 'parked vehicle label'); });
+    const box = new THREE.Box3().setFromObject(group, true);
+    const { min, max } = box;
+    for (const x of [min.x, max.x]) for (const z of [min.z, max.z]) {
+      assert(!town.onRoad(x, z), 'parked vehicle extends onto the road');
+    }
+    assert(!boxes.some((other) => box.intersectsBox(other)), 'parked vehicles overlap');
+    boxes.push(box);
+    // ... nor into what else stands on its lot (walls, posts, the house's fittings): boxes more than 3 cm into each other
+    for (const part of group.parent.children) {
+      if (part === group || parked.includes(part) || bicycles.includes(part)) continue;
+      const other = new THREE.Box3().setFromObject(part, true);
+      if (other.isEmpty() || other.max.y < min.y + .15) continue;        // the pad, its lines, the wheel stops
+      const cut = box.clone().intersect(other).getSize(new THREE.Vector3());
+      assert(Math.min(cut.x, cut.y, cut.z) <= .03, 'a parked vehicle stands in another part of its lot');
+    }
+  }
+  log(`Hills 2: ${parked.length} parked cars, ${bicycles.length} bicycles, labels and clearance OK`);
 }
 try { const b = batchStatic(ctx.staticRoot, { mat: ctx.mat }); log(`batch: ${b.sources} static meshes -> ${b.merged}`); } catch (e) { failed = true; log('batch error:', e.stack.split('\n').slice(0, 4).join('\n  ')); }
 log(`total ${Math.round(total)} tris, colliders ${ctx.physics.count}`);

@@ -290,9 +290,10 @@ const _q = new THREE.Quaternion(), _e = new THREE.Euler();
  * One bicycle with its rider. cols: [frame, shirt, pants, skin] as THREE.Color; mat: a white vertex-coloured material.
  * Returns { g, fine, pose }: g faces local +Z with its origin on the ground under the middle of the bike; fine: the
  * meshes of thin wires (the caller hides them far from the camera); pose([roll, steer, crank, wheel, foot, look,
- * effort]) as Bicycles.scene gives them.
+ * effort]) as Bicycles.scene gives them. A parked bike only needs the frame colour,
+ * has no rider, and returns { g, fine } without a per-frame pose.
  */
-export function makeBike(ctx, mat, kind, h, cols, id) {
+export function makeBike(ctx, mat, kind, h, cols, id, { parked = false } = {}) {
   const fit = riderFit(kind, h), { sport, rw, hx, hz, leg, upper, fore, lt } = fit;
   const P = collector(mat), fine = [];
   const basket = !sport && (kind === 2 || id % 5 !== 2);
@@ -300,14 +301,14 @@ export function makeBike(ctx, mat, kind, h, cols, id) {
   addFrame(P, fit, kind, id, cols[0]);
   addFront(P, fit, kind, id, cols[0], basket);
   addCranks(P, fit);
-  addRider(P, fit, kind, id, cols[1], cols[2], cols[3]);
+  if (!parked) addRider(P, fit, kind, id, cols[1], cols[2], cols[3]);
 
   const grp = (parent, pos, sem) => { const o = new THREE.Group(); if (pos) o.position.copy(pos); if (sem !== undefined) o.userData.sem = sem; parent.add(o); return o; };
   const put = (parent, name, opts) => { const m = P.build(name, opts); if (m) parent.add(m); return m; };
   const thin = (parent, name) => { const m = put(parent, name, { shadow: false }); if (m) { ctx.noOutline(m); fine.push(m); } };
   const g = new THREE.Group();
   const lean = grp(g);
-  const bike = grp(lean, null, 11), rider = grp(lean, null, 12);
+  const bike = grp(lean, null, 11);
   put(bike, 'frame');
   const wheelR = grp(bike, V(-AXLE, 0, rw));
   const front = grp(bike, V(PIVOT[0], 0, PIVOT[1]));
@@ -322,6 +323,12 @@ export function makeBike(ctx, mat, kind, h, cols, id) {
   put(crankG, 'crank');
   const pedalR = grp(crankG, V(0, -PEDAL_Y, CRANK)), pedalL = grp(crankG, V(0, PEDAL_Y, -CRANK));
   put(pedalR, 'pedalR'); put(pedalL, 'pedalL');
+  if (parked) {
+    lean.rotation.z = .10;
+    front.rotation.y = -.22;
+    return { g, fine };
+  }
+  const rider = grp(lean, null, 12);
   put(rider, 'pelvis');
   const torso = grp(rider, V(hx, 0, hz));
   put(torso, 'torso');

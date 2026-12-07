@@ -19,6 +19,7 @@
 //                              [--frames DIR]   (a screenshot at every report: DIR/f0001.png, ...)
 //                              [--pilot mc]   (the multi-camera demo, models/keipilot_mc.onnx: ?pilot=mc)
 //                              [--goal X,Y]   (a destination in metres, e.g. --town hills --goal -63,12)
+//                              [--check-pick]   (Hills: check a rejected destination and explicit clear after the run)
 //                              [--images DIR]   (the model's input images at every report: DIR/i0001_c0.png, ...)
 //                              [--realtime SEC]   (first let the page drive in real time for SEC s and print its speed:
 //                              frames per second, model calls per second, inference and model-frame times, town time
@@ -127,6 +128,18 @@ try {
     if (args.eval) { const r = await page.evaluate(args.eval); if (r !== null && r !== undefined) console.log(JSON.stringify(r)); }
   }
   if (args.shot) { await page.screenshot({ path: args.shot }); console.log(`screenshot: ${args.shot}`); }
+  if (args['check-pick']) {
+    await page.evaluate(() => {
+      const p = window.__pilot;
+      if (!p.goTo([-63, 12])) throw new Error('Could not set the Hills destination');
+      if (p.goTo([42, -40])) throw new Error('Expected a point too far from any road');
+      const kept = (xy) => xy?.[0] === -63 && xy[1] === 12;
+      if (!kept(p.nav.goalInfo()?.xy) || !kept(p.picked())) throw new Error('Rejected pick lost the Hills destination');
+      document.querySelector('#pilot-map canvas').dispatchEvent(new MouseEvent('contextmenu'));
+      if (p.nav.goalInfo() || p.picked()) throw new Error('Cleared destination still present');
+    });
+    console.log('Hills: rejected pick retains the destination, clearing removes it');
+  }
 } finally {
   await browser.close();
   if (server) server.close();
