@@ -93,7 +93,8 @@ ctx.mergeActors = PILOT;                         // pilot: each car one mesh per
 ctx.carDetail = PILOT ? params.get('cardetail') !== '0' : params.get('cardetail') === '1';   // detailed cars near the camera
                                                  // (src/world/cars.js): pilot by default, ego mode only on request (tests)
 if (params.get('cardetail') === '2') ctx.carDetail = 2;   // the lofted cars of the redesign (src/world/cars2.js): on request
-ctx.pedDetail = params.get('peddetail') === '1';          // the detailed pedestrians near the camera (src/world/people.js): on request
+// Use walkers.js in the pilot view. ?peddetail=1 selects people.js, 0 keeps the basic figures.
+ctx.pedDetail = params.has('peddetail') ? params.get('peddetail') === '1' : (PILOT && ctx.carDetail ? 'walkers' : false);
 ctx.carShine = params.get('carshine') !== '0';            // the highlight band on their paint, unless ?carshine=0 (src/world/actors.js)
 ctx.carGlass = params.get('carglass') || 'clear';         // their glass: see-through 'clear' (default) or 'tint', or 'solid' as cars.js (src/world/carglass.js)
 window.__ctx = ctx; window.THREE = THREE;

@@ -2122,8 +2122,8 @@ cd web && node tools/serve.mjs                # http://localhost:5174/?town=1000
 `?pilot=1` を付けると、KeiPilot がブラウザの中でこの街を運転します（公開版: <https://southern-star.github.io/keisim/?pilot=1>）。
 KeiSim の閉ループ（モデルの入力の描画、制御器、車両モデル、安全層、ルートと目標点）を JavaScript に移したもので、
 推論は onnxruntime-web です（WebGPU なら 1 回 20〜40 ms、WASM なら 0.2〜0.35 秒）。
-周りの車は KeiSim の NPC を軽くしたもの（`web/src/traffic.js`）で、歩行者はいません。
-カメラの近くの車は、軽トラや SUV など 8 車種の詳しい形で描きます（モデルの入力は学習のときと同じ簡易な形の車のままなので、再学習は要りません）。
+周りの車は KeiSim の NPC を軽くしたもの（`web/src/traffic.js`）で、歩行経路のある街には歩行者もいます。
+カメラの近くの車は、軽トラや SUV など 11 車種の詳しい形で描きます（モデルの入力は学習のときと同じ簡易な形の車のままなので、再学習は要りません）。
 二段階の信号の町（town 1015, 1018）では、周りの車も KeiSim と同じ右折待ちのルールで走ります。
 
 [KeiView Hills](web/README.md#keiview-hills)（`?town=hills`）では、KeiPilot Mc が住宅街の坂道を走ります。左下の地図で目的地を選べます。

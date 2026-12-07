@@ -1,8 +1,8 @@
 // 車 (detailed) — Japanese street cars in KeiView's cel style, for the views people look at (src/world/actors.js
 // shows them near the camera when ctx.carDetail is on; the KeiPilot model frame keeps the plain cars it was
 // trained on). Every body is a side profile extruded across the width with rounded edges: a lower body up to the
-// belt line and a greenhouse of dark tinted glass. The type follows the size KeiSim gives a car (and, for kei
-// trucks, its colour): kei tall wagon, kei hatch, kei truck, compact, sedan, SUV, minivan, small truck. Models face
+// belt line and a greenhouse of tinted glass. Dimensions select a passenger or commercial silhouette;
+// body colour also influences the choice of kei truck. Models face
 // local +Z with their origin on the ground at the centre, like actors.js.
 import * as THREE from 'three';
 
@@ -17,7 +17,7 @@ function profileBody(pts, w, r) {
   const shape = new THREE.Shape(pts.map(([z, y]) => new THREE.Vector2(cz + (z - cz) * kz, cy + (y - cy) * ky)));
   const g = new THREE.ExtrudeGeometry(shape, {
     depth: Math.max(0.01, w - 2 * r), bevelEnabled: r > 0, bevelThickness: r, bevelSize: bs,
-    bevelSegments: 3, curveSegments: 4,
+    bevelSegments: 3, curveSegments: 4, steps: 6,
   });
   g.rotateY(-Math.PI / 2);                    // shape x -> +z (forward), extrusion -> -x
   g.translate((w - 2 * r) / 2, 0, 0);          // centre the width
@@ -66,6 +66,16 @@ export function carType(kind, L, W, H, rgb = [0, 0, 0]) {
   return L < 4.35 ? 'compact' : 'sedan';
 }
 
+// Keep the eight shared size classes stable for cars2.js and the car gallery.
+// This model adds three shapes within those same classes.
+function bodyStyle(base, L, H) {
+  const pick = variant(L, H);
+  if ((base === 'keihatch' || base === 'keiwagon') && H <= 1.70 && pick > 0.66) return 'retro';
+  if (base !== 'sedan') return base;
+  if (pick < 0.32) return 'estate';
+  return pick > 0.70 ? 'fastback' : 'sedan';
+}
+
 /** Key points of a body type for a car of L x H: lower body profile (to the belt line), greenhouse [windscreen base,
  *  windscreen top, rear glass top, rear glass base], ground clearance, wheel radius, axles, door lengths [front, rear],
  *  and the styling: sliding rear doors, front quarter glass, rear hatch, tail lamps, wheels, SUV cladding and rails. */
@@ -82,13 +92,14 @@ function design(type, L, H) {
         green: [[hl - 0.55, belt], [hl - 0.95, H - 0.04], [-hl + 0.1, H - 0.04], [-hl + 0.02, belt]],
       };
     }
-    case 'keihatch': {                          // Wagon R / Alto style: short hood, steep hatch
+    case 'retro':
+    case 'keihatch': {                          // Short hood, steep hatch; the retro roof is flatter and longer.
       const gc = 0.17, belt = H * 0.58;
       return {
         gc, wr: 0.27, axF: hl - 0.6, axR: -hl + 0.55, doors: [0.9, 0.75], hatch: true, tail: 'wrap', rim: 'cap',
         body: [[-hl, gc + 0.1], [-hl + 0.05, gc], [hl - 0.1, gc], [hl, gc + 0.16], [hl - 0.04, belt - 0.15], [hl - 0.5, belt - 0.02],
           [hl - 0.8, belt], [-hl + 0.06, belt], [-hl, belt - 0.12]],
-        green: [[hl - 0.8, belt], [hl - 1.4, H - 0.03], [-hl + 0.3, H - 0.03], [-hl + 0.06, belt]],
+        green: [[hl - 0.8, belt], [hl - (type === 'retro' ? 1.09 : 1.4), H - 0.03], [-hl + 0.3, H - 0.03], [-hl + 0.06, belt]],
       };
     }
     case 'compact': {                           // Fit / Yaris style hatchback
@@ -100,13 +111,18 @@ function design(type, L, H) {
         green: [[hl - 1.0, belt], [hl - 1.8, H - 0.03], [-hl + 0.45, H - 0.03], [-hl + 0.12, belt]],
       };
     }
-    case 'sedan': {                             // Corolla style: hood, raked glass, short trunk deck
+    case 'estate':
+    case 'fastback':
+    case 'sedan': {                             // Shared platform; different roof, rear glass and luggage compartment.
       const gc = 0.17, belt = H * 0.62;
+      const estate = type === 'estate', fast = type === 'fastback';
+      const rearBase = -hl + (estate ? 0.09 : fast ? 0.28 : 0.95);
       return {
-        gc, wr: 0.31, axF: hl - 0.85, axR: -hl + 0.95, doors: [1.05, 0.9], tail: 'wrap', rim: 'alloy',
+        gc, wr: 0.31, axF: hl - 0.85, axR: -hl + 0.95, doors: [1.05, 0.9], tail: fast ? 'slim' : 'wrap', rim: 'alloy',
+        hatch: estate || fast, rails: estate,
         body: [[-hl, gc + 0.14], [-hl + 0.08, gc], [hl - 0.12, gc], [hl, gc + 0.2], [hl - 0.06, belt - 0.16], [hl - 0.75, belt - 0.02],
-          [hl - 1.15, belt], [-hl + 1.0, belt], [-hl + 0.15, belt + 0.03], [-hl, belt - 0.1]],
-        green: [[hl - 1.15, belt], [hl - 2.0, H - 0.03], [-hl + 1.6, H - 0.03], [-hl + 0.95, belt]],
+          [hl - 1.15, belt], [rearBase, belt], [-hl + 0.05, belt - 0.03], [-hl, belt - 0.1]],
+        green: [[hl - 1.15, belt], [hl - 2.0, H - 0.04], [-hl + (estate ? 0.42 : fast ? 1.83 : 1.6), H - 0.04], [rearBase, belt]],
       };
     }
     case 'suv': {                               // RAV4 / CX-5 style: high ground clearance, big wheels, black cladding
@@ -136,7 +152,7 @@ function design(type, L, H) {
 function kit(parts) {
   const add = (g, m) => { parts.push([g, m]); return g; };
   const box = (w, h, d, m, x, y, z, ry = 0) => {
-    const g = new THREE.BoxGeometry(w, h, d);
+    const g = new THREE.BoxGeometry(w, h, d, w > 0.5 ? 6 : 1);
     if (ry) g.rotateY(ry);
     g.translate(x, y, z);
     return add(g, m);
@@ -158,16 +174,16 @@ function kit(parts) {
       disc(r * 0.24, 0.02, xf + s * 0.008, r, z, 'trim', 8);
       return;
     }
-    disc(r * 0.66, 0.012, xf, r, z, 'hub', 16);
-    if (style === 'cap') ring(s, r * 0.4, r * 0.46, xf + s * 0.008, r, z, 'trim');
-    else {
-      for (let k = 0; k < 5; k++) {
-        const th = k * Math.PI * 0.4 + 0.3;
-        const g = new THREE.BoxGeometry(0.008, r * 0.3, r * 0.17); g.rotateX(th);
-        g.translate(xf + s * 0.006, r + r * 0.42 * Math.cos(th), z + r * 0.42 * Math.sin(th)); add(g, 'trim');
-      }
+    disc(r * 0.69, 0.012, xf, r, z, 'trim', 20);
+    ring(s, r * 0.58, r * 0.70, xf + s * 0.01, r, z, 'hub', 2 * Math.PI, 20);
+    const spokes = style === 'cap' ? 8 : 6;
+    for (let i = 0; i < spokes; i++) {
+      const th = i * 2 * Math.PI / spokes;
+      const spoke = new THREE.BoxGeometry(.016, r * .47, r * (style === 'cap' ? .21 : .115));
+      spoke.translate(0, r * .37, 0).rotateX(th).translate(xf + s * .012, r, z);
+      add(spoke, 'hub');
     }
-    disc(r * 0.13, 0.016, xf + s * 0.006, r, z, 'trim', 8);
+    disc(r * 0.21, 0.025, xf + s * 0.022, r, z, 'hub', 12);
   }
   /** Straight strip of width wdt from (z0, y0) to (z1, y1) in the plane x, t thick across x: pillars, seams, mouldings. */
   function strip(x, z0, y0, z1, y1, wdt, m, t = 0.02) {
@@ -198,24 +214,52 @@ function kit(parts) {
  * braking). Geometries are in the car frame; actors.js merges them per material.
  */
 export function buildCar(kind, L, W, H, rgb) {
-  const type = carType(kind, L, W, H, rgb);
+  const type = bodyStyle(carType(kind, L, W, H, rgb), L, H);
   const parts = [], tails = [];
   const k = kit(parts);
   if (type === 'truck') buildTruck(L, W, H, k, tails);
   else if (type === 'keitruck') buildKeiTruck(L, W, H, k, tails);
-  else buildBody(design(type, L, H), L, W, k, tails);
+  else {
+    const d = design(type, L, H);
+    buildBody(type, d, L, W, k, tails);
+    // Pull the roof shoulders in, crown the roof/bonnet and sweep the bumper corners back.
+    // Shape the attached trim in the same coordinates so the lights, doors and glazing stay flush.
+    const belt = d.green[0][1], hw = W / 2, hl = L / 2;
+    function sculpt(geo) {
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        const upper = THREE.MathUtils.smoothstep(y, belt - .08, H);
+        const end = THREE.MathUtils.smoothstep(Math.abs(z), hl - .53, hl);
+        const shoulder = Math.min(1, (x / hw) ** 2);
+        const crown = (1 - shoulder) * THREE.MathUtils.smoothstep(y, belt - .25, belt);
+        p.setXYZ(i, x * (1 - .14 * upper - .026 * end), y + crown * (.027 + .034 * upper) - .061 * upper,
+          z - Math.sign(z) * .14 * end * shoulder);
+      }
+      geo.computeVertexNormals();
+    }
+    for (const [geo] of parts) sculpt(geo);
+    for (const geo of tails) sculpt(geo);
+  }
   return { type, parts, tails };
 }
 
-function buildBody(d, L, W, k, tails) {
+function buildBody(type, d, L, W, k, tails) {
   const hl = L / 2, hw = W / 2, gw = W - 0.16, ra = d.wr + 0.05;
   const [[wsBot, belt], [wsTop, yTop], [rearTop], [rearBot]] = d.green;
   // lower body with the wheel arches cut out of its bottom edge (profile points 1 -> 2 run rear to front)
   k.add(profileBody([d.body[0], d.body[1], ...arch(d.axR, d.wr, ra, d.gc), ...arch(d.axF, d.wr, ra, d.gc), ...d.body.slice(2)], W, 0.1), 'body');
   // greenhouse, narrower than the body (tumblehome): tinted glass over a dark interior, under a body-coloured roof
   k.add(profileBody(d.green, gw, 0.07), 'glass');
-  k.add(profileBody(d.green.map(([z, y]) => [z, y - 0.02]), gw - 0.1, 0.04), 'interior');
-  k.add(profileBody([[wsTop + 0.02, yTop - 0.06], [wsTop, yTop + 0.015], [rearTop, yTop + 0.015], [rearTop + 0.02, yTop - 0.06]], gw + 0.01, 0.02), 'body');
+  k.box(gw - 0.14, 0.05, wsBot - rearBot - 0.12, 'interior', 0, belt, (wsBot + rearBot) / 2);
+  k.box(gw - 0.19, 0.09, 0.29, 'interior', 0, belt + 0.04, wsBot - 0.32);
+  for (const s of [-1, 1]) {
+    const x = s * gw * 0.245, seatZ = wsTop - 0.31;
+    k.box(gw * 0.29, (yTop - belt) * 0.47, 0.15, 'interior', x, belt + (yTop - belt) * 0.22, seatZ);
+    k.box(0.18, (yTop - belt) * 0.23, 0.12, 'interior', x, belt + (yTop - belt) * 0.54, seatZ - 0.02);
+  }
+  const roof = type === 'retro' ? 'ivory' : 'body';
+  k.add(profileBody([[wsTop + 0.02, yTop - 0.06], [wsTop, yTop + 0.015], [rearTop, yTop + 0.015], [rearTop + 0.02, yTop - 0.06]], gw + 0.01, 0.02), roof);
 
   // window frames: body-coloured A and C pillars on the sides and on the edges of the windscreen and rear glass,
   // black B pillar and door sashes, a black moulding along the bottom of the side glass
@@ -244,7 +288,9 @@ function buildBody(d, L, W, k, tails) {
     k.box(0.012, 0.03, 0.15, 'trim', s * (hw + 0.006), belt - 0.1, d.slide ? zb - 0.14 : zr + 0.16);
     if (d.slide) k.strip(s * (hw + 0.004), -hl + 0.15, belt - 0.07, zr - 0.02, belt - 0.07, 0.02, 'trim', 0.01);   // door rail
     const zm = d.quarterF ? zf - 0.1 : wsBot - 0.06;
-    k.box(0.06, 0.09, 0.16, 'body', s * (hw + 0.05), belt + 0.07, zm);
+    k.add(new THREE.SphereGeometry(1, 12, 8).scale(.102, .058, .074)
+      .translate(s * (hw + 0.06), belt + 0.08, zm), 'body');
+    k.box(.135, .063, .012, 'hub', s * (hw + .063), belt + .079, zm - .052);
     k.box(0.1, 0.035, 0.07, 'trim', s * (hw - 0.01), belt + 0.03, zm);
     for (const z of [d.axF, d.axR]) {
       k.wheel(s, s * (hw - 0.16), z, d.wr, 0.2, d.rim);
@@ -262,20 +308,38 @@ function buildBody(d, L, W, k, tails) {
 
   // front: grille, headlamps, lower intake, plate
   const yHood = d.body[4][1];
-  k.box(W * 0.42, 0.11, 0.05, 'trim', 0, yHood - 0.09, hl - 0.02);
-  k.box(W * 0.5, 0.09, 0.05, 'trim', 0, d.gc + 0.22, hl - 0.01);
+  const round = type === 'retro', upright = type === 'keiwagon' || type === 'minivan';
+  const grilleWidth = W * (upright ? 0.55 : 0.42);
+  k.box(grilleWidth, upright ? 0.23 : 0.10, 0.055, 'trim', 0, yHood - 0.12, hl - 0.012);
+  for (const offset of (upright ? [-0.065, 0, 0.065] : [0])) {
+    k.box(grilleWidth * 0.95, 0.016, 0.017, 'hub', 0, yHood - 0.12 + offset, hl + 0.018);
+  }
+  k.box(W * (type === 'fastback' ? 0.82 : 0.56), 0.10, 0.05, 'trim', 0, d.gc + 0.17, hl - 0.01);
   if (d.clad) k.box(W - 0.2, 0.12, 0.06, 'trim', 0, d.gc + 0.1, hl - 0.06);
   for (const s of [-1, 1]) {
-    const head = new THREE.BoxGeometry(0.34, 0.1, 0.06); head.rotateY(s * 0.25); head.translate(s * (hw - 0.26), yHood - 0.06, hl - 0.03);
-    k.add(head, 'head');
+    const x = s * (hw - (round ? 0.21 : 0.25)), y = yHood - 0.08;
+    if (round) {
+      for (const [r, z, key] of [[0.133, hl - 0.026, 'trim'], [0.117, hl - 0.01, 'hub'], [0.086, hl + 0.009, 'head']]) {
+        k.add(new THREE.CylinderGeometry(r, r, 0.05, 20).rotateX(Math.PI / 2).translate(x, y, z), key);
+      }
+      k.box(.11, .028, .036, 'indicator', x, y - .16, hl + .003);
+    } else {
+      const height = upright ? 0.16 : 0.094;
+      k.box(0.38, height, 0.10, 'trim', x, y, hl - 0.035, s * 0.18);
+      k.box(0.31, 0.032, 0.025, 'head', x, y + height * 0.24, hl + 0.017, s * 0.18);
+      k.box(0.075, height * 0.55, 0.035, 'head', x + s * 0.10, y, hl + 0.005, s * 0.18);
+    }
   }
   const plate = L < 3.6 ? 'plateY' : 'plateW';
+  k.box(W * .88, .065, .088, round ? 'hub' : 'body', 0, d.gc + .13, hl - .015);
   k.box(0.34, 0.17, 0.02, plate, 0, d.gc + 0.26, hl + 0.012);
   // rear: tail lamps wrapping round the corners, high-mount stop lamp, valance, plate; hatchbacks a spoiler and wiper
   for (const s of [-1, 1]) {
     const [tw, th, tx, ty] = d.tail === 'tall' ? [0.13, 0.36, hw - 0.1, belt - 0.2]
       : d.tail === 'slim' ? [0.44, 0.085, hw - 0.23, belt - 0.07] : [0.32, 0.13, hw - 0.17, belt - 0.11];
     const g = new THREE.BoxGeometry(tw, th, 0.12); g.translate(s * tx, ty, -hl + 0.045); tails.push(g);
+    const sideLens = new THREE.BoxGeometry(.025, th * .60, .19);
+    sideLens.translate(s * (hw - .009), ty, -hl + .15); tails.push(sideLens);
   }
   const lr = Math.hypot(rearTop - rearBot, yTop - belt);
   tails.push(k.onFace(rear, 0, 0.3, 1 - 0.07 / lr, 0.04, 0.008));
@@ -283,6 +347,7 @@ function buildBody(d, L, W, k, tails) {
   k.box(W - 0.36, 0.012, 0.01, 'trim', 0, d.gc + 0.43, -hl - 0.003);                    // bumper / hatch seam
   if (d.clad) k.box(W - 0.2, 0.12, 0.06, 'trim', 0, d.gc + 0.1, -hl + 0.04);
   k.box(0.34, 0.17, 0.02, plate, 0, d.gc + 0.3, -hl - 0.012);
+  k.box(.24, .028, .027, 'hub', 0, belt - .16, -hl - .003);
   if (d.hatch) {
     k.box(gw - 0.06, 0.045, 0.16, 'body', 0, yTop - 0.005, rearTop - 0.05);
     k.add(k.onFace(rear, -0.06, 0.42, 0.14, 0.018, 0.01, 0.12), 'trim');
@@ -368,16 +433,37 @@ function buildTruck(L, W, H, k, tails) {
   k.box(0.33, 0.16, 0.02, 'plateW', 0, 0.5, -hl - 0.02);
 }
 
-/** Car window glass: dark tint that shows the sky where the pane faces up (windscreens, rear glass) and at grazing
- *  angles, with the diagonal highlight streaks of KeiView's window glass. Cached in M.cache as a 'glass|' material,
- *  like the vendor glass, so ego mode labels it. */
+// A small shared set of fictional number plates. Canvas text stays crisp up close and mipmaps away in traffic.
+export function numberPlate(M, yellow, length, height) {
+  const index = Math.floor(variant(length, height) * 32);
+  const key = 'plate|' + yellow + '|' + index;
+  if (M.cache.has(key)) return M.cache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 128;
+  const c = canvas.getContext('2d');
+  c.fillStyle = yellow ? '#edc656' : '#e7e7dd'; c.fillRect(0, 0, 256, 128);
+  c.fillStyle = yellow ? '#322f2b' : '#264536';
+  c.textAlign = 'center';
+  c.font = 'bold 25px sans-serif';
+  c.fillText('けい ' + (yellow ? 580 : 330), 128, 32);
+  const number = String(1037 + (index * 773) % 8701);
+  c.font = 'bold 65px sans-serif'; c.fillText(number.slice(0, 2) + '-' + number.slice(2), 145, 102);
+  c.font = '25px sans-serif'; c.fillText('さ', 30, 92);
+  for (const x of [30, 226]) { c.beginPath(); c.arc(x, 16, 4, 0, 2 * Math.PI); c.fill(); }
+  const map = new THREE.CanvasTexture(canvas); map.colorSpace = THREE.SRGBColorSpace;
+  const material = M.toon('#ffffff', { map, paint: 0 });
+  M.cache.set(key, material);
+  return material;
+}
+
+/** Car window glass: sky reflections on sloped panes and at grazing angles. The 'glass|' cache key lets ego mode label it. */
 export function carGlass(M) {
   const key = 'glass|car';
   if (M.cache.has(key)) return M.cache.get(key);
   const m = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
       uTint: { value: M.color('#1b2430') }, uSkyTop: { value: M.color(M.palette.skyMid) }, uSkyLow: { value: M.color('#e9eef2') },
-      uOpacity: { value: 0.8 },
+      uOpacity: { value: 0.64 },
     }]),
     vertexShader: /* glsl */`
       #include <common>
@@ -403,11 +489,7 @@ export function carGlass(M) {
         vec3 sky = mix(uSkyLow, uSkyTop, smoothstep(-0.1, 0.6, R.y));
         float k = 0.06 + 0.5 * fres + 0.5 * smoothstep(-0.05, 0.5, R.y);
         vec3 col = mix(uTint, sky, clamp(k, 0.0, 0.85));
-        float s = dot(vW, normalize(vec3(0.62, 0.78, 0.62))) * 0.9;
-        float band = abs(fract(s * 0.5) - 0.5);
-        float streak = smoothstep(0.035, 0.0, abs(band - 0.18)) * 0.9 + smoothstep(0.012, 0.0, abs(band - 0.25)) * 0.6;
-        col += vec3(1.0) * streak * 0.45;
-        gl_FragColor = vec4(col, clamp(uOpacity + fres * 0.3 + streak * 0.3, 0.0, 1.0));
+        gl_FragColor = vec4(col, uOpacity + fres * (1.0 - uOpacity));
         #include <fog_fragment>
       }`,
     transparent: true, depthWrite: false, fog: true,
