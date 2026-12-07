@@ -4,6 +4,7 @@
 """
 import json
 import math
+from copy import deepcopy
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +15,7 @@ from keisim.roadnet import RoadSpec, Town
 
 FACADE = (0, 21.6)      # the middle house at the head of the T, which export_hills turns to the cross street
 PATH = Path(__file__).resolve().parents[1] / "web/towns/town_hills.json"
+HILLS2_PATH = PATH.with_name("town_hills2.json")
 
 
 def make_hills():
@@ -78,5 +80,45 @@ def export_hills():
     return data
 
 
+def varied_homes(original):
+    """Keep the road graph and lot boundaries. Move the fronts back within each parcel."""
+    data = deepcopy(original)
+    data["name"] = "hills2"
+    data["summary"] = data["summary"].replace("Town(hills,", "Town(hills2,")
+    data["hills"]["homes"] = True
+    rng = np.random.default_rng(2047)
+    # Both sides of the approach, south to north. Keep sight lines at the T.
+    approach = ("garden carport timber terrace drive garden cottage garden terrace "
+                "timber cottage drive garden terrace timber garden terrace terrace").split()
+    types = ["garden", "carport", "timber", "terrace", "drive", "cottage", "terrace"]
+    # Concentrate driveway cuts on the cross streets. The last 25 m of the
+    # one-way climb need a continuous edge so the T is easy to distinguish.
+    cross_street = {18: "carport", 21: "carport"}
+    for i, b in enumerate(data["buildings"]):
+        kind = approach[i] if i < len(approach) else str(rng.choice(types))
+        kind = cross_street.get(i, kind)
+        if b.get("gable"):
+            kind = "timber"
+        if kind == "terrace":
+            continue
+        b["home"] = kind
+        parking = kind in ("drive", "carport")
+        # Keep the original rear wall. The exported building box and its surface
+        # mask must follow the visible facade, including the lower single-storey homes.
+        front = 5.35 if parking else round(rng.uniform(3.05, 4.05), 2)
+        shift = front - b["setback"]
+        b["x"] = round(b["x"] - math.sin(b["yaw"]) * b["side"] * shift / 2, 3)
+        b["y"] = round(b["y"] + math.cos(b["yaw"]) * b["side"] * shift / 2, 3)
+        b["w"] = round(b["w"] - shift, 2)
+        b["setback"] = front
+        if kind == "cottage":
+            b["h"] = round(rng.uniform(3.05, 3.55), 2)
+        if kind == "timber":
+            b["h"] = round(rng.uniform(5.25, 5.8), 2)
+    return data
+
+
 if __name__ == "__main__":
-    PATH.write_text(json.dumps(export_hills(), ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+    hills = export_hills()
+    for path, town in [(PATH, hills), (HILLS2_PATH, varied_homes(hills))]:
+        path.write_text(json.dumps(town, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
