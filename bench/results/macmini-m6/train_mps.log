@@ -1,0 +1,22 @@
+[run_script] train.py device=default amp=off
+camera rig wide_narrow: 2 camera(s)
+4000 frames from 10 shards, 17 episodes; train 3729 / val 271
+frames with light-decision inputs (counterfactual speeds): 3729
+frames with stand_m: 3729 / 3729
+frames with a previous frame: 0
+dropped 0 yellow frames labelled with an older rule
+dropped 0 frames after a stop, recorded before the 徐行 rule
+KeiView frames 0 / 3729; expected KeiView share per batch 0.00
+backbone init: random init | model_cfg: {'speed_input': True, 'aux_yield': True, 'mem_input': True, 'n_cams': 2, 'n_tl': 5}
+initialised from runs/keipilot_mc.pt 
+params: 15.10 M
+<repo>/.venv/lib/python3.12/site-packages/torch/utils/data/dataloader.py:1102: UserWarning: 'pin_memory' argument is set as true but not supported on MPS now, device pinned memory won't be used.
+  super().__init__(loader)
+scripts/train.py:338: UserWarning: CUDA is not available or torch_xla is imported. Disabling autocast.
+  with torch.autocast("cuda", dtype=torch.bfloat16):
+ep 0 it 0/60 path=0.054 speed=0.551 tl=0.000 seg=0.071 loss=0.640  2 img/s
+scripts/train.py:77: UserWarning: CUDA is not available or torch_xla is imported. Disabling autocast.
+  with torch.autocast("cuda", dtype=torch.bfloat16):
+== ep 0 val loss=0.454 ADE=0.086m speedMAE=0.195 stop_acc=0.993 tl_acc=0.996 mIoU=0.845 speedMAE(no speed)=0.252 (99s)
+done. best val loss 0.45375952905394495
+MEMWATCH {"cmd": "uv run python bench/run_script.py scripts/train.py --data bench/data/collect_r1 --epochs 1 --bs 32 --workers 6 --max_iters 60 --speed_input --mem_input --aux_weight 0.5 --tl_visible --init runs/keipilot_mc.pt --device mps --out bench/train_mps", "exit": 0, "wall_s": 132.04088401794434, "sys_used_gb": 12.361083984375, "anon_gb": 14.97711181640625, "tree_rss_gb": 6.4940338134765625, "gpu_mem_gb": null, "procs": 22, "base_sys_used_gb": 7.9182281494140625}

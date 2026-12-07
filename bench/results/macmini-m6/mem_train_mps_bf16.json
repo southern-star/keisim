@@ -1,0 +1,11 @@
+{
+ "cmd": "uv run python bench/run_script.py scripts/train.py --data bench/data/collect_r1 --epochs 1 --bs 32 --workers 6 --max_iters 60 --speed_input --mem_input --aux_weight 0.5 --tl_visible --init runs/keipilot_mc.pt --device mps --out bench/train_mps_bf16",
+ "exit": 0,
+ "wall_s": 127.75711512565613,
+ "sys_used_gb": 11.6368408203125,
+ "anon_gb": 14.591583251953125,
+ "tree_rss_gb": 6.9817657470703125,
+ "gpu_mem_gb": null,
+ "procs": 22,
+ "base_sys_used_gb": 8.387771606445312
+}

@@ -1,0 +1,76 @@
+==> [23:18:54] accelerator: cuda, workers: 10
+==> [23:18:54] 1 simulator speed
+sim: 279.2 steps/s (27.9x real time), runs [279.2 275.3 279.5]
+cam: 124.8 steps/s (12.5x real time), runs [125.4 124.  124.8]
+seg: 114.1 steps/s (11.4x real time), runs [114.  114.1 114.2]
+MEMWATCH {"cmd": "uv run python bench/sim_speed.py bench/results/rtx3060/sim.json --reps 3", "exit": 0, "wall_s": 24.238264799118042, "sys_used_gb": 0.42874908447265625, "anon_gb": 0.3968696594238281, "tree_rss_gb": 0.6421432495117188, "gpu_mem_gb": 0.0, "procs": 2, "base_sys_used_gb": 4.498020172119141}
+==> [23:19:18] 2 inference
+cpu {"agent_amp": false, "agent_plan_bs1": 25.871356978313997, "forward_bs1": 30.33239848446101, "forward_bs8": 165.16485100146383, "forward_bs32": 700.0484970049001}
+cuda {"agent_amp": true, "agent_plan_bs1": 7.1439240127801895, "forward_bs1": 4.968076013028622, "forward_bs1_bf16": 6.789047998609021, "forward_bs8": 12.988465488888323, "forward_bs8_bf16": 8.086994028417394, "forward_bs32": 44.37326799961738, "forward_bs32_bf16": 24.802222003927454}
+MEMWATCH {"cmd": "uv run python bench/bench_infer.py runs/keipilot_mc.pt bench/results/rtx3060/infer.json", "exit": 0, "wall_s": 49.495455741882324, "sys_used_gb": 1.4436607360839844, "anon_gb": 1.3201103210449219, "tree_rss_gb": 1.8983192443847656, "gpu_mem_gb": 0.7587890625, "procs": 2, "base_sys_used_gb": 4.514781951904297}
+==> [23:20:08] 3 training step (compute only)
+fp32: 171 ms/step, 187.4 samples/s (bs 32)
+bf16: 89 ms/step, 357.6 samples/s (bs 32)
+fp16: 83 ms/step, 385.2 samples/s (bs 32)
+==> [23:20:16] 4 collect run 1
+==> [23:20:59] 4 collect run 2
+==> [23:21:42] 4 collect run 3
+==> [23:22:26] 5 train.py cuda
+==> [23:22:47] 5 train.py cpu
+==> [23:25:49] 6 evaluate cuda
+==> [23:31:49] 6 evaluate cpu
+==> [23:50:36] 7 collect 40k
+==> [23:57:29] 7 train memory collect_r1
+==> [23:57:49] 7 train memory collect_r1_mmap
+==> [23:58:08] 7 train memory collect_40k
+==> [23:58:31] 7 train memory collect_40k_mmap
+in memory {"frames": 40000, "arrays_mb": 916.4920721054077, "kb_per_frame": 23.46219704589844, "pickled_mb": 916.7993288040161, "pickled_kb_per_frame": 23.47006281738281}
+--mmap {"frames": 40000, "arrays_mb": 7.972755432128906, "kb_per_frame": 0.2041025390625, "pickled_mb": 8.282856941223145, "pickled_kb_per_frame": 0.2120411376953125}
+==> [23:58:56] summary
+| | rtx3060 |
+|---|---|
+| machine | NVIDIA GeForce RTX 3060 |
+| CPU / RAM | Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz, 12 threads, 31 GB |
+| torch / accelerator | 2.14.0+cu130 / cuda |
+| sim: town generation (s) | 0.13 |
+| sim: textures+meshes (s) | 0.68 |
+| sim: no rendering (x real time) | 27.9 |
+| sim: RGB camera (x real time) | 12.5 |
+| sim: RGB + labels (steps/s) | 114 |
+| infer cpu: agent.plan bs1 (ms, fp32) | 25.9 |
+| infer cpu: forward bs1 fp32 (frames/s) | 33 |
+| infer cpu: forward bs8 fp32 (frames/s) | 48 |
+| infer cpu: forward bs32 fp32 (frames/s) | 46 |
+| infer cuda: agent.plan bs1 (ms, bf16) | 7.1 |
+| infer cuda: forward bs1 fp32 (frames/s) | 201 |
+| infer cuda: forward bs1 bf16 (frames/s) | 147 |
+| infer cuda: forward bs8 fp32 (frames/s) | 616 |
+| infer cuda: forward bs8 bf16 (frames/s) | 989 |
+| infer cuda: forward bs32 fp32 (frames/s) | 721 |
+| infer cuda: forward bs32 bf16 (frames/s) | 1290 |
+| train step cuda fp32, bs32 (ms) | 171 |
+| train step cuda bf16, bs32 (ms) | 89 |
+| train step cuda fp16, bs32 (ms) | 83 |
+| collect 4000 frames (s, median of 3) | 43.1 (93 frames/s) |
+| train.py cuda: s/iter (bs32, median) | 0.095 (336.9 samples/s) |
+| train.py cuda: val loss | 0.469 |
+| train.py cpu: s/iter (bs32, median) | 2.729 (11.7 samples/s) |
+| train.py cpu: val loss | 0.465 |
+| eval cuda: wall (s) | 357 (10.3x simulated time) |
+| eval cuda: success / DS | 20/20 / 1.000 |
+| eval cpu: wall (s) | 1125 (3.3x simulated time) |
+| eval cpu: success / DS | 20/20 / 1.000 |
+| memory eval_cpu (GB sys / anon, GPU) | 6.2 / 6.1, GPU 0.0 |
+| memory collect (GB sys / anon, GPU) | 1.8 / 1.9, GPU 0.0 |
+| memory eval_cuda (GB sys / anon, GPU) | 11.8 / 12.0, GPU 2.5 |
+| memory infer (GB sys / anon, GPU) | 1.4 / 1.3, GPU 0.8 |
+| memory scale_collect_40k (GB sys / anon, GPU) | 5.1 / 5.0, GPU 4.5 |
+| memory scale_collect_40k_mmap (GB sys / anon, GPU) | 3.9 / 3.9, GPU 4.5 |
+| memory scale_collect_r1 (GB sys / anon, GPU) | 4.0 / 3.6, GPU 4.5 |
+| memory scale_collect_r1_mmap (GB sys / anon, GPU) | 3.2 / 3.3, GPU 4.5 |
+| memory sim (GB sys / anon, GPU) | 0.4 / 0.4, GPU 0.0 |
+| memory train_cpu (GB sys / anon, GPU) | 6.3 / 6.4, GPU 0.1 |
+| memory train_cuda (GB sys / anon, GPU) | 3.2 / 2.8, GPU 4.2 |
+| dataset bytes per frame in memory / per worker (KB) | 23.5 / 23.5 |
+| dataset bytes per frame, --mmap (KB) | 0.20 / 0.21 |
+==> [23:58:56] done: bench/results/rtx3060/summary.md
