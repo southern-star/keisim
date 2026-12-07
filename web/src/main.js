@@ -484,8 +484,9 @@ function wireMenus() {
       if (PILOT_MC) u.searchParams.set('pilot', 'mc');
       if (HILLS && isHills(tsel.value)) {
         // Both streetscapes share the graph. Carry over the actual map pick,
-        // including a changed or cleared goal, and drive it from the same start.
-        const xy = pilot?.nav.goalInfo()?.xy;
+        // including a changed or cleared goal, and drive it from the same start
+        // (also after the car has arrived: nav.goalInfo() is empty by then).
+        const xy = pilot?.picked();
         if (xy) u.searchParams.set('goal', xy.join(','));
         else u.searchParams.delete('goal');
       } else if (HILLS || isHills(tsel.value)) u.searchParams.delete('goal');

@@ -105,11 +105,14 @@ export function build(ctx) {
 
   // A handful of unoccupied cars share geometry. They belong to the lots,
   // not the traffic simulator, and are labelled as vehicles in ego mode.
+  // Returns the car's footprint in the lot ({ back, half }: its rear end's z and half its width), null without a car:
+  // the car models come from the actors module (src/main.js builds it first; not with ?only=homes).
   function park(k, b, x, y, r) {
     const colors = [[167, 55, 48], [223, 225, 218], [83, 112, 135], [172, 179, 182],
       [215, 194, 156], [56, 65, 76], [136, 164, 150], [227, 226, 224]];
     const id = b.i === 1 ? 0 : r.int(1, colors.length - 1);
     const [L, W, H] = [[3.39, 1.47, 1.61], [3.38, 1.47, 1.77], [4.06, 1.7, 1.53], [4.41, 1.79, 1.5]][id % 4];
+    if (!ctx.services.actors) return null;
     if (!cache.has(id)) {
       const model = ctx.services.actors.detailModel(2, 0, L, W, H, colors[id], id,
         { driver: false, glass: 'solid', shine: false, type: id === 0 ? 'keihatch' : null });
@@ -121,6 +124,7 @@ export function build(ctx) {
     car.add(cache.get(id).clone());
     parked.push(car);
     for (const sign of [-1, 1]) k.box(.5, .105, .14, stone, [x + sign * W * .33, y + .053, z - L * .39]);
+    return { back: z - L / 2, half: W / 2 };
   }
 
   for (const b of T.buildings) {
@@ -139,6 +143,7 @@ export function build(ctx) {
     const mid = floor + b.h * .5, cz = front - d / 2;
     const wall = r.pick(plaster), beams = r.pick(boards), frame = old ? beams : r.pick([cream, metal, silver]);
     const tile = r.pick(tiles);
+    let car = null;                                   // the parked car's footprint (park)
 
     // A level garden or parking pad with a short ramp following the gutter.
     // Split the first metre into narrow strips so uphill corners meet the road.
@@ -153,8 +158,10 @@ export function build(ctx) {
     ramp.computeVertexNormals();
     const apron = k.mesh(ramp, slab);
     apron.castShadow = false; apron.userData.semClass = 4;
-    k.box(width, yard + .7, b.setback - lip, parking ? slab : stone,
+    const pad = k.box(width, yard + .7, b.setback - lip, parking ? slab : stone,
       [0, (yard - .7) / 2, (front - lip) / 2]);
+    // label image (src/ego.js SEM): a parking pad, its lines and the paving are terrain, like the lots of src/world/houses.js
+    if (parking) pad.userData.semClass = 4;
     k.box(w + .1, floor + .85, d, stone, [0, (floor - .85) / 2, cz]);
 
     if (parking) {
@@ -162,7 +169,7 @@ export function build(ctx) {
         const h = Math.max(yard + .08, edge(s * width / 2) + .08);
         k.box(.13, h + .55, b.setback - .12, stone, [s * (width / 2 - .065), (h - .55) / 2, (front - .12) / 2]);
       }
-      for (const s of [-1, 1]) k.box(.036, .012, 4.56, stone, [bay + s * 1.4, yard, -3]);
+      for (const s of [-1, 1]) k.box(.036, .012, 4.56, stone, [bay + s * 1.4, yard, -3]).userData.semClass = 4;
       if (b.home === 'carport') {
         const roofY = yard + 2.54;
         for (const dx of [-1.41, 1.41]) {
@@ -173,18 +180,20 @@ export function build(ctx) {
         for (let j = 0; j <= 6; j++) k.box(3.16, .083, .064, metal, [bay, roofY, -.40 - j * .805]);
       }
       if (b.i === 1 || b.i === 11 || r.chance(.67)) {
-        park(k, b, bay, yard + .012, r);
+        car = park(k, b, bay, yard + .012, r);
         if (b.i === 1 || b.i % 4 === 0) bicycle(k, 0, yard, -3.2, b.i);
       } else {
         bicycle(k, bay, yard, -2.63, b.i);
         pots(k, bay, yard, front + .48, r);
       }
-      for (const dx of [-.6, .6]) k.box(.38, .016, 3.34, stone, [door + dx, yard, -2.48]);
+      for (const dx of [-.6, .6]) k.box(.38, .016, 3.34, stone, [door + dx, yard, -2.48]).userData.semClass = 4;
       k.box(1.63, .17, .79, stone, [door, yard + .085, front + .49]);
       k.box(1.63, floor - yard, .53, slab, [door, (floor + yard) / 2, front + .24]);
       pots(k, door - side * 1.23, yard, -1.06, r);
     } else {
-      const gx = -side * width * .18, span = width * .59;
+      // the fence runs from the far end of the frontage and ends short of the stairs (it would reach into them on a
+      // plot under 6 m wide)
+      const end = Math.min(width * .115, Math.abs(door) - .82), span = end + width * .475, gx = side * (end - width * .475) / 2;
       k.box(width - .06, .044, b.setback - lip, lawn, [0, yard, (front - lip) / 2]).userData.semClass = 6;
       const fenceY = yard + (old ? .34 : .13);
       k.box(span, fenceY + .62, .19, stone, [gx, (fenceY - .62) / 2, -.32]);
@@ -200,14 +209,14 @@ export function build(ctx) {
           .52, r.pick(leaves), r.range(.95, 1.55));
       }
       tree(k, -side * width * .255, yard, -1.97, r, old);
-      pots(k, gx + side * 1.46, yard, -1.44, r);
+      pots(k, side * Math.min(side * gx + 1.46, Math.abs(door) - 1.12), yard, -1.44, r);      // clear of the path
       const street = edge(door), count = Math.max(2, Math.ceil((yard - street) / .18));
       for (let j = 0; j < count; j++) {
         const level = street + (yard - street) * (j + 1) / count;
         k.box(1.48, level + .5, 1.04 / count + .01, slab, [door, (level - .5) / 2, -.08 - (j + .5) * 1.04 / count]);
       }
       const step = (b.setback - lip) / 4;
-      for (let j = 0; j < 4; j++) k.box(1.14, .068, step - .055, slab, [door, yard + .034, -lip - (j + .5) * step]);
+      for (let j = 0; j < 4; j++) k.box(1.14, .068, step - .055, slab, [door, yard + .034, -lip - (j + .5) * step]).userData.semClass = 4;
       k.box(1.54, .19, .58, old ? beams : stone, [door, yard + .095, front + .3]);
     }
     const boxX = door + side * 1.05, mailbox = r.pick([metal, beams, paint('#9d4f40')]);
@@ -266,8 +275,12 @@ export function build(ctx) {
     }
     if (r.chance(.55)) {
       const unit = -side * (w / 2 - .54);
-      k.box(.83, .61, .36, cream, [unit, yard + .36, front + .31]);
-      k.cyl(.223, .223, .04, metal, [unit, yard + .36, front + .51], [Math.PI / 2, 0, 0], 12);
+      // the outdoor unit stands on the parking side: not where the parked car reaches it (the longest ones end 0.2 m
+      // from the wall)
+      if (!car || car.back > front + .57 || Math.abs(bay) + car.half < Math.abs(unit) - .47) {
+        k.box(.83, .61, .36, cream, [unit, yard + .36, front + .31]);
+        k.cyl(.223, .223, .04, metal, [unit, yard + .36, front + .51], [Math.PI / 2, 0, 0], 12);
+      }
     }
   }
 }

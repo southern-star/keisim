@@ -254,7 +254,7 @@ def test_bundled_hills_export_unchanged():
 def test_bundled_hills2_export_unchanged():
     """The two streetscapes share the road graph, walking routes, grade and number of plots."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts"))
-    from export_hills import HILLS2_PATH, export_hills, varied_homes
+    from export_hills import HILLS2_PATH, MIN_DEPTH, export_hills, varied_homes
     original = export_hills()
     with open(HILLS2_PATH, encoding="utf-8") as f:
         data = json.load(f)
@@ -262,6 +262,13 @@ def test_bundled_hills2_export_unchanged():
     assert len(data["buildings"]) == len(original["buildings"])
     assert data["hills"] == {**original["hills"], "homes": True}
     _assert_hills_plots_separate(data["buildings"])
+    # no driveway along the last 25 m of the climb (a continuous edge up to the T), and a house with parking in front
+    # of it is not a slab: at least MIN_DEPTH deep
+    parking = [b for b in data["buildings"] if b.get("home") in ("drive", "carport")]
+    climb = next(r for r in data["roads"] if r["id"] == data["hills"]["startRoad"])
+    length = sum(math.dist(p, q) for p, q in zip(climb["center"], climb["center"][1:]))
+    assert not [b for b in parking if b["road"] == climb["id"] and b["s"] + b["l"] / 2 > length - 25]
+    assert parking and min(b["w"] for b in parking) >= MIN_DEPTH
 
 
 def _assert_hills_plots_separate(buildings):

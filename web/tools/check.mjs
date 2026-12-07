@@ -97,7 +97,7 @@ if (town.data.hills) {
     for (const type of ['terrace', 'garden', 'carport', 'drive', 'timber', 'cottage']) assert(types.has(type), type);
     for (const b of town.buildings) {
       assert(b.w > 0 && b.l > 0 && b.h > 0);
-      if (b.home === 'drive' || b.home === 'carport') assert(b.setback >= 5.3);
+      if (b.home === 'drive' || b.home === 'carport') assert(b.setback >= 5.3 && b.w >= 4.5);   // room for the car, and no slab of a house
     }
   }
 }
@@ -124,7 +124,8 @@ for (const name of names.length ? names : modules) {
   if (updErr) log('   update error:', updErr.stack.split('\n').slice(0, 6).join('\n   '));
   if (nan) failed = true;
 }
-if (ctx.services.homes) {
+if (ctx.services.homes && !ctx.services.actors) log('Hills 2: homes built without the actors module, no parked cars to check');
+else if (ctx.services.homes) {
   const { default: assert } = await import('node:assert/strict');
   const { parked, bicycles } = ctx.services.homes;
   assert(parked.length && bicycles.length, 'Hills 2 needs parked cars and bicycles');
@@ -138,6 +139,14 @@ if (ctx.services.homes) {
     }
     assert(!boxes.some((other) => box.intersectsBox(other)), 'parked vehicles overlap');
     boxes.push(box);
+    // ... nor into what else stands on its lot (walls, posts, the house's fittings): boxes more than 3 cm into each other
+    for (const part of group.parent.children) {
+      if (part === group || parked.includes(part) || bicycles.includes(part)) continue;
+      const other = new THREE.Box3().setFromObject(part, true);
+      if (other.isEmpty() || other.max.y < min.y + .15) continue;        // the pad, its lines, the wheel stops
+      const cut = box.clone().intersect(other).getSize(new THREE.Vector3());
+      assert(Math.min(cut.x, cut.y, cut.z) <= .03, 'a parked vehicle stands in another part of its lot');
+    }
   }
   log(`Hills 2: ${parked.length} parked cars, ${bicycles.length} bicycles, labels and clearance OK`);
 }

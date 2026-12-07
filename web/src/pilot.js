@@ -437,18 +437,22 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   function flash(text) { msg = text; msgT = 4; }
   // the destination (src/nav.js setGoal): a click on the town map (src/navmap.js), or ?goal=x,y (KeiSim metres).
   // Route-input models stop there; one that drives GOAL.PAST m past it gets the way back to it (again).
+  // picked: the last destination chosen, also after the car has arrived there (nav.js then forgets it, unless the
+  // model stops at it); only clearing it on the map, or a pick with no way there, ends it (src/main.js: the town menu)
+  let picked = null;
   function goTo(xy, again = false) {
     const over = () => { if (!goTo(xy, true)) flash('目的地を通り過ぎました'); };
     if (!nav.setGoal(xy, () => flash('目的地に着きました'), { stop: useRoute, onOvershoot: over })) {
-      if (!again) flash('そこへ行ける道がありません');
+      if (!again) { picked = null; flash('そこへ行ける道がありません'); }
       return false;
     }
+    picked = [xy[0], xy[1]];
     const gi = nav.goalInfo();
     const what = gi && gi.left != null ? `目的地まで ${gi.left.toFixed(0)} m の道を選びました` : '目的地を決めました';
     flash(again ? `目的地を通り過ぎました — もう一度、${what}` : what);
     return true;
   }
-  const navMap = createNavMap(lanes, { onPick: goTo, onClear: () => { if (nav.goalInfo()) { nav.clearGoal(); flash('目的地を消しました'); } } });
+  const navMap = createNavMap(lanes, { onPick: goTo, onClear: () => { picked = null; if (nav.goalInfo()) { nav.clearGoal(); flash('目的地を消しました'); } } });
   document.body.appendChild(navMap.el);
   function ask(turn) {
     if (!nav.request(turn)) flash(`次の交差点は${TURN_JA[turn]}できません`);
@@ -1064,6 +1068,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     // the overlay's kind, or another one from now on ('line', 'band', 'swept': tests compare them in the same frame)
     overlay: (mode) => { if (OVERLAYS.includes(mode)) { overlayMode = mode; el.legend.innerHTML = LEGEND[mode]; } return overlayMode; },
     goTo,                                                   // a destination, as a click on the map (tests)
+    picked: () => picked,                                   // the last destination chosen, or null once cleared
     state: () => ({ car: { ...car }, plan, s: nav.s, inputs: nav.inputs(), goal: nav.goalInfo(), inferMs, nInfer, captureMs, readMs, captured, deviation, resets, t: ctx.time, standM, useStand,
       useRoute, routeIn,
       cams: K, yieldHold: !!yieldHold, holding: !!yieldHold && yieldHold.holding(), slow, pacing,
