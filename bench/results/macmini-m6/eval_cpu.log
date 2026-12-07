@@ -1,0 +1,38 @@
+[run_script] evaluate.py device=cpu amp=off
+town 1000 ep 9000:              success DS=1.00 RC=1.00 inf=[] (140s)
+town 1000 ep 9001:              success DS=1.00 RC=1.00 inf=[] (122s)
+town 1000 ep 9002:              success DS=1.00 RC=1.00 inf=[] (84s)
+town 1000 ep 9003:              success DS=1.00 RC=1.00 inf=[] (149s)
+town 1001 ep 9000:              success DS=1.00 RC=1.00 inf=[] (128s)
+town 1001 ep 9001:              success DS=1.00 RC=1.00 inf=[] (185s)
+town 1001 ep 9002:              success DS=1.00 RC=1.00 inf=[] (135s)
+town 1001 ep 9003:              success DS=1.00 RC=1.00 inf=[] (156s)
+town 1002 ep 9000:              success DS=1.00 RC=1.00 inf=[] (121s)
+town 1002 ep 9001:              success DS=1.00 RC=1.00 inf=[] (105s)
+town 1002 ep 9002:              success DS=1.00 RC=1.00 inf=[] (133s)
+town 1002 ep 9003:              success DS=1.00 RC=1.00 inf=[] (171s)
+town 1003 ep 9000:              success DS=1.00 RC=1.00 inf=[] (90s)
+town 1003 ep 9001:              success DS=1.00 RC=1.00 inf=[] (100s)
+town 1003 ep 9002:              success DS=1.00 RC=1.00 inf=[] (106s)
+town 1003 ep 9003:              success DS=1.00 RC=1.00 inf=[] (108s)
+town 1004 ep 9000:              success DS=1.00 RC=1.00 inf=[] (124s)
+town 1004 ep 9001:              success DS=1.00 RC=1.00 inf=[] (165s)
+town 1004 ep 9002:              success DS=1.00 RC=1.00 inf=[] (151s)
+town 1004 ep 9003:              success DS=1.00 RC=1.00 inf=[] (136s)
+{
+ "routes": 20,
+ "DS": 1.0,
+ "RC": 1.0,
+ "IS": 1.0,
+ "success_rate": 1.0,
+ "km": 12.148399999999999,
+ "avg_speed_kmh": 12.717156889323881,
+ "lights_passed": 101,
+ "infractions_per_km": {},
+ "infraction_counts": {},
+ "status": {
+  "success": 20
+ }
+}
+saved bench/results/macmini-m6/eval_cpu.json (327s)
+MEMWATCH {"cmd": "uv run python bench/run_script.py scripts/evaluate.py --agent model --ckpt runs/keipilot_mc.pt --rig wide_narrow --suite test --start_hold --workers 10 --tag bench_macmini-m6_cpu --out bench/results/macmini-m6/eval_cpu.json", "exit": 0, "wall_s": 329.5208661556244, "sys_used_gb": 3.651031494140625, "anon_gb": 5.5240020751953125, "tree_rss_gb": 6.25811767578125, "gpu_mem_gb": null, "procs": 13, "base_sys_used_gb": 8.386795043945312}
