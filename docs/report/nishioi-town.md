@@ -48,6 +48,10 @@
 - KeiView で v0.10 が 8 回「迷いで動けず」(札幌は 1): 中央線のない 4.5 m の一方通行や家の密度 (札幌の 2 倍) が学習に無い見え方。経路逸脱は KeiSim 2、KeiView 1 (ほかに脱輪 1)。
 - v0.9 が KeiSim で v0.10 より衝突が少ないのは札幌と同じ理由 (止まれを 7 割通過、迷いで止まる) で、KeiView では v0.10 のほうが上。
 
+### 一方通行での左寄り (2026-12-07、KeiPilot Mc v0.13.0)
+
+白線のない 4.5 m の一方通行を、Mc は対面通行の左半分として走る (車線の中心から +1.08 m、外側線があれば +0.13 m)。計測と手順は [nishioi-lat-offset.md](nishioi-lat-offset.md)、道具は `tools/lat_offset.py`。
+
 ### エキスパートの失敗 3 件 = シミュレーターの弱点
 
 再現: `scripts/evaluate.py` と同じ設定 (`cfg.traffic.max_vehicles *= 2`、`max_peds *= 2`、`blocked_timeout 180`) で同じエピソードを走らせる。

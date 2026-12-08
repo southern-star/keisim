@@ -890,6 +890,7 @@ scripts/export_town.py   街を JSON に書き出す (KeiView 用)
 tools/                   評価の補助: follow_log.py / follow_analyze.py (前の車への追従とエキスパートの比較)、
                          fov_log.py / fov_analyze.py (前の車が画角に入っているか)、red_fp.py (信号のない所での赤の判断)
                          filter_giveway.py (譲る交差点に近づくところを除いたデータのコピー)
+                         lat_offset.py (車線の中心からの横ずれを道路の種類ごとに。docs/report/nishioi-lat-offset.md)
 web/                     KeiView: 同じ街をアニメ調 (セル調) で歩ける three.js ビューア。KeiPilot の学習用カメラにもなる。
                          ?pilot=mc (KeiPilot Mc) / ?pilot=1 (v0.10) で KeiPilot がブラウザの中で運転する (6 章)
 docs/                    ギャラリー画像, 上面図, ハイライト動画, 結果ページ (docs/report/index.html)
@@ -2059,6 +2060,10 @@ uv run python tools/stop_lines.py --dir runs/eval/osm_nishioi --expert expert ke
 M="uv run scripts/evaluate.py --agent model --ckpt runs/keipilot_mc.pt --brake_hold --red_hold --yield_hold 4 1 3.5 4 0.5 0.5 10 --osm_town osm_nishioi --routes 20"
 O=runs/eval/osm_nishioi/keipilot_mc12_hold_red_yh_4_1_3.5_4_0.5_0.5_10
 for e in 100 200 300; do x=$([ $e = 100 ] || echo _ep$e); $M --episode0 $e --out $O$x.json; $M --episode0 $e --ego_patience 3 --out ${O}${x}_pat3.json; done
+# 車線の中心からの横ずれ (一方通行での左寄り、西大井 60 ルート。Mac の GPU では出力フォルダのあとに --device mps): docs/report/nishioi-lat-offset.md
+L="--agent model --ckpt runs/keipilot_mc.pt --brake_hold --red_hold --yield_hold 4 1 3.5 4 0.5 0.5 10 --start_hold --osm_town osm_nishioi --routes 60 --workers 6"
+uv run python tools/lat_offset.py run runs/lat_offset/mc $L && uv run python tools/lat_offset.py run runs/lat_offset/mc_noedge --res_edge none $L   # 町のまま / 生活道路の外側線なし
+uv run python tools/lat_offset.py report runs/lat_offset/mc runs/lat_offset/mc_noedge
 ```
 
 学習データは全部メモリに読み込みます。v0.9 の全データ (2.40M フレーム) で約 40 GB (v0.8 は 2.20M フレームで約 38 GB)、2 枚入力のモデルは前の画像も読むので約 50 GB です。足りない分はスワップに入ります。
