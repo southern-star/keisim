@@ -1,0 +1,195 @@
+{
+ "end": 12.0,
+ "vmin": 2.0,
+ "runs": {
+  "runs/lat_offset/mc": {
+   "routes": 60,
+   "status": {
+    "blocked": 2,
+    "success": 52,
+    "collision_vehicle": 5,
+    "route_deviation": 1
+   },
+   "driver": [
+    "model on cuda (bf16)"
+   ],
+   "types": {
+    "one-way residential 4.5 m": {
+     "center": "none",
+     "edge": "lane",
+     "steps": 593,
+     "m": 378.5,
+     "roads": 7,
+     "routes": 9,
+     "mean": 0.134,
+     "median": 0.133,
+     "p10": 0.059,
+     "p90": 0.213,
+     "over_0.5m": 0.0,
+     "road_means": {
+      "roads": 6,
+      "mean": 0.159,
+      "min": 0.089,
+      "max": 0.266
+     },
+     "left_side_to_edge": 1.191
+    },
+    "one-way street 4.0 m": {
+     "center": "none",
+     "edge": "classic",
+     "steps": 91,
+     "m": 83.2,
+     "roads": 3,
+     "routes": 4,
+     "mean": 0.312,
+     "median": 0.3,
+     "p10": 0.163,
+     "p90": 0.482,
+     "over_0.5m": 0.0549,
+     "road_means": {
+      "roads": 2,
+      "mean": 0.315,
+      "min": 0.278,
+      "max": 0.352
+     },
+     "left_side_to_edge": 0.763
+    },
+    "two-way residential 7.5 m": {
+     "center": "none",
+     "edge": "lane",
+     "steps": 11667,
+     "m": 8310.0,
+     "roads": 77,
+     "routes": 52,
+     "mean": 0.004,
+     "median": 0.0,
+     "p10": -0.08,
+     "p90": 0.099,
+     "over_0.5m": 0.0029,
+     "road_means": {
+      "roads": 72,
+      "mean": 0.004,
+      "min": -0.081,
+      "max": 0.11
+     },
+     "left_side_to_edge": 1.321
+    },
+    "two-way street 7.5 m": {
+     "center": "dashed",
+     "edge": "classic",
+     "steps": 9662,
+     "m": 8770.7,
+     "roads": 53,
+     "routes": 52,
+     "mean": -0.01,
+     "median": -0.009,
+     "p10": -0.1,
+     "p90": 0.083,
+     "over_0.5m": 0.0008,
+     "road_means": {
+      "roads": 45,
+      "mean": -0.004,
+      "min": -0.12,
+      "max": 0.078
+     },
+     "left_side_to_edge": 1.085
+    }
+   }
+  },
+  "runs/lat_offset/mc_noedge": {
+   "routes": 60,
+   "status": {
+    "blocked": 2,
+    "success": 48,
+    "collision_vehicle": 5,
+    "collision_pedestrian": 4,
+    "route_deviation": 1
+   },
+   "driver": [
+    "model on cuda (bf16)"
+   ],
+   "types": {
+    "one-way residential 4.5 m": {
+     "center": "none",
+     "edge": "none",
+     "steps": 316,
+     "m": 170.0,
+     "roads": 6,
+     "routes": 7,
+     "mean": 1.079,
+     "median": 1.067,
+     "p10": 0.989,
+     "p90": 1.19,
+     "over_0.5m": 1.0,
+     "road_means": {
+      "roads": 5,
+      "mean": 1.085,
+      "min": 1.005,
+      "max": 1.207
+     },
+     "left_side_to_edge": 0.246
+    },
+    "one-way street 4.0 m": {
+     "center": "none",
+     "edge": "classic",
+     "steps": 96,
+     "m": 83.2,
+     "roads": 3,
+     "routes": 4,
+     "mean": 0.296,
+     "median": 0.287,
+     "p10": 0.148,
+     "p90": 0.473,
+     "over_0.5m": 0.0521,
+     "road_means": {
+      "roads": 2,
+      "mean": 0.301,
+      "min": 0.259,
+      "max": 0.344
+     },
+     "left_side_to_edge": 0.779
+    },
+    "two-way residential 7.5 m": {
+     "center": "none",
+     "edge": "none",
+     "steps": 10704,
+     "m": 7294.3,
+     "roads": 75,
+     "routes": 51,
+     "mean": 0.042,
+     "median": 0.045,
+     "p10": -0.103,
+     "p90": 0.185,
+     "over_0.5m": 0.005,
+     "road_means": {
+      "roads": 68,
+      "mean": 0.043,
+      "min": -0.081,
+      "max": 0.175
+     },
+     "left_side_to_edge": 1.283
+    },
+    "two-way street 7.5 m": {
+     "center": "dashed",
+     "edge": "classic",
+     "steps": 9509,
+     "m": 8628.2,
+     "roads": 53,
+     "routes": 52,
+     "mean": -0.008,
+     "median": -0.007,
+     "p10": -0.101,
+     "p90": 0.083,
+     "over_0.5m": 0.0008,
+     "road_means": {
+      "roads": 44,
+      "mean": -0.003,
+      "min": -0.119,
+      "max": 0.081
+     },
+     "left_side_to_edge": 1.083
+    }
+   }
+  }
+ }
+}
