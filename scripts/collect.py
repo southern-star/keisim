@@ -368,6 +368,9 @@ def worker(wid, args, quota, out_dir, counter):
     n0 = sum(len(np.load(f)["jpg_off"]) - 1 for f in have)
     if n0 >= quota:                                     # this worker's share is complete
         return n0
+    if args.res_edge:                                   # before any town is built: its paint is laid out then
+        from keisim.config import ROAD_KINDS
+        ROAD_KINDS["residential"]["edge"] = args.res_edge
     cfg = set_camera_rig(EnvConfig(), args.rig)
     cfg.town = town_config(args.town_style)
     cfg.traffic.box_rule = cfg.traffic.release_hidden = bool(args.jam_fixes)
@@ -827,6 +830,10 @@ def parse_args(argv=None):
                     help="store the route ahead and the distance to the destination with every frame (KeiEnv."
                          "route_input; route-input models, train.py --route_input)")
     ap.add_argument("--osm_seed0", type=int, default=1000, help="seeds of the real towns' variants (per worker)")
+    ap.add_argument("--res_edge", default=None, choices=["none", "lane", "classic"],
+                    help="edge paint of the residential roads (config.ROAD_KINDS['residential'], set before any town "
+                         "is built; default: as it is, 'lane'). none: no white edge lines, as tools/lat_offset.py's "
+                         "--res_edge (Mc v0.13.0 drives lineless one-way roads as the left half of a two-way road)")
     ap.add_argument("--allow_eval_town", action="store_true", help="let --osm_towns include osm_sapporo (tests only)")
     ap.add_argument("--history", type=float, default=0.0, help="also store the frame this many s earlier (multi-frame)")
     ap.add_argument("--segment", type=float, default=3.0, help="with --history: seconds a virtual camera is kept")
@@ -870,6 +877,7 @@ def main():
     write_meta(args.out, label_version=LABEL_VERSION, mode=args.mode, ckpt=args.ckpt, frames=args.frames, history=args.history,
                renderer=args.renderer, town_style=args.town_style, jam_fixes=args.jam_fixes, late_yield=True,
                **({"osm_towns": args.osm_towns, "osm_seed0": args.osm_seed0} if args.osm_towns else {}),
+               **({"res_edge": args.res_edge} if args.res_edge else {}),
                **({"keiview_roads": args.keiview_roads} if args.keiview_roads != "plain" else {}),
                **({"keiview_peds": args.keiview_peds} if args.keiview_peds != "plain" else {}),
                **({"yield_visible": 1} if args.yield_visible else {}),

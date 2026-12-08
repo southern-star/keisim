@@ -1,16 +1,17 @@
 #!/bin/bash
 # Two-machine pilot round 16p, the RTX 3060 PC's half (the Mac mini's half, round16p.sh, starts this one over ssh;
-# it can also be started by hand). mc16 -> mc17p on the left drift on one-way roads without edge lines.
-# 0. KeiView sets on the training box osm_tky_w (KeiView draws no edge lines; the left drift was measured on lineless
-#    one-way roads): expert KV_EXPERT (default 5000) and mc16's DAgger KV_DAGGER (default 10000) frames, 0: none
+# it can also be started by hand). mc16 -> mc17p on the left drift on one-way residential roads without white edge
+# lines (KeiSim, Nishi-Oi: +1.08 m; the data comes from the Mac, round16p.sh).
+# 0. KeiView sets on the training box osm_tky_w, off by default (KV_EXPERT, KV_DAGGER: frames, default 0): the drift
+#    to be fixed is KeiSim's, KeiView sets would hold the training back on this PC, and with two renderers' new data
+#    it would not be clear which set moved the offset. KeiView's own drift (the Hills slope) is for a later round.
 # 1. wait for the Mac's data sets (data/NAME/.done), then train mc17p (round 15's settings, 4 x 200k samples) through
 #    tools/twopc/gpu_run.sh (the GPU lock, waiting for the GPU's memory, up to 6 tries after a GPU out-of-memory);
 #    runs/keipilot_mc17p/DONE (sha256 of last.pt) when train.py exited 0
 # 2. mc17p's KeiView suites (round 15's) and curve courses
 # 3. the same for mc16 with --start_hold, once (the baseline: the earlier KeiView results are without it)
-# Every step skips what is already there. Wall times: runs/twopc/times_gpu.tsv. Markers in the log: R16P_KV_COLLECT_DONE,
-# R16P_DATA_THERE,
-# R16P_TRAIN_DONE, R16P_KV_MC17P_DONE, R16P_KV_MC16_DONE, MC_ROUND16P_GPU_DONE.
+# Every step skips what is already there. Wall times: runs/twopc/times_gpu.tsv. Markers in the log:
+# R16P_KV_COLLECT_DONE, R16P_DATA_THERE, R16P_TRAIN_DONE, R16P_KV_MC17P_DONE, R16P_KV_MC16_DONE, MC_ROUND16P_GPU_DONE.
 set -x
 cd "$(git rev-parse --show-toplevel)"
 export OMP_NUM_THREADS=2
@@ -18,16 +19,15 @@ grep -q -- "--tl_visible" scripts/train.py && grep -q -- "--start_hold" scripts/
     && [ -x tools/twopc/gpu_run.sh ] || { echo "not the code of round 16p"; exit 1; }
 . tools/twopc/twopc.sh
 export KEI_TIMES=runs/twopc/times_gpu.tsv KEI_ROUND=r16p
-M16=runs/keipilot_mc16/last.pt
-[ -f $M16 ] || M16=runs/keipilot_mc.pt
-[ -f $M16 ] || { echo "no mc16 weights (runs/keipilot_mc16/last.pt or runs/keipilot_mc.pt)"; exit 1; }
-SETS=${SETS:-"mc_r16p_tky_expert mc_r16p_tky_dagger_mc16"}     # the Mac's
+M16=runs/keipilot_mc16/last.pt          # mc16's training checkpoint (the release keipilot_mc.pt is a half-precision
+[ -f $M16 ] || { echo "no $M16"; exit 1; }   # export of it); the Mac copies it for its DAgger and evaluation
+SETS=${SETS:-"mc_r16p_tky_noedge_expert mc_r16p_tky_noedge_dagger_mc16 mc_r16p_tky_dagger_mc16"}     # the Mac's
 L="--brake_hold --red_hold --start_hold --yield_hold 4 1 3.5 4 0.5 0.5 10"
 GPU="tools/twopc/gpu_run.sh --log logs/twopc/gpu_jobs.log --"
 mkdir -p logs/twopc runs/twopc
 
 # ---- 0. KeiView sets
-KV_EXPERT=${KV_EXPERT:-5000} KV_DAGGER=${KV_DAGGER:-10000}
+KV_EXPERT=${KV_EXPERT:-0} KV_DAGGER=${KV_DAGGER:-0}
 B="--rig wide_narrow --osm_towns osm_tky_w:35.612,139.704,35.623,139.717 --jam_fixes 1 --ego_patience 3"
 B="$B --episodes_per_town 2 --renderer keiview --workers 3"
 G="--mode dagger --ckpt $M16 --device cuda --freeze_takeover 4 --freeze_reasons curve cruise crossing parked"
@@ -44,7 +44,7 @@ collect_kv() {
   col mc_r16p_tky_kv_expert $KV_EXPERT --seed 4103 || return 1
   col mc_r16p_tky_kv_dagger_mc16 $KV_DAGGER $G --seed 4104
 }
-stage collect_kv collect_kv || exit 1
+if [ $((KV_EXPERT + KV_DAGGER)) -gt 0 ]; then stage collect_kv collect_kv || exit 1; fi
 echo R16P_KV_COLLECT_DONE
 
 # ---- 1. mc17p
