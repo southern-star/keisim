@@ -1,3 +1,157 @@
+# PROGRESS.md — KeiPilot on Raspberry Pi 5（PILS）
+
+設計図: `KeiPilot_RasPi_Handoff.md`（`main` の fbff447 を読んで書かれたもの）。手順と表は `docs/raspi.md`。
+作業ブランチ: `raspi/pils`（fbff447 から。まだコミットしていない。ブランチと PR の扱いは未定）。新しい記録を上に足す。
+機械: Windows 機は Core i5-7300HQ / GTX 1050 Ti / Windows 10。Pi は Raspberry Pi 5 4 GB / Debian 13 / アクティブクーラー。有線直結（PC 192.168.50.1、Pi 192.168.50.2）。
+
+## 2026-12-09 M5: 実時間
+
+やったこと:
+
+- `keipilot/realtime.py`（新規、PC 側のみ）: `RealtimeLink`（`act()` を別スレッドで回し、いつも最新の観測を送り、古いものは捨てる。`dt` は前回送った観測からの模擬時間）と、
+  `RealtimeClock`（0.1 秒のティック、届いている最新の操作量を渡す、なければ保つ、最初の返事までは全制動、ティックに遅れた PC のステップを数える）。Pi のコードは変えていない。
+- `evaluate.py --realtime`（1 ワーカー、`--act_delay` / `--shadow` / `--videos` とは併用不可、タグ `_rt`、ルートごとと全体の `realtime` 記録）。
+- `demo.py --realtime`（最初の返事までのフレームは書かない。終わりに `realtime` の記録を表示）。PC の ONNX で 60 ティック走ることを確かめた。
+- `tests/test_realtime.py`（8 件）。raspi 関係のテスト（`test_realtime`、`test_act_delay`、`test_remote`、`test_onnx_agent`）21 件が通った。
+
+数値（Pi、KeiView、test スイート 20 ルート、`docs/raspi.md` M5）:
+
+- v0.10: 20/20、DS 1.000、違反なし、12.54 km/h。遅れは 1 ティック 37,641 回、2 ティック 2 回。捨てた観測 0、hold 7。往復 62.5 ms（Pi 59.6 ms）。
+- Mc: 20/20、DS 1.000、違反なし、12.44 km/h。遅れは 2 ティック 37 %、3 ティック 63 %（中央値 300 ms）。観測の 39 % を捨て、39 % のティックで前の操作量を保った。往復 162.5 ms。
+- ティックに遅れた PC のステップ: v0.10 324（0.9 %、KeiView の描画が 200 ms 前後に延びた 3 ルートに集中）、Mc 1,546（4.1 %、描画が重い町 1001 と 1002 に多い）。
+- Pi の温度は v0.10 で 68.6 °C、Mc で 72.5 °C。温度制限には入らなかった。
+
+設計図と違えたところ・気づいたこと:
+
+- 観測は「次のティックの頭にカメラが撮った」ものとして、そのティックの頭で送る（PC はその前のティックで描き終えている）。描画が隠れるので、遅れは M4 の見積もり（描画込み）より短い。Mc は 3 の見込みに対して実測は 2〜3。
+- PC のステップがティックを越えたら取り戻さず、次のティックを置き直す（世界ごと待つ）。そのため Pi の遅れのティック数は変わらず、模擬時間 / 壁時計が下がる（v0.10 で最小 0.883）。
+- KeiView の描画が延びた原因（Chrome、GPU、ほかのプロセス）は調べていない。
+- 走らせていないもの: `demo.py --realtime` を Pi につないだ回、交通の多いスイート、N ≥ 4 の遅れ。
+
+## 2026-12-09 M4: 遅れの事前評価（PC のみ）
+
+やったこと:
+
+- `evaluate.py` / `demo.py` に `--act_delay N`（`keisim.control.Delay`、最初の N ステップは全制動、タグ `_ad<N>`、expert には使えない）。N = 0 では何も挟まない。
+- `tests/test_act_delay.py`（1 件）: N = 3 で最初の 3 ステップは止まったまま、N = 0 では動き出す。
+- test スイート 20 ルートを `--agent onnx` で N = 1, 2, 3（v0.10、Mc）。N = 0 は M3 の結果。
+
+数値（`docs/raspi.md` M4）:
+
+- v0.10: N = 0, 1, 3 は 20/20、N = 2 は 19/20（1004:9001 が渋滞で `blocked`。expert もその間一度も進むと判断していない）。違反はどこにもなし。
+- Mc: N = 0〜3 のすべてで 20/20、違反なし。N = 3 は平均速度 −2 %、全ステップ +4 %。
+- 実時間での見込み（M0 の描画 + M3 の往復）:
+  - v0.10: 観測から操作量まで約 88 ms（p95 94 ms）で 1 ステップ遅れ。温度制限中はときどき 2 ステップ。
+  - Mc: 約 226 ms（p95 241 ms）で 3 ステップ遅れ。新しい操作量は約 2 ティックに 1 回になる。
+
+気づいたこと:
+
+- このスイートでは 300 ms の遅れまで成績が崩れず、どこから崩れるかは測れていない。Mc の予想（3 ステップ）は測った範囲の端にあたる。
+- `--act_delay` は「毎ステップ新しい操作量が N ステップ遅れて届く」形で、実時間の Mc（操作量の更新が約 2 ティックに 1 回）より少し有利な近似。
+
+## 2026-12-09 M3: LAN ロックステップ
+
+準備: ユーザーが有線の EEE を切り（Pi 側 `ethtool --set-eee eth0 eee off`）、`ai-hat-drive.service` を止めた。1 秒おきの ping の落ちは 0 % になった。
+
+やったこと:
+
+- `keipilot/remote.py`（新規、torch なし）: 通信仕様 v1。Pi 側の `AgentServer` / `ImageSource` / `LanImageSource` / `serve`、PC 側の `RemoteAgent` / `ShadowAgent`。
+  `hello` に `code`（Pi で `act()` を決めるファイル群のハッシュ）を足した。tar で送っているので、PC と Pi のコードが同じかをこれで確かめる。
+- `scripts/pi_server.py`、`scripts/pi_check.py`（新規）。`evaluate.py` / `demo.py` に `--agent remote`、`--remote`、`--remote_timeout`、`--shadow`。
+  `--agent remote` は `--workers 1` のみ（`--workers` の既定を None にし、remote 以外では今までどおり 5 にする）。タグは `<モデル名>_pi`。
+- `OnnxAgent` に `set_safety`（`configure` 用）と `act(…, ms=)`（内訳の時間）。`pi_bench.py` もこれを使うようにした。
+- `tests/test_remote.py`（6 件）。PC の pytest 全体（`CHROME` なし）: 208 件通過、3 件失敗、8 件スキップ（26 分 56 秒）。
+  M1 より通過が 6 件増え（新しいテスト）、失敗の 3 件とスキップは作業前と同じ Windows 由来のもの。
+
+数値（`docs/raspi.md` M3）:
+
+- `pi_check.py`（v0.10）: コードとモデルのハッシュは PC と同じ。往復 62.7 ms（Pi の処理 60.2 ms、ネットワーク分 2.4 ms）。固定観測の `path` の差 0.0002 mm。
+- test スイート 20 ルート（KeiSim の描画）:
+  - v0.10: PC の ONNX、Pi とも 20/20 完走、DS 1.00、違反なし。
+  - Mc: PC の ONNX、Pi とも 20/20 完走、DS 1.00、違反なし。
+  - Pi の回の壁時計は v0.10 57 分、Mc 145 分。
+- シャドー: v0.10 37,815 ステップ、Mc 36,778 ステップの 100 % が基準内（`path` 1 cm、`target_speed_raw` 0.05 m/s）。最大差は `path` 0.011 mm、操作量 6e-6。
+- PC だけの回と違ったルート: v0.10 の 1001:9002（2271 / 2242 ステップ）、Mc の 1000:9003（2028 / 2015 ステップ）。どちらも両方 success。
+- KeiView で描いたロックステップの 1 ステップ（1000:9000）:
+  - v0.10: 99.6 ms。描画 17 ms、往復 62 ms（Pi 60 ms、ネットワーク 2.5 ms）。
+  - Mc: 241.5 ms。描画 50 ms、往復 162 ms（Pi 157 ms、ネットワーク 5 ms）。
+
+設計図と違えたところ・気づいたこと:
+
+- `hello` の返事に `safety` と `code` を足し、どの返事にも `ok` を付けた（設計図では `reset` と `bye` だけ）。
+- 温度と `get_throttled` は別スレッドで 1 秒ごとに読み、`act` は最新値を写すだけにした。`act` の中で `vcgencmd` を呼ぶと、そのステップの `total` が延びた（p95 78 → 62 ms）。
+- `--shadow` では、PC の推論を Pi の推論と重ねる（送ってから PC で推論し、そのあと受ける）。そのため `rtt` は PC のほうが遅いとその待ちを含む上限値になる。通信の内訳は `--shadow` なしで測った。
+- 57 分の v0.10 の評価で、Pi は 85 °C でソフト温度制限に入った（推論の p95 79 ms）。ロックステップなので走りは変わらないが、実時間（M5）では効いてくる。
+- Pi と PC の時計が約 17 秒ずれている（tar の時刻の警告）。今のところ時刻を突き合わせる計測はない。
+
+## 2026-12-09 M2: Pi 単体
+
+やったこと:
+
+- コードはコミットせず、作業ツリーを tar で Pi の `~/keisim` に送った（ユーザーの判断。ブランチの扱いは未定のまま）。重み 2 つ（`runs/*.onnx`）も一緒に送った。
+- Pi に uv 0.13.13、`uv sync --extra pi --locked`。`uv.lock` は aarch64 Linux でもそのまま解決できた。Python 3.12.16、onnxruntime 1.32.0（PC と同じ版）。
+  Pi で `tests/test_onnx_agent.py` を走らせ、torch なしで import できるテストが通った（残りは torch と `.pt` がないのでスキップ）。
+- `scripts/pi_bench.py`（新規、torch なし）: スレッド数別の時間（前処理・推論・後処理）、固定観測の保存と出力の比較、連続運転（`--soak`、`--rate`）。
+- `keipilot/onnx_agent.py`: `run` を `output_names` と `decode` に分けた（ベンチで推論と後処理を分けて測るため。計算は同じ。M1 のテスト 6 件は PC で再び通った）。
+
+数値（`docs/raspi.md` M2）:
+
+- 1 ステップ（4 スレッド、中央値 / p95）: v0.10 **59.6 / 65.0 ms**、Mc **154.7 / 162.3 ms**。前処理と後処理は合わせて約 1 ms。PC（i5-7300HQ）の約 3 倍。
+- PC と Pi の出力差（固定観測、全スレッド数）: `path` は v0.10 0.0002 mm、Mc 0.0001 mm。`seg` は全セル一致。スレッド数を変えても出力は同じだった。
+- 10 分間、Mc 4 スレッド全力: 103 秒で 80 °C、123 秒でソフト温度制限、最高 85.1 °C、最低 2146 MHz、1 ステップは最大 +6 %（166 ms）。電圧低下はなし。
+- 10 分間、v0.10 4 スレッド 10 Hz（温かい状態から）: 79 秒で 80 °C、194 秒からソフト温度制限（600 秒中 167 秒）、最高 84.5 °C。中央値は 60.4〜63.7 ms でほぼ変わらない。
+- 約 35 秒ごとに 1 ステップが 100〜222 ms に延びる。原因は Pi に常駐する `ai-hat-drive.service` が `obd_worker` を起動し直すこと（SSH をつながない回でも同じ周期で出た）。
+
+設計図と違えたところ・気づいたこと:
+
+- **Mc は Pi の CPU で 100 ms に収まらない**（見込み 80〜130 ms に対して 155 ms）。2 → 4 スレッドで 178 → 155 ms としか縮まない。M5 の実時間では約 2 ステップ遅れになる。
+- **有線直結で EEE（省電力イーサネット）が悪さをしている**: 1 秒おきの ping が約半分落ち、SSH が切れることがあった。0.2 秒おきなら落ちない。
+  M3 の前に片側で EEE を切りたい（管理者権限が要るのでユーザーの作業。コマンドは `docs/raspi.md`「EEE を切る」）。M0 で「Windows のファイアウォール」と書いた Pi → PC の ping 落ちもこれだった可能性が高い。
+- **Pi の Wi-Fi で GitHub / astral.sh からのダウンロードが止まった**。設計図の「パッケージ取得は Wi-Fi 側」はそのままでは通らず、SSH の逆向き SOCKS トンネル（PC の回線）で入れた。
+- Pi には別のプロジェクトの `ai-hat-drive.service` が常駐している。止めずに測った。M3 以降は `sudo systemctl stop ai-hat-drive.service` で止めて測りたい（ユーザーの判断。`disable` はしない）。
+- アクティブクーラーがあっても、4 コアで回し続けると 10 Hz でも 80 °C を越えてソフト温度制限がかかる。中央値への影響は小さいが、長い評価では温度も記録する。
+
+## 2026-12-09 M1: ONNX エージェント（PC の中）
+
+やったこと:
+
+- `keipilot/safety.py` を新設し、安全層 3 つと `STAND_V` / `STAND_CAP` / `stand_update` を移した。`agent.py` と `data.py` は再エクスポートする。
+  安全層をかける順序は `apply_safety` 1 か所にまとめ、`KeiPilotAgent.act` もこれを呼ぶ（計算と順序は前と同じ）。
+- `keipilot/onnx_agent.py`: 条件特徴と `decode_speed` の numpy 版、`OnnxAgent`。
+- `scripts/evaluate.py`、`scripts/demo.py` に `--agent onnx`（`--onnx`、`--onnx_threads`）。`--rig` は必須で、画像の枚数が合わなければエラー。タグは `<名前>_onnx`。
+- `pyproject.toml` に extra `pi`（onnxruntime、pyzmq）。`uv.lock` を更新した（既存のパッケージの版は変わらず、uv の新しい書式で条件式が書き直された）。
+- `tests/test_onnx_agent.py`（6 件）。
+
+数値（`docs/raspi.md` M1）:
+
+- 閉ループ 80 ステップ（1000:9000、expert が運転、同じ観測）で `KeiPilotAgent`（CPU fp32）と `OnnxAgent` の差: `path` は v0.10 0.42 mm / Mc 0.30 mm、`target_speed_raw` は 0.0006 / 0.0009 m/s。
+- `--agent onnx` で 1000:9000 を完走: v0.10（front、`--brake_hold --red_hold`）、Mc（wide_narrow、標準の安全層）とも success、DS 1.00、違反なし。
+- torch を import せずに `keipilot.safety` と `keipilot.onnx_agent` が読み込める（新しいインタープリターで `sys.modules` を見るテスト）。
+- 既定の動きが変わっていないこと: `--agent model --ckpt runs/keipilot.pt --rig front --brake_hold --red_hold --only 1000:9000` を fbff447 の作業ツリーと今のコードで走らせ、
+  結果の JSON は壁時計を除く 19 項目がすべて同じだった（success、1856 ステップ、599.2 m）。
+- pytest（作業前と同じく `CHROME` なし）: 202 件通過、3 件失敗、8 件スキップ。作業前より通過が 6 件増え（新しいテスト）、失敗とスキップは作業前と同じ件・同じ理由。
+
+設計図と違えたところ・気づいたこと:
+
+- `decode_speed` の一致は「誤差 1e-6 以内」でなく「相対 1e-6 以内」で判定した。8 m/s 付近で 1.9e-6 の差が出て、これは float32 の刻み 2 つ分（ビンの和の順序の違い）。
+- 公開の `keipilot.onnx`（v0.10）には `yield_tta` の出力がない（`keipilot.pt` には yield ヘッドがある）。v0.10 の標準の安全層は YieldHold を使わないので影響はない。
+- `speed` / `stand` / `route` の入力がある ONNX にその値を渡せないときはエラーにした。PyTorch 版は「不明」の埋め込みを使うが、ONNX のグラフには入っていない。
+
+## 2026-12-09 M0: Windows 機の足場
+
+- uv 0.13.13（winget）、`uv sync --extra cpu`（torch 2.14.0+cpu）、`npm install`、重み 4 ファイル。expert のデモ（`--renderer keiview`、200 ステップ）が 15.1 it/s で完走した。
+- `gl = "hw"`、`ANGLE (NVIDIA GeForce GTX 1050 Ti, D3D11)`。設計図の「GTX 1050」は 1050 Ti だった。
+- `web/tools/ego_server.mjs` は Chrome を `C:/Program Files/Google/...` でしか探さない。この機械の Chrome は `Program Files (x86)` にあるので `CHROME` で指定した（コードはまだ直していない）。
+- 描画時間（Chrome、RGB のみ、280 ステップ、中央値 / p95）: env.step は front 35.9 / 39.7 ms、wide_narrow 72.7 / 83.0 ms。表は `docs/raspi.md` M0。
+- 作業前の pytest（`CHROME` なし）: 196 件通過、3 件失敗、8 件スキップ、26 分 48 秒。
+  失敗の 3 件は Windows が原因で、今回の作業とは関係ない: `test_depth.py::test_collect_with_depth_in_keiview`（`collect.py` の `fork`）、
+  `test_fill.py::test_chase_camera_is_the_pages` と `test_future_aux.py::test_train_runs_with_and_without_the_head`（子プロセスの出力を cp932 で読む）。
+  KeiView のテストは「KeiView did not start」でスキップされた（ブラウザが見つからないため）。
+
+走らせていないもの: M2 以降（このときは Pi 側の環境はまだなかった）。
+
+---
+
 # PROGRESS.md — KeiView の車と歩行者の作り直し
 
 設計図: `CarRedesign_Handoff.md`（車）、`PedRedesign_Handoff.md`（歩行者）。

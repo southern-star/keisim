@@ -18,6 +18,9 @@ cpu = ["torch>=2.4", "torchvision>=0.19"]
 cu126 = ["torch>=2.4", "torchvision>=0.19"]
 cu128 = ["torch>=2.4", "torchvision>=0.19"]
 cu130 = ["torch>=2.4", "torchvision>=0.19"]
+# KeiPilot on a Raspberry Pi 5 (docs/raspi.md): the ONNX agent and the LAN link, without torch. Combines with any of
+# the above on the PC (the shadow agent), alone on the Pi
+pi = ["onnxruntime>=1.20", "pyzmq>=26"]
 
 [dependency-groups]
 dev = ["pytest>=7"]
