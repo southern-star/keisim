@@ -30,7 +30,9 @@ function findBrowser() {
   const c = [];
   try { for (const d of fs.readdirSync('/opt/pw-browsers')) if (d.startsWith('chromium-')) c.push(`/opt/pw-browsers/${d}/chrome-linux/chrome`); } catch (e) { /* none */ }
   c.push('/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-    'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+    'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+  if (process.env.LOCALAPPDATA) c.push(`${process.env.LOCALAPPDATA}/Google/Chrome/Application/chrome.exe`);  // per-user install
   return c.find(p => fs.existsSync(p));
 }
 const exe = findBrowser();
