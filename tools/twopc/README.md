@@ -33,6 +33,8 @@ Mac mini（KeiSim 描画の収集と閉ループ評価、MPS）と RTX 3060 機�
 3. 3060 機に mc16 の学習時の重み `runs/keipilot_mc16/last.pt` があること（1.08 m を測った重み）。Mac にはスクリプトがこれをコピーし、sha256 を確かめます。リリースの `runs/keipilot_mc.pt` は半精度に書き出したもので、中身が違うので使いません。
 4. PR #110（`tools/lat_offset.py`、横ずれの計測）が main に入っていること。ないとスクリプトが止まります。
 5. 3060 機でほかの GPU の仕事（Alpamayo2Edge など）も、できれば `flock /tmp/keisim-gpu.lock コマンド` で走らせる。
+6. 3060 機のリポジトリが `~/keisim` でなければ、Mac で `KEI_REMOTE_DIR` にその場所を入れる（ホームからの相対パスか絶対パス。例: `KEI_REMOTE_DIR=workspace/keisim bash docs/multicam/rounds/round16p.sh`）。
+7. 3060 機で、ssh から入った対話でないシェルに `node` が見えること（KeiView の評価が使います）。Mac から `ssh kei3060 'bash -lc "command -v node"'` で確かめます。nvm で入れた node は `~/.bashrc` でしかパスが通らず、このシェルからは見えません。`~/.local/bin` のような、ログインシェルのパスにある場所にリンクを置きます（`ln -s "$(command -v node)" ~/.local/bin/node`）。`round16p_gpu.sh` は、見えなければ最初に止まります。
 
 ## 試しの周 16p の流れ
 
