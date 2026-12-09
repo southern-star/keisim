@@ -103,6 +103,8 @@ class RealtimeClock:
         self.applied_k = None
         self.lat_steps, self.lat_ms, self.over_ms, self.step_ms = [], [], [], []
         self.held = self.braked = self.misses = self.ticks = 0
+        self.late = None                # ticks between the applied action's observation and this tick (None: braking)
+        self.fresh = False              # this tick's action is a new one (not held)
         self._t_start = self.t_tick
 
     def action(self, k):
@@ -111,15 +113,22 @@ class RealtimeClock:
         res = self.link.latest()
         if res is None:
             self.braked += 1
+            self.late, self.fresh = None, False
             return BRAKE, None
         action, p, k_obs, t_obs, _ = res
-        if k_obs != self.applied_k:
+        self.late, self.fresh = k - k_obs, k_obs != self.applied_k
+        if self.fresh:
             self.lat_steps.append(k - k_obs)
             self.lat_ms.append((time.perf_counter() - t_obs) * 1e3)
             self.applied_k = k_obs
         else:
             self.held += 1
         return action, p
+
+    def slack(self):
+        """Seconds left before the next tick (after the simulator's step, before wait): --view takes its snapshot
+        only when it fits in them."""
+        return self.t_tick + self.period - time.perf_counter()
 
     def wait(self, t_step_start):
         """After the simulator's step: sleep to the next tick; a step that ran past it is a miss (the next tick is

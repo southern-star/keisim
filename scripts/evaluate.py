@@ -174,6 +174,41 @@ def _ground(args):
     return _GROUND
 
 
+VIEW_SLACK_S = 0.015      # --view --realtime: a snapshot only with this much time left before the next tick
+
+
+def view_snapshot(env, obs, mp_, rt, agent, title):
+    """--view: what the window shows at this tick (keisim/liveview.py), taken between two ticks: the camera, the
+    expert's path (green) and the model's (magenta), the BEV, the speeds and lights, and what the link knows (the Pi's
+    times and temperature, how late the action is). Nothing more is asked of the agent."""
+    from keisim.viz import info_lines
+    e, plan = env.world.ego, env.plan
+    paths = [(np.array(plan["path"], copy=True), (80, 255, 80))]
+    if mp_ is not None:
+        paths.append((np.array(mp_["path"], copy=True), (255, 80, 255)))
+        lines = info_lines(e.v, mp_["target_speed"], obs["command"], tl_pred=mp_["tl"], tl_gt=plan["tl_state"],
+                           extra=[f"expert target {plan['target_speed'] * 3.6:5.1f} km/h"])
+    else:
+        lines = info_lines(e.v, plan["target_speed"], obs["command"], tl_gt=plan["tl_state"], reason=plan["reason"])
+    last = getattr(agent, "last", None) if agent is not None else None
+    if last:
+        lines.append(f"Pi {last['pi']['total']:.0f} ms, round trip {last['rtt']:.0f} ms")
+    h = getattr(agent, "health", None) if agent is not None else None
+    if h:
+        lines.append(f"Pi {h.get('temp_c')} C, throttled {h.get('throttled')}")
+    badge = f"t {env.elapsed:6.1f} s"
+    if rt is not None:
+        badge += ("  braking: no answer yet" if rt.late is None
+                  else f"  action {rt.late} tick{'s' if rt.late != 1 else ''} late" + ("" if rt.fresh else " (held)"))
+        if rt.misses:
+            badge += f"  PC late {rt.misses}"
+    rgbs = obs.get("rgbs")
+    return {"rgb": np.array(obs["rgb"], copy=True), "pose": tuple(e.pose), "paths": paths,
+            "bev": env.render_bev(paths=paths), "lines": lines, "title": title, "badge": badge,
+            "side": np.array(rgbs[1], copy=True) if rgbs is not None and len(rgbs) > 1 else None,
+            "tl_probs": None if mp_ is None else np.array(mp_["tl_probs"], copy=True)}
+
+
 def run_route(job):
     global _ENV
     (town, ep), args, idx = job
@@ -313,6 +348,11 @@ def run_route(job):
     if args.get("realtime") and agent is not None:
         from keipilot.realtime import RealtimeClock, RealtimeLink
         rt = RealtimeClock(RealtimeLink(agent, dt, with_seg=video is not None), dt)
+    view = None
+    if args.get("view"):              # --view: a window to watch the run (keisim/liveview.py)
+        from keisim.liveview import LiveView
+        view = LiveView(env.assets.camera, hz=args["view"], title=f"KeiSim live: {town}:{ep}")
+        view_title = {"expert": "privileged expert", "remote": "KeiPilot on the Pi"}.get(args["agent"], "KeiPilot") +             (" (real time)" if rt is not None else "") + "  green=expert  magenta=model"
     try:
         while not done and steps < args["max_steps"]:
             t_tick = time.perf_counter()
@@ -362,11 +402,19 @@ def run_route(job):
             steps += 1
             if kv is not None and cfg.render_rgb:
                 kv_ms.append(kv.last_ms)
+            # --view: the new state, in the time left before the next tick (--realtime: only when the snapshot fits,
+            # ~7 ms, so the window never makes the PC late for a tick; else a later tick takes it)
+            if view is not None and not done and view.due() and (rt is None or rt.slack() > VIEW_SLACK_S):
+                t_v = time.perf_counter()
+                view.offer(view_snapshot(env, obs, mp_, rt, agent, view_title))
+                view.snap_ms.append((time.perf_counter() - t_v) * 1e3)
             if rt is not None:
                 rt.wait(t_tick)
     finally:
         if rt is not None:
             rt.link.close()
+        if view is not None:
+            view.close()
     if video is not None:
         video.close()
         with open(video.path[:-4] + ".json", "w") as f:
@@ -432,6 +480,8 @@ def run_route(job):
             m["shadow"] = agent.summary()
     if rt is not None:
         m["realtime"] = rt.summary()
+    if view is not None:
+        m["view"] = view.summary()
     m["junction_passes"] = junction_passes(env, log, dt)
     if m["status"] in ("blocked", "timeout") and log:
         m["blocked_by"] = blocked_cause(log[-int(cfg.blocked_timeout / dt):], dt)
@@ -699,6 +749,9 @@ def main():
                     help="model / onnx / remote: a tick every dt of wall time, the agent on a thread of its own; the car "
                          "gets the newest action back by then (held if none is new, brake before the first; "
                          "keipilot/realtime.py, docs/raspi.md M5). One worker; tag suffix _rt")
+    ap.add_argument("--view", type=float, nargs="?", const=5.0, default=None, metavar="HZ",
+                    help="watch the run in a window on the PC, HZ frames a second at most (default 5), drawn on a "
+                         "thread of its own (keisim/liveview.py); one worker")
     ap.add_argument("--suite", default="test", choices=list(SUITES))
     ap.add_argument("--workers", type=int, default=None, help="default 5 (--agent remote: 1, the only choice)")
     ap.add_argument("--route_length", type=float, default=None, help="default 600 m (long suite: 2500 m)")
@@ -904,6 +957,12 @@ def main():
         if args.workers is not None and args.workers != 1:
             ap.error("--realtime runs one worker (the wall clock is the PC's)")
         args.workers = 1
+    if args.view is not None:
+        if args.view <= 0:
+            ap.error("--view HZ is more than 0")
+        if args.workers is not None and args.workers != 1:
+            ap.error("--view shows one run at a time: one worker")
+        args.workers = 1
     remote_info = None
     if args.agent == "remote":          # the Pi's model: its rig from the caller, checked against its camera count
         if not args.remote or args.rig is None:
@@ -1084,7 +1143,8 @@ def main():
          **({"expert_delay": args.expert_delay, "expert_delay_mode": args.expert_delay_mode}
             if args.expert_delay else {}),
          **({"act_delay": args.act_delay} if args.act_delay else {}),
-         **({"realtime": True} if args.realtime else {})}
+         **({"realtime": True} if args.realtime else {}),
+         **({"view": args.view} if args.view else {})}
     t0 = time.time()
     ctx = mp.get_context("spawn")
     with ctx.Pool(args.workers) as pool:
