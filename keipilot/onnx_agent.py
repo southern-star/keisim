@@ -123,7 +123,7 @@ class OnnxAgent:
         self.model = SimpleNamespace(n_cams=n_cams, image_hw=(int(shape[-2]), int(shape[-1])),
                                      speed_input="speed" in self.inputs, mem_input="stand" in self.inputs,
                                      route_input="route" in self.inputs, aux_yield="yield_tta" in self.outputs,
-                                     history=False, n_tl=int(self.session.get_outputs()[
+                                     history=False, seg="seg" in self.outputs, n_tl=int(self.session.get_outputs()[
                                          self.outputs.index("tl_probs")].shape[-1]))
         self.follower = PlanFollower()
         self.set_safety(brake_hold, red_hold, yield_hold, start_hold)
@@ -189,6 +189,9 @@ class OnnxAgent:
 
     def output_names(self, with_seg=False):
         """The outputs run() asks the session for (never depth; seg only with_seg)."""
+        if with_seg and not self.model.seg:
+            raise ValueError(f"{os.path.basename(self.path)} has no seg output (a driving-only file: "
+                             "scripts/onnx_drive_only.py); run without the seg (no --videos)")
         return [n for n in self.outputs if n != "depth" and (with_seg or n != "seg")]
 
     def run(self, feeds, with_seg=False):

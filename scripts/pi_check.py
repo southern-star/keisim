@@ -70,16 +70,19 @@ def main():
                                 else noise_input(r.model.n_cams, r.model.image_hw))
     print(f"2. one observation ({path or 'noise'})")
     r.reset("pi_check")
-    action, p = r.act(x, cmd, tp, v, 0.1, route=route, goal_d=gd, with_seg=True)
+    seg = "seg" in info["outputs"]          # a driving-only file (scripts/onnx_drive_only.py) has none
+    action, p = r.act(x, cmd, tp, v, 0.1, route=route, goal_d=gd, with_seg=seg)
     print(f"   the Pi: action {np.round(action, 4).tolist()}, target_speed {p['target_speed']:.3f} m/s, tl {p['tl']}, "
-          f"seg {p['seg'].shape}")
+          f"seg {p['seg'].shape if seg else 'none'}")
     if local is not None:
-        la, lp = local.act(x, cmd, tp, v, 0.1, route=route, goal_d=gd, with_seg=True)
+        la, lp = local.act(x, cmd, tp, v, 0.1, route=route, goal_d=gd, with_seg=seg)
         d = {"path_m": float(np.abs(p["path"] - lp["path"]).max()),
              "target_speed": abs(p["target_speed"] - lp["target_speed"]),
              "speed_probs": float(np.abs(p["speed_probs"] - lp["speed_probs"]).max()),
              "tl_probs": float(np.abs(p["tl_probs"] - lp["tl_probs"]).max()),
-             "action": float(np.abs(action - la).max()), "seg_cells": float((p["seg"] != lp["seg"]).mean())}
+             "action": float(np.abs(action - la).max())}
+        if seg:
+            d["seg_cells"] = float((p["seg"] != lp["seg"]).mean())
         if "yield_tta" in p:
             d["yield_tta"] = abs(p["yield_tta"] - lp["yield_tta"])
         print("   vs this PC: " + ", ".join(f"{k} {val:.3g}" for k, val in d.items())
