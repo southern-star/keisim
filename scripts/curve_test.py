@@ -65,7 +65,7 @@ def run_one(job):
         torch.set_num_threads(a["threads"])       # the workers share the CPU (one thread each by default)
         from keipilot.agent import KeiPilotAgent
         agent = KeiPilotAgent(a["ckpt"], brake_hold=a["brake_hold"], red_hold=a["red_hold"],
-                              yield_hold=a.get("yield_hold"))
+                              start_hold=a.get("start_hold", False), yield_hold=a.get("yield_hold"))
         agent.reset()
     vw = None
     if a["video"]:
@@ -187,6 +187,8 @@ def main():
     ap.add_argument("--ckpt", default="runs/keipilot_v10.pt")
     ap.add_argument("--brake_hold", action="store_true")
     ap.add_argument("--red_hold", action="store_true")
+    ap.add_argument("--start_hold", action="store_true",
+                    help="the red hold also holds starts from a stand, as evaluate.py --start_hold (implies --red_hold)")
     ap.add_argument("--yield_hold", type=float, nargs="*", default=None, metavar="X",
                     help="the YieldHold safety layer (keipilot/agent.py), as evaluate.py --yield_hold")
     ap.add_argument("--rig", default=None, choices=list(CAMERA_RIGS),

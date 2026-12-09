@@ -16,7 +16,10 @@ set -x
 cd "$(git rev-parse --show-toplevel)"
 export OMP_NUM_THREADS=2
 grep -q -- "--tl_visible" scripts/train.py && grep -q -- "--start_hold" scripts/evaluate.py \
+    && grep -q -- "--start_hold" scripts/curve_test.py \
     && [ -x tools/twopc/gpu_run.sh ] || { echo "not the code of round 16p"; exit 1; }
+# the KeiView jobs start node: over ssh (bash -lc) ~/.bashrc's nvm set-up is not read (tools/twopc/README.md)
+command -v node >/dev/null || { echo "no node on this shell's PATH: the KeiView suites would stop"; exit 1; }
 . tools/twopc/twopc.sh
 export KEI_TIMES=runs/twopc/times_gpu.tsv KEI_ROUND=r16p
 M16=runs/keipilot_mc16/last.pt          # mc16's training checkpoint (the release keipilot_mc.pt is a half-precision
