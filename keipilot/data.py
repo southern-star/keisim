@@ -69,13 +69,8 @@ def visible_tl(tl, arrow, segs):
 # has them when a shard has them (NaN for the shards without: the model then gets its "unknown" embedding)
 ROUTE_KEYS = ("route", "goal_d")
 GOAL_NONE = 1e4     # m: goal_d of a frame without a destination to stop at (inf in the shards)
-STAND_V = STOP_SIGN_V
-STAND_CAP = 10.0        # [m]: "not stood within the last 10 m"; the distance saturates here
-
-
-def stand_update(m, v, dt):
-    """stand_m after a control step at speed v [m/s] (dt s): 0 while standing, else the distance since then."""
-    return 0.0 if v < STAND_V else min(m + v * dt, STAND_CAP)
+# STAND_V (= STOP_SIGN_V), STAND_CAP and stand_update live in keipilot/safety.py (no torch, for the ONNX agent)
+from .safety import STAND_CAP, STAND_V, stand_update  # noqa: E402,F401
 
 
 class ShardWriter:

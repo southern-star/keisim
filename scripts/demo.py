@@ -12,10 +12,13 @@
       --nav_map road --map_error drop=0.2,shift=5 --guide map      # guided by a map with errors (blue: its line)
   python scripts/demo.py --agent model --ckpt runs/keipilot_nav1/last.pt --town 1010 --town_style twophase --nav \
       --route 1200 --stop_at_goal      # stopping at the destination (yellow: the route ahead a route-input model gets)
+  python scripts/demo.py --agent onnx --onnx runs/keipilot_mc.onnx --rig wide_narrow   # through ONNX Runtime (docs/raspi.md)
+  python scripts/demo.py --agent remote --remote tcp://192.168.50.2:5555 --rig front   # on a Raspberry Pi (pi_server.py)
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import time
@@ -35,8 +38,22 @@ MC_YIELD_HOLD = (4, 1, 3.5, 4, 0.5, 0.5, 10)     # KeiPilot Mc's YieldHold, as i
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--agent", default="expert", choices=["expert", "model"])
+    ap.add_argument("--agent", default="expert", choices=["expert", "model", "onnx", "remote"],
+                    help="onnx: the model as an ONNX file (--onnx) through ONNX Runtime (keipilot/onnx_agent.py); give --rig. "
+                         "remote: scripts/pi_server.py's model at --remote (a Raspberry Pi, lockstep); give --rig")
     ap.add_argument("--ckpt", default=None)
+    ap.add_argument("--onnx", default=None, metavar="PATH",
+                    help="--agent onnx: a file of scripts/export_onnx.py; --agent remote --shadow: the Pi's file")
+    ap.add_argument("--onnx_threads", type=int, default=0, help="--agent onnx: ONNX Runtime's intra-op threads (0: default)")
+    ap.add_argument("--remote", default=None, metavar="tcp://HOST:5555", help="--agent remote: the Pi's pi_server.py")
+    ap.add_argument("--remote_timeout", type=float, default=5.0, help="--agent remote: s to wait for each answer")
+    ap.add_argument("--act_delay", type=int, default=0, metavar="N",
+                    help="a driving agent's action reaches the car N control steps late (evaluate.py --act_delay)")
+    ap.add_argument("--realtime", action="store_true",
+                    help="a driving agent on a thread of its own, a tick every dt of wall time (evaluate.py --realtime; "
+                         "the frames before its first answer are not written)")
+    ap.add_argument("--shadow", action="store_true",
+                    help="--agent remote: run --onnx on the PC too and compare every step (evaluate.py --shadow)")
     ap.add_argument("--town", type=int, default=1000)
     ap.add_argument("--episode", type=int, default=0)
     ap.add_argument("--weather", default="random")
@@ -103,6 +120,24 @@ def main():
             ap.error(f"--osm_town {args.osm_town}: not in keisim.realworld.OSM_BOXES, give --osm_bbox S W N E")
         args.osm_bbox = list(OSM_BOXES[args.osm_town])
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+    if args.agent == "onnx":            # an ONNX file does not say its rig: the caller gives it, the cameras must match
+        if not args.onnx or args.rig is None:
+            ap.error("--agent onnx needs --onnx PATH and --rig (the camera rig the model was trained on)")
+        from keipilot.onnx_agent import onnx_n_cams
+        k, n = onnx_n_cams(args.onnx), len(set_camera_rig(EnvConfig(), args.rig).cameras)
+        if k != n:
+            ap.error(f"--onnx {args.onnx} takes {k} camera image(s), --rig {args.rig} has {n}")
+    if args.agent == "remote":
+        if not args.remote or args.rig is None:
+            ap.error("--agent remote needs --remote tcp://HOST:5555 and --rig (the camera rig the model was trained on)")
+        if args.shadow and not args.onnx:
+            ap.error("--shadow needs --onnx PATH (the Pi's ONNX file, on the PC)")
+    elif args.shadow:
+        ap.error("--shadow is for --agent remote")
+    if args.act_delay < 0 or (args.act_delay and args.agent == "expert"):
+        ap.error("--act_delay is 0 or more control steps, for a driving agent")
+    if args.realtime and (args.agent == "expert" or args.act_delay or args.shadow):
+        ap.error("--realtime is for a driving agent, without --act_delay or --shadow")
     if args.rig is None:
         if args.agent == "model":
             from keipilot.agent import checkpoint_rig
@@ -152,69 +187,116 @@ def main():
             print(f"  planned again {len(nr.events)} time(s) where the town has no road the map has: "
                   + ", ".join(f"{e['kind']} at ({e['pos'][0]:.0f}, {e['pos'][1]:.0f})" for e in nr.events))
     agent = None
-    if args.agent == "model":
-        from keipilot.agent import KeiPilotAgent
+    if args.agent != "expert":
         yield_hold = None
         if not args.no_safety:
             yield_hold = ((tuple(args.yield_hold) or True) if args.yield_hold is not None
                           else MC_YIELD_HOLD if args.rig != "front" else None)
-        agent = KeiPilotAgent(args.ckpt, brake_hold=not args.no_safety, red_hold=not args.no_safety, yield_hold=yield_hold,
-                              start_hold=not args.no_safety and args.rig != "front")
-        agent.reset()
+        safety = dict(brake_hold=not args.no_safety, red_hold=not args.no_safety, yield_hold=yield_hold,
+                      start_hold=not args.no_safety and args.rig != "front")
+        if args.agent == "onnx":
+            from keipilot.onnx_agent import OnnxAgent
+            agent = OnnxAgent(args.onnx, threads=args.onnx_threads or None, **safety)
+        elif args.agent == "remote":
+            from keipilot.remote import RemoteAgent, ShadowAgent
+            agent = RemoteAgent(args.remote, timeout=args.remote_timeout, **safety)
+            k, n = agent.model.n_cams, len(cfg.cameras)
+            if k != n:
+                ap.error(f"the Pi's {agent.info['model']} takes {k} camera image(s), --rig {args.rig} has {n}")
+            if args.shadow:
+                agent = ShadowAgent(agent, args.onnx, threads=args.onnx_threads or None)
+        else:
+            from keipilot.agent import KeiPilotAgent
+            agent = KeiPilotAgent(args.ckpt, **safety)
+        if args.agent == "remote":
+            agent.reset(f"{args.town}:{args.episode}")
+        else:
+            agent.reset()
+    from keisim.control import Delay
+    act_delay = Delay(args.act_delay, np.array([0.0, 0.0, 1.0]))        # full brake until the first action arrives
     vw = VideoWriter(args.out, fps=10)
     cam = env.assets.camera
     dt = cfg.dt * cfg.action_repeat
     done = False
     step = 0
     t0 = time.time()
-    while not done and step < args.max_steps:
-        plan = env.plan
-        e = env.world.ego
-        if agent is None:
-            action = env.expert_action()
-            paths_cam = [(plan["path"], (80, 255, 80))]
-            seg_panel = colorize_seg(obs["seg"])
-            lines = info_lines(e.v, plan["target_speed"], obs["command"], tl_gt=plan["tl_state"], reason=plan["reason"])
-            title = "privileged expert"
-        else:
-            action, mp = agent.act(obs.get("rgbs", obs["rgb"]), obs["command"], obs["target_point"], e.v, dt, with_seg=True,
+    rt = None
+    if args.realtime:
+        from keipilot.realtime import RealtimeClock, RealtimeLink
+        rt = RealtimeClock(RealtimeLink(agent, dt, with_seg=True), dt)
+    try:
+        while not done and step < args.max_steps:
+            t_tick = time.perf_counter()
+            plan = env.plan
+            e = env.world.ego
+            if agent is None:
+                action = env.expert_action()
+                paths_cam = [(plan["path"], (80, 255, 80))]
+                seg_panel = colorize_seg(obs["seg"])
+                lines = info_lines(e.v, plan["target_speed"], obs["command"], tl_gt=plan["tl_state"], reason=plan["reason"])
+                title = "privileged expert"
+            else:
+                if rt is not None:              # the camera's shot of this tick to the link; the newest action back
+                    rt.link.submit(step, obs.get("rgbs", obs["rgb"]), obs["command"], obs["target_point"], e.v,
                                    route=obs["route_pts"], goal_d=obs["goal_d"])
-            paths_cam = [(plan["path"], (80, 255, 80)), (mp["path"], (255, 80, 255))]
-            seg_panel = colorize_seg(mp["seg"])
-            lines = info_lines(e.v, mp["target_speed"], obs["command"], tl_pred=mp["tl"], tl_gt=plan["tl_state"],
-                               extra=[f"expert target {plan['target_speed'] * 3.6:5.1f} km/h"])
-            title = ("KeiPilot (camera only)" if args.rig == "front" else f"KeiPilot Mc ({args.rig})") + "  green=expert  magenta=model"
-        if env._guide is not None:          # --guide map: the map's line ahead (with its error), as the model sees it
-            g = env._guide
-            P = g.plan.path
-            q = P.interp(np.linspace(g.u, min(P.length, g.u + 60.0), 30))
-            if g.shift is not None:
-                q = q + g.shift(q)
-            paths_cam.append((world_to_local(q, *e.pose), (255, 170, 60)))
-        if agent is not None and agent.model.route_input:     # the route ahead a route-input model gets (yellow)
-            paths_cam.append((obs["route_pts"], (0, 230, 255)))
-        lines.append(f"t={env.elapsed:5.1f}s  RC={env.metrics()['RC'] * 100:4.1f}%")
-        if env.nav is not None:
-            lines.append(f"destination in {env.nav.remaining(env.s_ego):.0f} m"
-                         + (f" (the model's: {obs['goal_d']:.0f} m)" if env.stop_at_goal and agent is not None
-                            and agent.model.route_input else ""))
-        bev = env.render_bev(paths=paths_cam)
-        frame = compose_dashboard(obs["rgb"], bev, seg_panel, lines, cam=cam, pose=e.pose, paths=paths_cam, title=title)
-        x = 640                                 # camera rigs: the main view is the first camera, the others small at its top right
-        for img in obs.get("rgbs", [])[1:]:
-            x -= 164
-            frame[4:84, x:x + 160] = cv2.resize(img, (160, 80), interpolation=cv2.INTER_AREA)
-        vw.write(frame)
-        if args.show:
-            cv2.imshow("KeiSim", frame)
-            if cv2.waitKey(1) == 27:
-                break
-        obs, r, done, info = env.step(action)
-        step += 1
+                    action, mp = rt.action(step)
+                else:
+                    action, mp = agent.act(obs.get("rgbs", obs["rgb"]), obs["command"], obs["target_point"], e.v, dt,
+                                           with_seg=True, route=obs["route_pts"], goal_d=obs["goal_d"])
+                    action = act_delay(action)
+                if mp is None:                  # --realtime: no answer yet, no frame
+                    obs, r, done, info = env.step(action)
+                    step += 1
+                    rt.wait(t_tick)
+                    continue
+                paths_cam = [(plan["path"], (80, 255, 80)), (mp["path"], (255, 80, 255))]
+                seg_panel = colorize_seg(mp["seg"])
+                lines = info_lines(e.v, mp["target_speed"], obs["command"], tl_pred=mp["tl"], tl_gt=plan["tl_state"],
+                                   extra=[f"expert target {plan['target_speed'] * 3.6:5.1f} km/h"])
+                title = ("KeiPilot (camera only)" if args.rig == "front" else f"KeiPilot Mc ({args.rig})") + "  green=expert  magenta=model"
+            if env._guide is not None:          # --guide map: the map's line ahead (with its error), as the model sees it
+                g = env._guide
+                P = g.plan.path
+                q = P.interp(np.linspace(g.u, min(P.length, g.u + 60.0), 30))
+                if g.shift is not None:
+                    q = q + g.shift(q)
+                paths_cam.append((world_to_local(q, *e.pose), (255, 170, 60)))
+            if agent is not None and agent.model.route_input:     # the route ahead a route-input model gets (yellow)
+                paths_cam.append((obs["route_pts"], (0, 230, 255)))
+            lines.append(f"t={env.elapsed:5.1f}s  RC={env.metrics()['RC'] * 100:4.1f}%")
+            if env.nav is not None:
+                lines.append(f"destination in {env.nav.remaining(env.s_ego):.0f} m"
+                             + (f" (the model's: {obs['goal_d']:.0f} m)" if env.stop_at_goal and agent is not None
+                                and agent.model.route_input else ""))
+            bev = env.render_bev(paths=paths_cam)
+            frame = compose_dashboard(obs["rgb"], bev, seg_panel, lines, cam=cam, pose=e.pose, paths=paths_cam, title=title)
+            x = 640                                 # camera rigs: the main view is the first camera, the others small at its top right
+            for img in obs.get("rgbs", [])[1:]:
+                x -= 164
+                frame[4:84, x:x + 160] = cv2.resize(img, (160, 80), interpolation=cv2.INTER_AREA)
+            vw.write(frame)
+            if args.show:
+                cv2.imshow("KeiSim", frame)
+                if cv2.waitKey(1) == 27:
+                    break
+            obs, r, done, info = env.step(action)
+            step += 1
+            if rt is not None:
+                rt.wait(t_tick)
+    finally:
+        if rt is not None:
+            rt.link.close()
     vw.close()
     info = env.metrics()
     print(f"{info['status']} RC={info['RC']:.2f} DS={info['DS']:.2f} infractions={[i['type'] for i in info['infractions']]}"
           f"  ({step} steps, {step / (time.time() - t0):.1f} it/s) -> {args.out}")
+    if rt is not None:
+        print("realtime:", json.dumps(rt.summary()))
+    if args.agent == "remote":
+        print("link (ms):", json.dumps(agent.timing_summary()))
+        if args.shadow:
+            print("shadow:", json.dumps(agent.summary()))
+        agent.close()
 
 
 if __name__ == "__main__":
