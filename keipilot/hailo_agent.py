@@ -48,6 +48,7 @@ class HailoHead:
         # HAILO_STREAM_NOT_ACTIVATED and runs nothing (docs/raspi.md H0)
         params.scheduling_algorithm = HailoSchedulingAlgorithm.ROUND_ROBIN
         self.path, self.n_cams, self.timeout_ms = hef_path, n_cams, timeout_ms
+        self._device = None                                         # the physical device, for its temperature
         self.vdevice = VDevice(params)
         self.model = self.vdevice.create_infer_model(hef_path)
         self.model.set_batch_size(n_cams)
@@ -89,7 +90,19 @@ class HailoHead:
                 "outputs": {k: [n, list(self.model.output(n).shape)] for k, n in self.names.items()},
                 "n_cams": self.n_cams}
 
+    def temperature(self):
+        """The chip's temperature (deg C, the hotter of its two sensors), read through the VDevice this process holds
+        (another process cannot open the device while it is held); None if it cannot be read."""
+        try:
+            if self._device is None:
+                self._device = self.vdevice.get_physical_devices()[0]
+            t = self._device.control.get_chip_temperature()
+            return round(float(max(t.ts0_temperature, t.ts1_temperature)), 1)
+        except Exception:
+            return None
+
     def close(self):
+        self._device = None
         if self.configured is not None:
             self.configured.shutdown()
             self.configured = None
@@ -210,6 +223,12 @@ class HailoAgent(OnnxAgent):
                 "hailort": hailort, "hef": os.path.basename(self.hef_path), "hef_sha256": self.sha256,
                 "tail": os.path.basename(self.path), "tail_sha256": self.tail_sha256,
                 "source": self.meta["source"], "source_sha256": self.meta["source_sha256"]}
+
+    def health(self):
+        """What the LAN link's health adds for this agent (AgentServer, every second): the Hailo's temperature
+        ({"hailo_c": deg C or None}); {} with a stand-in head."""
+        t = getattr(self.head, "temperature", None)
+        return {"hailo_c": t()} if callable(t) else {}
 
     def close(self):
         self.head.close()

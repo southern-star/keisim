@@ -10,6 +10,7 @@ frame 0 a UTF-8 JSON header, the frames after it binary (camera images, the seg)
              + K raw BGR uint8 images (the rig's order)
              -> {seq, action, path, target_speed, target_speed_raw, tl, tl_probs, speed_probs, [yield_tta], stand_m,
                  ms: {pre, infer, post, total}, [health]} (+ the first camera's seg, uint8 40x80, if with_seg)
+             health (at most once a second): {temp_c, throttled, arm_mhz} (+ hailo_c on the Hailo-8L)
   bye        -> {ok}
 
 Every reply carries ok; a refused request gets {ok: false, error} and the server goes on (a skipped seq, act before
@@ -163,13 +164,24 @@ class AgentServer:
         self.steps = []                  # this episode's ms.total
         self._health_t = -1e9
         # vcgencmd takes ~3 ms a call (a process each): a thread reads it every second, act only copies the latest
-        self._health = health()
+        self._health = self._read_health()
         threading.Thread(target=self._watch_health, daemon=True).start()
+
+    def _read_health(self):
+        """health(), and the agent's own if it has one (HailoAgent: the Hailo's temperature, hailo_c)."""
+        h = health()
+        extra = getattr(self.agent, "health", None)
+        if callable(extra):
+            try:
+                h.update(extra())
+            except Exception:           # a reading that fails is left out, the server keeps going
+                pass
+        return h
 
     def _watch_health(self):
         while True:
             time.sleep(self.HEALTH_EVERY)
-            self._health = health()
+            self._health = self._read_health()
 
     def handle(self, frames):
         t_recv = time.perf_counter()

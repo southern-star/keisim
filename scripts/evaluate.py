@@ -195,7 +195,8 @@ def view_snapshot(env, obs, mp_, rt, agent, title):
         lines.append(f"Pi {last['pi']['total']:.0f} ms, round trip {last['rtt']:.0f} ms")
     h = getattr(agent, "health", None) if agent is not None else None
     if h:
-        lines.append(f"Pi {h.get('temp_c')} C, throttled {h.get('throttled')}")
+        lines.append(f"Pi {h.get('temp_c')} C" + (f", Hailo {h['hailo_c']} C" if h.get("hailo_c") is not None else "")
+                     + f", throttled {h.get('throttled')}")
     badge = f"t {env.elapsed:6.1f} s"
     if rt is not None:
         badge += ("  braking: no answer yet" if rt.late is None

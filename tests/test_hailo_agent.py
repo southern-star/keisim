@@ -122,6 +122,13 @@ def test_over_the_link_hello_says_what_it_is_and_the_shadow_runs_the_source(spli
         assert s["tl_agree"] == 4 and s["path_dist"]["max"] == 0.0
         assert set(r.timing_summary()) >= {"pi_head", "pi_tail"}
         r.close()
+        # health: the stand-in has no temperature; an agent's own health() joins the Pi's (and one that fails does not)
+        assert agent.health() == {} and "hailo_c" not in server._read_health()
+        agent.health = lambda: {"hailo_c": 41.5}
+        h = server._read_health()
+        assert h["hailo_c"] == 41.5 and {"temp_c", "throttled", "arm_mhz"} <= set(h)
+        agent.health = lambda: 1 / 0
+        assert "hailo_c" not in server._read_health()
     finally:
         stop.append(1)
         t.join(5)
@@ -138,6 +145,8 @@ def test_on_the_hailo_it_answers_within_the_h3_bounds(split):
     try:
         info = a.info()
         assert info["backend"] == "hailo" and info["hef_sha256"] and info["source_sha256"]
+        t = a.health()["hailo_c"]
+        assert t is not None and 0 < t < 125, t
         for x, cmd, tp, v in _obs(4):
             pa, pb = a.plan(x, cmd, tp, speed=v, stand_m=10.0), b.plan(x, cmd, tp, speed=v, stand_m=10.0)
             assert pa["path"].shape == pb["path"].shape and pa["tl_probs"].shape == pb["tl_probs"].shape
