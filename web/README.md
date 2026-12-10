@@ -382,6 +382,31 @@ node tools/pilot_check.mjs --pilot mc --town curve_weak_w1 --sec 90   # headless
 - ONNX の画像の入力は `imgs`（1 × カメラの数 × 3 × 160 × 320）です。単眼のモデルは `img` で、どちらも同じ `src/pilot.js` で動きます。
 - ルートの入力のあるモデル（`train.py --route_input`）の ONNX には、`route`（1 × 24）の入力があります。`src/pilot.js` は、それがあるときだけルートの点と目的地までの距離を渡し、目的地で止めます（例 `?pilot=mc&model=models/keipilot_nav2.onnx`）。
 
+### 汐見駅前ロータリー
+
+KeiPilot Mc が時計台のある中央島の西側から駅前の乗降場まで、時計回りに約65 m走ります。[閑散時](http://localhost:5174/?town=station&crowd=quiet)と[混雑時](http://localhost:5174/?town=station&crowd=busy)を右上の「交通量」で切り替えると、同じ出発点と目的地で走り直します。
+
+![駅舎、乗降場と中央島を望む汐見駅前ロータリー](../docs/keiview_station.jpg)
+
+#### 描画負荷の実測
+
+2026年12月10日、GeForce GTX 1050 Ti、Chrome 158（Direct3D 11）、画質 medium、表示領域1280×720、描画バッファ1280×640で各条件を1回ずつ走行しました。KeiPilot Mc の推論には WASM を使いました。車と自転車は交通シミュレーションが実際に配置した台数です。
+
+| 条件 | 車・歩行者・自転車 | 主画面の描画時間 | 描画命令数 | モデル入力の画像生成 | 目的地までのシミュレーション時間 |
+|---|---|---:|---:|---:|---:|
+| 閑散 | 3台・3人・2台 | 2.34 ms/フレーム | 92 | 18.5 ms/回 | 9.1秒 |
+| 混雑 | 19台・40人・16台 | 7.11 ms/フレーム | 612 | 33.3 ms/回 | 9.8秒 |
+
+主画面は出発から4・16・32・48・60 mの5地点で交通を一時固定し、両条件とも閑散時に記録したカメラ位置と向きで比較しました。各地点はウォームアップ後に16フレームを5回描き、GPUの完了まで待った時間の中央値を取りました。表の主画面と描画命令数は5地点の中央値です。モデル入力は走行中の4〜60 m区間で測った広角・望遠の画像生成時間（同期読み戻し・画像合成を含む）の中央値です。主画面・モデル入力のいずれも、ニューラルネットワークの推論時間は含みません。
+
+駅舎前の16 m地点では、閑散時は車1台、混雑時は車6台・歩行者8人・自転車2台の中心付近が画角に入り、描画命令が114回から668回に増えました。画角内の数は重なりによる遮蔽も含みます。両条件とも自車の接触とリセットは0回でした。[全地点の測定値とカメラ姿勢](../docs/keiview_station_benchmark.json)
+
+再計測には上記の Mc モデルを `web/models/keipilot_mc.onnx` に置きます。`web` で `npm install` と `npm install --no-save onnxruntime-web@1.20.1` を実行し、Chrome または Edge が入った環境で次を実行します。
+
+```sh
+node tools/station_bench.mjs --out station-results.json --shots shots/station
+```
+
 ### KeiView Hills
 
 KeiPilot Mc の町メニューから「KeiView Hills · 坂の住宅街」を選ぶと、幅 4.9 m の一方通行から走り始めます。上の手順で v0.13.0 の `keipilot_mc.onnx` を置き、`web` で `node tools/serve.mjs` を実行すると、[坂を上って左折するルート](http://localhost:5174/?pilot=mc&town=hills&goal=-63,12)を開けます。

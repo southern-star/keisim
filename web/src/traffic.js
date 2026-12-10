@@ -177,7 +177,7 @@ function wideLanes(lanes) {
  * ego's route position and next signalised junction), so the other cars know which lane or connector the ego is on.
  */
 export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesPerKm = 0, parked: parkedPerKm = 0,
-  sweep = true, axles = true, boxFix = true, bikeDefer = true, peds: pedsOn = true, scramble = true, inRoad = true, crossRate = undefined } = {}) {
+  sweep = true, axles = true, boxFix = true, bikeDefer = true, peds: pedsOn = true, walkerCount, scramble = true, inRoad = true, crossRate = undefined } = {}) {
   let st = seed >>> 0 || 1;
   const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296);
   const junctions = new Map(data.junctions.map((j) => [j.id, j]));
@@ -226,7 +226,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
   // the road away from a zebra (1/s; undefined: keisim's cross_rate). Those just ahead of the ego (ego_cross_rate) do so
   // more or less often by the same factor, so half the rate is half as many of both, and 0 is nobody.
   const crossX = crossRate === undefined ? 1 : Math.max(0, crossRate) / CROSS_RATE;
-  const peds = pedsOn && data.walk ? createPedestrians(data, { seed: seed + 300, crossings: !!lanes.graph && !!data.walk.lane_crossings, scramble, inRoad,
+  const peds = pedsOn && data.walk ? createPedestrians(data, { seed: seed + 300, walkerCount, crossings: !!lanes.graph && !!data.walk.lane_crossings, scramble, inRoad,
     ...(crossRate === undefined ? {} : { crossRate: CROSS_RATE * crossX, egoCrossRate: EGO_CROSS_RATE * crossX }) }) : null;
   const laneCross = new Map();                             // lane id -> [[zebra, s0, s1, u0, u1]] (the zebras in use)
   if (peds && peds.cwOn) for (const [lid, ci, a0, a1, u0, u1] of data.walk.lane_crossings) {

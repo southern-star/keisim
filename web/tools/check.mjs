@@ -55,7 +55,7 @@ const THREE = await import('three');
 const L = await imp('vendor/sakuragaoka/world/layout.js');
 const { createContext } = await imp('vendor/sakuragaoka/core/ctx.js');
 const { batchStatic } = await imp('vendor/sakuragaoka/core/batch2.js');
-const { HILLS_MODULES, prepareTown } = await imp('src/town.js');
+const { HILLS_MODULES, STATION_MODULES, prepareTown } = await imp('src/town.js');
 // module order as in src/main.js (not imported: main.js needs a real browser)
 const MODULES = JSON.parse(/export const MODULES = (\[[^\]]*\])/.exec(fs.readFileSync(path.join(root, 'src/main.js'), 'utf8'))[1].replace(/'/g, '"'));
 
@@ -102,7 +102,8 @@ if (town.data.hills) {
   }
 }
 log(`town ${seed}: ${town.data.summary}  (surface grid ${town.grid.ok ? 'rasterised' : 'stubbed: no canvas in node'})`);
-const modules = town.data.hills?.homes ? [...HILLS_MODULES, 'actors', 'homes'] : town.data.hills ? HILLS_MODULES : MODULES;
+const modules = town.data.station ? [...STATION_MODULES, 'actors'] :
+  town.data.hills?.homes ? [...HILLS_MODULES, 'actors', 'homes'] : town.data.hills ? HILLS_MODULES : MODULES;
 for (const name of names.length ? names : modules) {
   const before = new Set(); scene.traverse(o => before.add(o));
   const upd0 = ctx._updates.length, t0 = Date.now();
