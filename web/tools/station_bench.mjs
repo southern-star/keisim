@@ -1,5 +1,5 @@
 // Run both station presets with KeiPilot Mc. Compare the main render at matched camera poses.
-// node web/tools/station_bench.mjs [--out results.json] [--shots directory]
+// node web/tools/station_bench.mjs [--ep wasm|webgpu] [--realtime] [--out results.json] [--shots directory]
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -9,12 +9,14 @@ import { createServer } from './serve.mjs';
 
 const args = process.argv.slice(2);
 const option = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : null;
+const inference = option('--ep') ?? 'wasm';
+assert(['webgpu','wasm'].includes(inference), '--ep must be webgpu or wasm');
 const modelFile = new URL('../models/keipilot_mc.onnx', import.meta.url);
 const modelSHA256 = createHash('sha256').update(fs.readFileSync(modelFile)).digest('hex');
 const server = createServer();
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await launch('hw', 1280, 720);
-const result = { viewport: [1280, 720], quality: 'medium', camera: 'main', inference: 'wasm', modelSHA256,
+const result = { viewport: [1280, 720], quality: 'medium', camera: 'main', inference, modelSHA256,
   browser: await browser.version(), runs: [] };
 const checkpoints = [4, 16, 32, 48, 60], poses = [];
 const median = (xs) => xs.slice().sort((a,b) => a-b)[Math.floor(xs.length/2)];
@@ -47,7 +49,7 @@ function measure(reference) {
   }
 }
 
-try {
+async function measureCheckpoints() {
   for (const crowd of ['quiet','busy']) {
     const page = await browser.newPage(), errors = [];
     try {
@@ -57,16 +59,17 @@ try {
         configurable: true, set(run) { Object.defineProperty(window,'__pilotRun',{ value:run }); run(0); },
       }));
       const address = 'http://127.0.0.1:' + server.address().port;
-      const query = new URLSearchParams({ town:'station', crowd, traffic:'1', ep:'wasm', ort:'node_modules/onnxruntime-web/dist/', q:'medium' });
+      const query = new URLSearchParams({ town:'station', crowd, traffic:'1', ep:inference, ort:'node_modules/onnxruntime-web/dist/', q:'medium' });
       await page.goto(address + '/?' + query, {waitUntil:'domcontentloaded'});
       await page.waitForFunction(() => window.__pilotRun || window.__errors?.length, {timeout:120000});
       const initial = await page.evaluate(() => {
         if (window.__errors.length) throw Error(JSON.stringify(window.__errors));
         const gl = window.__ctx.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
-        return { gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+        return { backend: window.__pilot.backend, gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
           buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight], start:window.__pilot.state().car,
           s:window.__pilot.state().s, goal:window.__pilot.picked(), distance:window.__pilot.state().goal.left };
       });
+      assert.equal(initial.backend, inference, 'inference provider changed');
       const run = {crowd, ...initial, checkpoints:[]};
       result.runs.push(run);
       if (crowd === 'busy') {
@@ -127,5 +130,14 @@ try {
     simulatedSeconds: +run.finish.simTime.toFixed(1),
   })));
   console.log(`Main render: ${(high - low).toFixed(2)} ms/frame difference, ${(high/low).toFixed(2)}x`);
+}
+try {
+  if (args.includes('--realtime')) {
+    const { realtimeRuns } = await import('./station_realtime.mjs');
+    result.measurement = 'realtime';
+    result.runs = await realtimeRuns(browser, 'http://127.0.0.1:' + server.address().port, inference);
+  } else {
+    await measureCheckpoints();
+  }
   if (option('--out')) fs.writeFileSync(option('--out'), JSON.stringify(result,null,2) + '\n');
 } finally { await browser.close(); server.closeAllConnections(); server.close(); }

@@ -407,6 +407,28 @@ KeiPilot Mc が時計台のある中央島の西側から駅前の乗降場ま�
 node tools/station_bench.mjs --out station-results.json --shots shots/station
 ```
 
+#### WebGPU推論での混雑比較と実時間走行
+
+同じGTX 1050 Ti・Chrome 158・中画質（描画バッファ1280×640）で、KeiPilot Mc の推論が実際に WebGPU を使用していることを毎走行で確認しました。主画面は上記と同じ5地点・同じカメラで各条件1走ずつ測定しました。通常再生は別に各条件3走ずつ行い、新しいタブで走行が始まった最初のフレームから乗降場に到達するまでを測りました。モデルのダウンロードと読み込みはこの走行時間に含みません。
+
+| 指標 | 閑散時 | 混雑時 |
+|---|---:|---:|
+| 主画面の描画時間（5地点の中央値） | 2.21 ms/フレーム | 5.56 ms/フレーム |
+| 主画面の描画命令数（同） | 92 | 609 |
+| 通常再生中のモデル入力画像の生成（中央値） | 15.3 ms/回 | 31.4 ms/回 |
+| 通常再生中の推論（中央値） | 63.6 ms/回 | 64.1 ms/回 |
+| 全行程の実経過時間（3走の中央値） | 11.88秒 | 12.18秒 |
+| 全行程の町の時間 ÷ 実経過時間 | 0.788倍 | 0.805倍 |
+| 4〜60 m区間の町の時間 ÷ 実経過時間 | 1.000倍 | 0.998倍 |
+| 全行程の平均画面更新回数（3走の中央値） | 40.5 fps | 35.9 fps |
+
+混雑時は主画面の描画時間が約2.52倍に増えました。4〜60 m区間では混雑時も3走とも0.998〜1.000倍の範囲で進みました。全行程では混雑時に0.706〜0.814倍、閑散時に0.677〜0.872倍と、出発から到達までの待ち時間には回ごとの差がありました。6走すべて同じ64.76 mのルートで目的地に到達し、自車の接触・リセットは0回でした。[地点別の描画計測](../docs/keiview_station_webgpu.json)・[通常再生6走の計測値](../docs/keiview_station_webgpu_live.json)
+
+```sh
+node tools/station_bench.mjs --ep webgpu --out station-webgpu.json
+node tools/station_bench.mjs --ep webgpu --realtime --out station-webgpu-live.json
+```
+
 ### KeiView Hills
 
 KeiPilot Mc の町メニューから「KeiView Hills · 坂の住宅街」を選ぶと、幅 4.9 m の一方通行から走り始めます。上の手順で v0.13.0 の `keipilot_mc.onnx` を置き、`web` で `node tools/serve.mjs` を実行すると、[坂を上って左折するルート](http://localhost:5174/?pilot=mc&town=hills&goal=-63,12)を開けます。
