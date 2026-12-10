@@ -37,12 +37,11 @@ uv sync --extra cpu --extra pi          # torch は CPU 版（照合用）、onn
 cd web; npm install; cd ..
 gh release download v0.10.0 -R southern-star/keisim -p "keipilot.pt" -p "keipilot.onnx" -D runs
 gh release download v0.13.0 -R southern-star/keisim -p "keipilot_mc.pt" -p "keipilot_mc.onnx" -D runs
-$env:CHROME = 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe'   # KeiView を使うとき（下の注）
 ```
 
 - uv は `winget install astral-sh.uv` で入れた。入れた直後のシェルでは PATH に `%LOCALAPPDATA%\Microsoft\WinGet\Links` を足す。
-- **KeiView のブラウザ**: `web/tools/ego_server.mjs` が Windows で探すのは `C:/Program Files/Google/Chrome/Application/chrome.exe` だけ。
-  Chrome が `Program Files (x86)` にある機械や Edge しかない機械では `CHROME` を指定する（web/README の「Edge も探す」は `shot.mjs` と `golden.mjs` の話）。
+- **KeiView のブラウザ**: `web/tools/ego_server.mjs` は Windows で Chrome を `C:/Program Files/`、`C:/Program Files (x86)/`、`%LOCALAPPDATA%`（ユーザーごとのインストール）の順に探す。
+  見つからない機械（Edge しかないなど）では `CHROME` にブラウザのパスを指定する（web/README の「Edge も探す」は `shot.mjs` と `golden.mjs` の話）。
 
 ### ONNX エージェント（PC の中、M1）
 
