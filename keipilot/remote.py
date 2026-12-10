@@ -10,6 +10,7 @@ frame 0 a UTF-8 JSON header, the frames after it binary (camera images, the seg)
              + K raw BGR uint8 images (the rig's order)
              -> {seq, action, path, target_speed, target_speed_raw, tl, tl_probs, speed_probs, [yield_tta], stand_m,
                  ms: {pre, infer, post, total}, [health]} (+ the first camera's seg, uint8 40x80, if with_seg)
+             health (at most once a second): {temp_c, throttled, arm_mhz} (+ hailo_c on the Hailo-8L)
   bye        -> {ok}
 
 Every reply carries ok; a refused request gets {ok: false, error} and the server goes on (a skipped seq, act before
@@ -40,7 +41,7 @@ PORT = 5555
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # the files whose code decides an act() on the Pi: hello gives their hash, so that a PC can tell its copy is the same
 CODE_FILES = ("keipilot/onnx_agent.py", "keipilot/safety.py", "keipilot/remote.py", "keisim/control.py",
-              "keisim/expert.py")
+              "keisim/expert.py", "keipilot/hailo_agent.py")
 
 
 class RemoteError(RuntimeError):
@@ -163,13 +164,24 @@ class AgentServer:
         self.steps = []                  # this episode's ms.total
         self._health_t = -1e9
         # vcgencmd takes ~3 ms a call (a process each): a thread reads it every second, act only copies the latest
-        self._health = health()
+        self._health = self._read_health()
         threading.Thread(target=self._watch_health, daemon=True).start()
+
+    def _read_health(self):
+        """health(), and the agent's own if it has one (HailoAgent: the Hailo's temperature, hailo_c)."""
+        h = health()
+        extra = getattr(self.agent, "health", None)
+        if callable(extra):
+            try:
+                h.update(extra())
+            except Exception:           # a reading that fails is left out, the server keeps going
+                pass
+        return h
 
     def _watch_health(self):
         while True:
             time.sleep(self.HEALTH_EVERY)
-            self._health = health()
+            self._health = self._read_health()
 
     def handle(self, frames):
         t_recv = time.perf_counter()
@@ -417,6 +429,9 @@ class RemoteAgent:
                 "net": [t["net"] for t in self.timings]}
         for k in ("pre", "infer", "post", "total"):
             cols[f"pi_{k}"] = [t["pi"][k] for t in self.timings]
+        for k in ("head", "tail"):                  # scripts/pi_server.py --hailo: the infer's two parts
+            if all(k in t["pi"] for t in self.timings):
+                cols[f"pi_{k}"] = [t["pi"][k] for t in self.timings]
         out = {k: {"median": round(float(np.median(v)), 2), "p95": round(float(np.percentile(v, 95)), 2),
                    "max": round(float(np.max(v)), 2)} for k, v in cols.items()}
         out["steps"] = len(self.timings)
@@ -439,17 +454,27 @@ class ShadowAgent:
     """--shadow: the remote agent drives; the same ONNX file (its sha256 checked against the Pi's hello) runs on the
     PC with the same safety layers and inputs every step, and the two are compared: path and target_speed_raw (no
     state: the pass mark), target_speed and the action (for reference: the safety layers keep state and decode_speed
-    switches at p[0] > 0.5, so a step on an edge can leave a lasting difference)."""
+    switches at p[0] > 0.5, so a step on an edge can leave a lasting difference).
+
+    A Pi on the Hailo (scripts/pi_server.py --hailo, hello's backend "hailo"): the file is the ONNX its head and tail
+    were cut from (hello's source_sha256), the Pi's answers are the quantized model's, so the marks are the H3 gate's
+    (docs/raspi_hailo_design.md 4.7): what the comparison is for is the distributions (summary: median, p95, max of the
+    path's largest point distance and of target_speed_raw, the light's agreement), not the share within."""
 
     PATH_TOL = 0.01         # m
     RAW_TOL = 0.05          # m/s
+    HAILO_TOL = (0.3, 0.5)  # m, m/s: the H3 gate's path p95 and target speed p95
 
-    def __init__(self, remote, onnx_path, threads=None):
+    def __init__(self, remote, onnx_path, threads=None, path_tol=None, raw_tol=None):
         from .onnx_agent import OnnxAgent, file_sha256
         sha = file_sha256(onnx_path)
-        if sha != remote.info["sha256"]:
-            raise ValueError(f"--shadow: {onnx_path} is not the Pi's model ({remote.info['model']}, sha256 "
-                             f"{remote.info['sha256'][:12]}..., this file {sha[:12]}...)")
+        hailo = remote.info.get("backend") == "hailo"
+        key = "source_sha256" if "source_sha256" in remote.info else "sha256"
+        if sha != remote.info[key]:
+            raise ValueError(f"--shadow: {onnx_path} is not the Pi's model ({remote.info['model']}, {key} "
+                             f"{str(remote.info[key])[:12]}..., this file {sha[:12]}...)")
+        self.path_tol = path_tol if path_tol is not None else self.HAILO_TOL[0] if hailo else self.PATH_TOL
+        self.raw_tol = raw_tol if raw_tol is not None else self.HAILO_TOL[1] if hailo else self.RAW_TOL
         s = remote.safety or {}
         self.remote = remote
         self.local = OnnxAgent(onnx_path, threads=threads, brake_hold=s.get("brake_hold", False),
@@ -477,7 +502,8 @@ class ShadowAgent:
         self.rows.append((self.remote.seq - 1, float(np.abs(p["path"] - lp["path"]).max()),
                           abs(p["target_speed_raw"] - lp.get("target_speed_raw", lp["target_speed"])),
                           abs(p["target_speed"] - lp["target_speed"]), float(np.abs(action - la).max()),
-                          abs(p["stand_m"] - self.local.stand_m)))
+                          abs(p["stand_m"] - self.local.stand_m),
+                          float(np.linalg.norm(p["path"] - lp["path"], axis=-1).max()), float(p["tl"] == lp["tl"])))
         return action, p
 
     def summary(self, max_list=50):
@@ -486,9 +512,15 @@ class ShadowAgent:
         if not self.rows:
             return None
         a = np.array(self.rows)
-        ok = (a[:, 1] <= self.PATH_TOL) & (a[:, 2] <= self.RAW_TOL)
+        ok = (a[:, 1] <= self.path_tol) & (a[:, 2] <= self.raw_tol)
         bad = [[int(r[0]), round(float(r[1]), 5), round(float(r[2]), 4)] for r in a[~ok][:max_list]]
+
+        def dist(v):
+            return {"median": float(np.median(v)), "p95": float(np.percentile(v, 95)), "max": float(v.max())}
+
         return {"steps": len(a), "within": int(ok.sum()), "within_ratio": round(float(ok.mean()), 5),
                 "path_max": float(a[:, 1].max()), "raw_max": float(a[:, 2].max()),
                 "target_speed_max": float(a[:, 3].max()), "action_max": float(a[:, 4].max()),
-                "stand_m_max": float(a[:, 5].max()), "outside": bad}
+                "stand_m_max": float(a[:, 5].max()), "tol": [self.path_tol, self.raw_tol],
+                "path_dist": dist(a[:, 6]), "raw": dist(a[:, 2]), "target_speed": dist(a[:, 3]),
+                "tl_agree": int(a[:, 7].sum()), "outside": bad}

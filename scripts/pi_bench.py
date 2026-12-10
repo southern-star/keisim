@@ -26,6 +26,17 @@ flat out or at the control loop's --rate:
   uv run scripts/pi_bench.py runs/keipilot_mc.onnx --threads 4 --soak 600 --soak_csv runs/raspi/m2/soak_mc.csv
   uv run scripts/pi_bench.py runs/keipilot.onnx --threads 4 --soak 600 --rate 10 --soak_csv runs/raspi/m2/soak_10hz.csv
 
+KeiPilot Mc's head on the Pi's Hailo-8L (docs/raspi.md "Hailo-8L"; keipilot/hailo_agent.py), the rig's images in one
+call, transfer included, with the SNR of its maps against the fp32 head on ONNX Runtime (Python 3.13's .venv-hailo):
+
+  .venv-hailo/bin/python scripts/pi_bench.py --hailo runs/hailo/keipilot_mc_drive_head.hef --runs 1000 \\
+      --input runs/raspi/m2/obs.npz --head_onnx runs/hailo/keipilot_mc_drive_head.onnx --json runs/hailo/h2_bench.json
+
+and HailoAgent's whole act() (the head on the Hailo, the tail on ONNX Runtime, Mc's safety layers) with --tail:
+
+  .venv-hailo/bin/python scripts/pi_bench.py --hailo runs/hailo/keipilot_mc_drive_head.hef \
+      --tail runs/hailo/keipilot_mc_drive_tail.onnx --threads 1 2 4 --runs 500 --input runs/raspi/m2/obs.npz
+
 torch-free: runs on the Pi's `uv sync --extra pi` (--save_input needs only keisim).
 """
 from __future__ import annotations
@@ -158,6 +169,74 @@ def bench(path, threads, warmup, runs, input_path):
     return res, agent
 
 
+def snr_db(ref, x):
+    """10 log10(|ref|^2 / |ref - x|^2): how far x is from ref, in dB."""
+    ref, x = np.asarray(ref, np.float64), np.asarray(x, np.float64)
+    return float(10 * np.log10((ref ** 2).sum() / max(((ref - x) ** 2).sum(), 1e-30)))
+
+
+def bench_hailo(hef, warmup, runs, input_path, head_onnx=None, n_cams=2):
+    """The head on the Hailo (keipilot/hailo_agent.py HailoHead): the rig's images in one call (a batch of n_cams),
+    the transfer, the dequantization and the NCHW transpose included. head_onnx: scripts/hailo_split.py's head, to see
+    how far the Hailo's maps are from fp32 on ONNX Runtime (SNR per output; docs/raspi.md H3 does it properly)."""
+    from keipilot.hailo_agent import HailoHead, normalize
+    from keipilot.onnx_agent import file_sha256
+    head = HailoHead(hef, n_cams)
+    if input_path:
+        x = load_input(input_path, n_cams)[0]
+    else:
+        x = noise_input(n_cams, head.input_shape[:2])[0]
+    rgb = [np.ascontiguousarray(b[:, :, ::-1]) for b in (x if isinstance(x, list) else [x])]
+    try:
+        for _ in range(warmup):
+            out = head.run(rgb)
+        h0 = health()
+        t = []
+        for _ in range(runs):
+            t0 = time.perf_counter()
+            out = head.run(rgb)
+            t.append((time.perf_counter() - t0) * 1e3)
+        h1 = health()
+        res = {**head.info(), "hef": os.path.basename(hef), "sha256": file_sha256(hef), "runs": runs,
+               "head": stats(t), "health_before": h0, "health_after": h1}
+    finally:
+        head.close()
+    if head_onnx:
+        import onnxruntime as ort
+        s = ort.InferenceSession(head_onnx, providers=["CPUExecutionProvider"])
+        xs = normalize(rgb)
+        ref = [s.run(["proj3", "proj4"], {"x": xs[i:i + 1]}) for i in range(len(xs))]
+        res["snr_db_vs_fp32"] = {k: snr_db(np.concatenate([r[j] for r in ref]), out[k])
+                                 for j, k in enumerate(("proj3", "proj4"))}
+        res["head_onnx"] = os.path.basename(head_onnx)
+    return res
+
+
+def bench_hailo_agent(hef, tail, threads, warmup, runs, input_path):
+    """A whole HailoAgent.act (keipilot/hailo_agent.py: the head on the Hailo, the tail on ONNX Runtime, Mc's safety
+    layers) on one observation, its parts timed: pre, head, tail, infer (head + tail + the hand-over), post."""
+    from keipilot.hailo_agent import HailoAgent
+    agent = HailoAgent(hef, tail, threads=threads, **SAFETY[2])
+    try:
+        x, command, tp, speed = get_obs(agent, input_path)[:4]          # Mc takes no route
+        for _ in range(warmup):
+            agent.act(x, command, tp, speed, DT, ms={})
+        h0 = health()
+        parts = []
+        for _ in range(runs):
+            ms = {}
+            agent.act(x, command, tp, speed, DT, ms=ms)
+            parts.append(ms)
+        h1 = health()
+        res = {"model": agent.info()["model"], "hef_sha256": agent.sha256, "tail_sha256": agent.tail_sha256,
+               "threads": threads, "runs": runs, "health_before": h0, "health_after": h1,
+               **{k: stats([m[k] for m in parts]) for k in ("pre", "head", "tail", "infer", "post")},
+               "total": stats([m["pre"] + m["infer"] + m["post"] for m in parts])}
+    finally:
+        agent.close()
+    return res
+
+
 def dump_outputs(agent, input_path):
     """The raw outputs of a fresh session call on the fixed observation (seg as well)."""
     obs = load_input(input_path, agent.model.n_cams)
@@ -258,12 +337,46 @@ def main():
     ap.add_argument("--save_input", metavar="NPZ", help="render the fixed observation (the PC) and exit")
     ap.add_argument("--input_step", type=int, default=30, help="--save_input: expert steps before the frame")
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"), help="compare two --dump files and exit")
+    ap.add_argument("--hailo", metavar="HEF", help="time the head on the Hailo-8L instead (scripts/hailo_compile.py's "
+                    "HEF; the rig's images in one call) and exit")
+    ap.add_argument("--head_onnx", help="with --hailo: scripts/hailo_split.py's head, for the SNR against fp32")
+    ap.add_argument("--tail", help="with --hailo: scripts/hailo_split.py's tail: time HailoAgent's whole act() "
+                    "(pre, head, tail, post) for each --threads instead of the head alone")
     args = ap.parse_args()
 
     if args.save_input:
         return save_input(args.save_input, args.input_step)
     if args.compare:
         return compare(*args.compare)
+    if args.hailo and args.tail:
+        m = machine()
+        print(json.dumps(m), "\n", json.dumps(health()), flush=True)
+        rs = []
+        for t in args.threads:
+            r = bench_hailo_agent(args.hailo, args.tail, t, args.warmup, args.runs, args.input)
+            rs.append(r)
+            print(f"{r['model']} threads {t} ({r['runs']} runs): " + ", ".join(
+                f"{k} {r[k]['median']:.2f} / {r[k]['p95']:.2f}" for k in ("pre", "head", "tail", "post", "total"))
+                + f" ms (median / p95), {r['health_after']}", flush=True)
+        if args.json:
+            os.makedirs(os.path.dirname(os.path.abspath(args.json)), exist_ok=True)
+            with open(args.json, "w") as f:
+                json.dump({"machine": m, "warmup": args.warmup, "input": args.input, "hailo_agent": rs}, f, indent=1)
+            print(f"saved {args.json}")
+        return
+    if args.hailo:
+        m = machine()
+        print(json.dumps(m), "\n", json.dumps(health()), flush=True)
+        r = bench_hailo(args.hailo, args.warmup, args.runs, args.input, args.head_onnx)
+        print(f"{r['hef']} (images {r['n_cams']}, {r['runs']} runs): head {r['head']['median']:.2f} / "
+              f"{r['head']['p95']:.2f} ms (median / p95), max {r['head']['max']:.2f} ms, {r['health_after']}"
+              + (f", SNR vs fp32 {r['snr_db_vs_fp32']}" if "snr_db_vs_fp32" in r else ""), flush=True)
+        if args.json:
+            os.makedirs(os.path.dirname(os.path.abspath(args.json)), exist_ok=True)
+            with open(args.json, "w") as f:
+                json.dump({"machine": m, "warmup": args.warmup, "input": args.input, "hailo": r}, f, indent=1)
+            print(f"saved {args.json}")
+        return
     if not args.onnx:
         ap.error("give ONNX files (or --save_input / --compare)")
     if args.dump and not args.input:
