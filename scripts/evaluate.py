@@ -608,10 +608,13 @@ def remote_summary(results, info):
     """--agent remote: the Pi, the link's step times over the routes (ms: the mean of the routes' medians, the largest
     p95 and max) and --shadow's comparison over every step (the steps outside its marks, by route)."""
     out = {"remote": {k: info.get(k) for k in ("model", "sha256", "host", "threads", "onnxruntime", "code", "commit")}}
+    # scripts/pi_server.py --hailo: the backend and the three files it was made of
+    out["remote"].update({k: info[k] for k in ("backend", "hailort", "hef_sha256", "tail_sha256", "source_sha256")
+                          if k in info})
     rs = [r["remote"] for r in results if r.get("remote")]
     if rs:
         t = {"steps": int(sum(r["steps"] for r in rs))}
-        for k in ("prep", "rtt", "net", "pi_pre", "pi_infer", "pi_post", "pi_total", "render"):
+        for k in ("prep", "rtt", "net", "pi_pre", "pi_infer", "pi_head", "pi_tail", "pi_post", "pi_total", "render"):
             v = [r[k] for r in rs if k in r]
             if v:
                 t[k] = {"median": round(float(np.mean([x["median"] for x in v])), 2),
@@ -628,6 +631,13 @@ def remote_summary(results, info):
                          "target_speed_max": max(s["target_speed_max"] for _, _, s in sh),
                          "action_max": max(s["action_max"] for _, _, s in sh),
                          "outside": {f"{t}:{e}": s["outside"] for t, e, s in sh if s["outside"]}}
+        if all("path_dist" in s for _, _, s in sh):     # the distributions (over the routes: the mean of their
+            for k in ("path_dist", "raw", "target_speed"):  # medians, the largest p95 and max)
+                out["shadow"][k] = {"median": round(float(np.mean([s[k]["median"] for _, _, s in sh])), 5),
+                                    "p95": round(float(max(s[k]["p95"] for _, _, s in sh)), 5),
+                                    "max": round(float(max(s[k]["max"] for _, _, s in sh)), 5)}
+            out["shadow"]["tl_agree_ratio"] = round(sum(s["tl_agree"] for _, _, s in sh) / max(steps, 1), 5)
+            out["shadow"]["tol"] = sh[0][2]["tol"]
     return out
 
 
@@ -730,7 +740,8 @@ def main():
     ap.add_argument("--agent", default="expert", choices=["expert", "model", "onnx", "remote"],
                     help="onnx: the model as an ONNX file (--onnx) through ONNX Runtime on the CPU (keipilot/onnx_agent.py); "
                          "give --rig; tag suffix _onnx. remote: scripts/pi_server.py's model at --remote (a Raspberry "
-                         "Pi, keipilot/remote.py), lockstep; give --rig; one worker; tag suffix _pi")
+                         "Pi, keipilot/remote.py), lockstep; give --rig; one worker; tag suffix _pi (a Pi on "
+                         "the Hailo-8L, pi_server.py --hailo: <source>_hailo_pi)")
     ap.add_argument("--ckpt", default=None)
     ap.add_argument("--onnx", default=None, metavar="PATH",
                     help="--agent onnx: a file of scripts/export_onnx.py; --agent remote --shadow: the Pi's file")
@@ -983,8 +994,11 @@ def main():
             ap.error(f"the Pi's {remote_info['model']} takes {k} camera image(s), --rig {args.rig} has {n}")
         if args.shadow:
             from keipilot.onnx_agent import file_sha256
-            if file_sha256(args.onnx) != remote_info["sha256"]:
-                ap.error(f"--shadow: {args.onnx} is not the Pi's model ({remote_info['model']})")
+            # a Pi on the Hailo (pi_server.py --hailo): the file is the source its head and tail were cut from
+            key = "source_sha256" if "source_sha256" in remote_info else "sha256"
+            if file_sha256(args.onnx) != remote_info[key]:
+                ap.error(f"--shadow: {args.onnx} is not the Pi's model ({remote_info['model']}"
+                         + (f", cut from {remote_info['source']}" if key == "source_sha256" else "") + ")")
         print(f"remote {args.remote}: {remote_info['model']} on {remote_info['host']} ({remote_info['threads']} "
               f"threads, onnxruntime {remote_info['onnxruntime']}, code {remote_info['code']})", flush=True)
     elif args.shadow:
@@ -1029,6 +1043,8 @@ def main():
         tag = "expert"
     elif args.agent == "onnx":
         tag = os.path.splitext(os.path.basename(args.onnx))[0] + "_onnx"     # runs/keipilot.onnx -> keipilot_onnx
+    elif args.agent == "remote" and "source" in remote_info:     # the Hailo: keipilot_mc_drive.onnx's head and tail
+        tag = os.path.splitext(remote_info["source"])[0] + "_hailo_pi"     # -> keipilot_mc_drive_hailo_pi
     elif args.agent == "remote":
         tag = os.path.splitext(remote_info["model"])[0] + "_pi"            # the Pi's keipilot.onnx -> keipilot_pi
     elif os.path.basename(args.ckpt) in ("last.pt", "best.pt"):

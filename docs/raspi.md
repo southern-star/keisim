@@ -3,6 +3,7 @@
 KeiPilot の推論を Raspberry Pi 5 に載せ、Windows 機の KeiSim / KeiView とクローズドループを組む。
 Pi は `KeiPilotAgent.act()` の中身（前処理・推論・`stand_m`・安全層・制御器）をすべて持つ ECU の役。
 設計図は `KeiPilot_RasPi_Handoff.md`、作業の記録は `PROGRESS.md`。この文書は M0〜M5 の進みに合わせて書き足す。
+Mc の畳み込みを Pi の Hailo-8L に移す段階（H0〜）は、末尾の「Hailo-8L」の節（設計図は `docs/raspi_hailo_design.md`）。
 
 ```
 Windows 機 (GTX 1050 Ti)                         Raspberry Pi 5 (4 GB)
@@ -609,3 +610,229 @@ uv run scripts/evaluate.py --agent remote --remote tcp://192.168.50.2:5555 --rig
 - **PC の描画**: KeiView の描画は、ときどき 200 ms 前後に延びる（v0.10 の 3 ルート）。HDMI に表示する場合は画面のリフレッシュとも合わせる必要がある。
 - **Pi の状態**: EEE はまだ再起動で元に戻る（`ethtool` の設定を NetworkManager に入れるか、毎回切る）。`ai-hat-drive.service` は止めたまま。どちらも本番の前に決める。
 - **改善の候補（未実装）**: Mc で、スレッドが手の空いた時点の観測を拾う代わりに、いつもティックの頭の新しい観測を待って送ると、遅れは 2 ティックに揃う見込み（その代わり、新しい操作量は 2 ティックに 1 回になる。今は平均 1.63 ティックに 1 回）。
+
+## Hailo-8L（H0〜）
+
+Mc の畳み込みの部分（head、ResNet-18 × 2 台分と `proj3`、`proj4`）を Pi 5 の AI HAT（Hailo-8L）に移し、残り（tail）は Pi の CPU の ONNX Runtime で回す。
+設計図は `docs/raspi_hailo_design.md`、段階ごとの記録は `PROGRESS.md`。閉ループの PC は Windows 機のまま。開発（DFC）は x86-64 の Linux 機で、Pi へは家の LAN（Wi-Fi）で入る。
+
+### 版の組み合わせ
+
+| | 版 | メモ |
+|---|---|---|
+| Pi の HailoRT | 4.23.0（`hailort`、`hailort-pcie-driver`、`python3-hailort`、Raspberry Pi の apt） | ファームウェア 4.23.0、`Device Architecture: HAILO8L`。apt には 4.23.0 しかない（2026-12-10） |
+| DFC（Linux 機） | 3.33.1 | HailoRT 4.23 と組（Model Zoo v2.18）。3.34.0 は HailoRT 4.24 と組。5.x は Hailo-10 / 15 だけで Hailo-8L には使えない |
+| Pi の Python | 3.13.5（システム）の `~/keisim/.venv-hailo` | `hailo_platform` がシステムの 3.13 用のため。`.python-version`（3.12）と `.venv` はそのまま |
+| DFC の Python | 3.10.12（`uv venv`、keisim と別） | TensorFlow 2.18.0、CUDA 12.5 / cuDNN 9.3 の wheel、RTX 3060 |
+| PCIe | Gen 3（8.0 GT/s）、x1 | `config.txt` に `pciex1_gen` を書かなくても Gen 3 で動いていた |
+
+### 手順
+
+#### Linux 機（DFC）
+
+DFC の wheel は Hailo の Developer Zone から入手する（登録が要る。Archive に古い版がある）。
+
+```bash
+sudo apt install libgraphviz-dev        # DFC が import する pygraphviz のビルドに要る
+uv venv --python /usr/bin/python3.10 ../hailo_dfc/.venv      # keisim の隣、keisim の環境とは分ける
+uv pip install --python ../hailo_dfc/.venv/bin/python ~/Downloads/hailo_dataflow_compiler-3.33.1-py3-none-linux_x86_64.whl "tensorflow[and-cuda]==2.18.0"
+CUDA_VISIBLE_DEVICES=0 ../hailo_dfc/.venv/bin/hailo --version
+```
+
+- `tensorflow[and-cuda]` は、TF 2.18 が求める CUDA 12.5 と cuDNN 9 を環境の中に入れるため（システムの cuDNN 8 では GPU が見えない）。
+- **DFC を動かすときは `CUDA_VISIBLE_DEVICES=0` を付ける**。DFC は `nvidia-smi` でメモリーの使用が 5 % 以下の GPU だけを選び、なければ CPU に落ちて最適化レベルを 0 にする（警告だけで止まらない）。
+  画面を出している RTX 3060 は 708 MiB（5.8 %）使っていて外された。
+
+#### Pi（Python 3.13 の環境）
+
+Pi の Wi-Fi でのダウンロードは止まることがあるので、wheel は Linux 機で落として送る。
+
+```bash
+# Linux 機（keisim）
+uv export --extra pi --no-hashes --no-dev --frozen --no-emit-project > pi_reqs.txt
+uvx --from pip pip download -r pi_reqs.txt --platform manylinux_2_28_aarch64 --platform manylinux_2_17_aarch64 --platform manylinux2014_aarch64 \
+  --platform linux_aarch64 --python-version 3.13 --implementation cp --abi cp313 --abi abi3 --abi none --only-binary=:all: -d wheels313
+scp -r wheels313 pi_reqs.txt ai-hat@<Pi>:keisim/runs/hailo/
+# Pi
+cd ~/keisim
+uv venv --python /usr/bin/python3.13 --system-site-packages .venv-hailo
+uv pip install --python .venv-hailo/bin/python --no-index --find-links runs/hailo/wheels313 -r runs/hailo/pi_reqs.txt
+```
+
+- `hailo_platform` で Hailo を開くときは、`VDevice.create_params()` に `scheduling_algorithm = HailoSchedulingAlgorithm.ROUND_ROBIN` を入れる。
+  既定は「なし」で、InferModel の `run` が `HAILO_STREAM_NOT_ACTIVATED` を出し、何も走らない（時間だけ 0.1 ms と出る）。
+- Pi では `hailort.service`（マルチプロセスのサービス）が動いているが、プロセスから直接 `VDevice` を開く使い方には影響しない。
+- `ai-hat-drive.service` は止めて測る。自動起動（enabled）のままなので、Pi を再起動すると立ち上がる。
+
+### H0: 足場
+
+| 確かめたこと | 結果 |
+|---|---|
+| Linux 機で作った `keipilot_mc_drive.onnx` | 806 ノード、30.0 MB、sha256 `210d308b08134012dc57cffd4ddf0199f412689e163e9e06ed7f1e5bd7ba590a`。Pi にある、Windows 機で作ったものと一致 |
+| `uv run --with onnx pytest tests/test_onnx_drive_only.py`（v0.10 の ONNX） | 2 件通った |
+| DFC | `hailo --version` → v3.33.1。GPU（RTX 3060）で optimize が走る |
+| Pi の `.venv-hailo` | `hailo_platform` 4.23.0 を import でき、`VDevice` が開く。`keipilot.onnx_agent`、`keipilot.remote` も import できる |
+| 付属の `resnet_v1_50_h8l.hef`（224×224、3 コンテキスト） | `hailortcli benchmark` で HW のレイテンシー 15.4 ms、47 FPS。Python で 1 枚ずつ中央値 21.0 ms |
+| head と同じ形の小さな ONNX（乱数の重み、DFC 3.33.1、乱数の較正、1 コンテキスト） | Pi の HailoRT 4.23 で動いた。`hailortcli run` 5,305 FPS。Python で画像 1 枚 0.64 ms、バッチ 2 で 0.92 ms（中央値、500 回） |
+
+- HEF の出力は `FCR`（高さ、幅、チャンネルの順）で、名前は DFC が付け直す（小さな ONNX では `conv6`、`conv7`）。tail には NCHW に並べ替えて渡す。
+- 1 回の呼び出しの固定のかかり（転送、スケジューラー、Python）は 1 ms 未満。head の時間はほぼ Hailo の計算で決まる見込み（H2 で測る）。
+
+### H1: グラフを切る
+
+```bash
+# Linux 機（keisim）: 元の ONNX と照らしてから書く（runs/raspi/m2/obs.npz があれば、それと乱数の入力 8 個で）
+uv run --with onnx scripts/hailo_split.py runs/keipilot_mc_drive.onnx --out_dir runs/hailo
+uv run --with onnx pytest tests/test_hailo_split.py
+```
+
+| ファイル | 入力 | 出力 | 中身 |
+|---|---|---|---|
+| `keipilot_mc_drive_head.onnx`（`a2c18a67…`、45.5 MB） | `x`（1, 3, 160, 320）: 正規化したあとの画像 1 枚 | `proj3`（1, 256, 10, 20）、`proj4`（1, 256, 5, 10） | Conv 22、Relu 17、Add 8、MaxPool 1。fp32 の重み |
+| `keipilot_mc_drive_tail.onnx`（`c57f6d17…`、7.2 MB） | `proj3`（2, 256, 10, 20）、`proj4`（2, 256, 5, 10）、`cond`、`speed`、`stand` | `path`、`speed_probs`、`tl_probs`、`yield_tta` | 位置埋め込み、デコーダー、出力ヘッド。`Shape` なし |
+| `keipilot_mc_drive_split.json` | | | sha256、切れ目、形、平均と標準偏差、DFC の `normalization`（× 255）、照合の結果 |
+
+- head と tail の画像の並びは広角、望遠（リグの順）。head は画像 1 枚の形で、Pi ではバッチ 2 として流す。
+- head には前処理（÷255、平均、標準偏差）を入れていない。DFC のモデルスクリプトの `normalization` に、JSON の `normalization_255`
+  （平均 123.675, 116.28, 103.53、標準偏差 58.395, 57.12, 57.375）を入れ、Hailo には RGB の uint8 を渡す。
+- 照合: 観測 1 個と乱数の入力 8 個で、head（1 枚ずつ）→ tail と元の出力の差は 4 つともちょうど 0（ORT、fp32）。Pi の上でも 0 だった。
+
+Pi の CPU で、それぞれを単独で回した時間（ORT 1.32.0、`.venv`、乱数の入力、中央値 / p95 ms）:
+
+| スレッド | 元の drive（画像 2 枚） | head（画像 1 枚） | tail |
+|---:|---:|---:|---:|
+| 1 | 283.2 / 284.4 | 131.7 / 132.2 | 18.5 / 18.6 |
+| 2 | 152.8 / 153.8 | 70.4 / 71.2 | 11.8 / 12.0 |
+| 4 | 130.1 / 131.8 | 45.4 / 47.3 | 8.9 / 9.0 |
+
+- 4 スレッドで head 2 枚分は約 91 ms、tail は 8.9 ms。設計図 3.2 章の見込み（head 約 120 ms、tail 約 10 ms）の範囲。
+- 元の drive、head 2 枚、tail を 1 回ずつ交互に回すと、head 2 枚 120.7 / 127.8 ms、tail 21.1 / 37.4 ms、元の drive 165.1 / 176.1 ms と延びた（4 スレッド、100 回）。
+  重み（head 45 MB、元 30 MB）を交互に読むのでキャッシュが冷える。Hailo の構成では tail の前に CPU で重いものは回らないが、実際の tail の時間は H4 で測る。
+- 温度は 36.7 → 51.0 °C、41.7 → 58.7 °C。`get_throttled` は 0xe0000（起動してから一度あった印だけ。今の制限はない）。
+
+### H2: コンパイルと速さ（関門 1）
+
+```bash
+# Linux 機（keisim）: 較正と比較の画像（町は test スイートと別。KeiView は Chrome で描く）
+T="1005 1006 1007 1008 1009"; C="1020 1021 1022 1023 1024"
+uv run scripts/hailo_calib.py runs/hailo/calib_keisim.npz --per_episode 26 --towns $T --episodes 9150 9151 9154 9156 9157
+uv run scripts/hailo_calib.py runs/hailo/calib_keiview.npz --renderer keiview --towns $T --episodes 9152 9153 9155
+uv run scripts/hailo_calib.py runs/hailo/compare_keisim.npz --n 256 --per_episode 13 --towns $C \
+    --episodes 9150 9151 9154 9156 9157
+uv run scripts/hailo_calib.py runs/hailo/compare_keiview.npz --renderer keiview --n 256 --per_episode 26 --towns $C \
+    --episodes 9152 9153 9155
+uv run pytest tests/test_hailo_calib.py
+
+# Linux 機（DFC の環境）: head → HEF（較正は 2 つの較正ファイルの画像 2,048 枚を混ぜて）
+CUDA_VISIBLE_DEVICES=0 ../hailo_dfc/.venv/bin/python scripts/hailo_compile.py \
+    runs/hailo/keipilot_mc_drive_split.json --calib runs/hailo/calib_keisim.npz runs/hailo/calib_keiview.npz
+
+# Pi: 単体の速さ（HailoRT の CLI）と、Python から画像 2 枚を 1 回で（転送、dequantize、並べ替え込み）
+hailortcli benchmark runs/hailo/keipilot_mc_drive_head.hef --batch-size 2
+.venv-hailo/bin/python scripts/pi_bench.py --hailo runs/hailo/keipilot_mc_drive_head.hef --runs 1000 \
+    --input runs/raspi/m2/obs.npz --head_onnx runs/hailo/keipilot_mc_drive_head.onnx --json runs/hailo/h2_bench.json
+```
+
+- 較正と比較の画像（`runs/hailo/`、Linux 機だけ）。町は test スイート（1000〜1004）と重ならず、較正（1005〜1009）と比較（1020〜1024）でも分けた。
+  `images` は (N, 2, 160, 320, 3) の RGB uint8。tail を回すための `command`、`target_point`、`speed`、`stand_m` と、内訳の `tl_state`、`weather`、`sun_el` も入れた。
+
+  | ファイル | 描画 | フレーム（画像） | 信号（なし / 赤 / 青 / 黄） | 天気 |
+  |---|---|---:|---|---|
+  | `calib_keisim.npz` | KeiSim | 512（1,024） | 379 / 84 / 45 / 4 | くもり 260、昼 122、夕方 104、霧 26 |
+  | `calib_keiview.npz` | KeiView | 512（1,024） | 245 / 200 / 54 / 13 | KeiView の光（太陽 22〜62°） |
+  | `compare_keisim.npz` | KeiSim | 256（512） | 150 / 79 / 21 / 6 | 昼 139、くもり 65、霧 26、夕方 26 |
+  | `compare_keiview.npz` | KeiView | 256（512） | 132 / 90 / 34 / 0 | KeiView の光 |
+
+- `hailo_compile.py` は較正の画像を**混ぜてから** DFC に渡す。DFC は渡された順に先頭から使う（活性の幅は先頭 64 枚、微調整は先頭 1,024 枚）ため。
+- できたもの（`runs/hailo/`）:
+
+  | ファイル | 中身 |
+  |---|---|
+  | `keipilot_mc_drive_head.hef`（`2f92b003…`、19.4 MB） | 入力 `keipilot_head/input_layer1`（160, 320, 3）uint8 RGB。出力 `conv18` = proj3（10, 20, 256）、`conv22` = proj4（5, 10, 256） |
+  | `keipilot_mc_drive_head_compile.json` | DFC の版、head の sha256、モデルスクリプト、較正のファイルと sha256、時間、出力の対応 |
+  | `keipilot_mc_drive_head_{parsed,quantized,compiled}.har` | DFC の途中の形（H3 で DFC のエミュレーターに使える） |
+  | `keipilot_mc_drive_head_noshuffle.hef` ほか | 較正を混ぜる前の版（参考） |
+
+- 最適化レベルは既定の 2（GPU がないと 0 に落ちる。`CUDA_VISIBLE_DEVICES=0` を付ける）。1 コンテキストに収まり、全体で約 4.5 分。
+- `keipilot/hailo_agent.py` の `HailoHead`: 画像 2 枚をバッチ 2 で 1 回の `run` に流し、出力を float32 で受け取って NCHW に並べ替える。
+  出力の名前はコンパイラーが付け直すので、大きさで `proj3`、`proj4` に振り分ける。Pi の HEF と ONNX は Linux 機から `scp` で送る（同じ sha256）。
+
+Pi での速さ（Hailo-8L、HailoRT 4.23.0、`ai-hat-drive` は止めたまま）:
+
+| 測り方 | 中央値 / p95 / 最大 ms | |
+|---|---:|---|
+| `pi_bench.py --hailo`（Python、画像 2 枚を 1 回で、転送込み、1,000 回） | **4.87 / 5.05 / 5.20** | 関門 1（40 ms 以内）を満たす |
+| `hailortcli benchmark --batch-size 2` | HW の遅れ 3.39 | 942.8 FPS |
+| `hailortcli benchmark --batch-size 1` | HW の遅れ 3.09 | 942.8 FPS |
+
+- 同じ観測で fp32 の head（ORT）と比べた SNR は `proj3` 27.3 dB、`proj4` 23.3 dB（精度の判定は H3）。
+- 温度は Pi の CPU 約 39 °C、Hailo のチップ約 32〜33 °C。
+
+### H3: 精度（関門 2）
+
+```bash
+# Linux 機（DFC の環境）: 量子化した head をエミュレーターで比較の画像に流す（前の HAR を使う。約 15 s）
+CUDA_VISIBLE_DEVICES=0 ../hailo_dfc/.venv/bin/python scripts/hailo_compile.py \
+    runs/hailo/keipilot_mc_drive_split.json --emulate_only --emulate_fp \
+    --emulate runs/hailo/compare_keisim.npz runs/hailo/compare_keiview.npz
+# Linux 機（keisim）: エミュレーターの head + tail を fp32 の元と比べる（--context fp_optimized で浮動小数点のほう）
+uv run scripts/hailo_accuracy.py runs/hailo/keipilot_mc_drive_split.json \
+    --compare runs/hailo/compare_keisim.npz runs/hailo/compare_keiview.npz \
+    --emulated runs/hailo/keipilot_mc_drive_head_emulated.npz --json runs/hailo/h3_emulated.json
+uv run --with onnx pytest tests/test_hailo_accuracy.py
+
+# Pi（.venv-hailo）: 実機の head + tail を fp32 の元と比べる（比較の画像を Linux 機から送っておく。約 60 MB）
+.venv-hailo/bin/python scripts/hailo_accuracy.py runs/hailo/keipilot_mc_drive_split.json \
+    --compare runs/hailo/compare_keisim.npz runs/hailo/compare_keiview.npz \
+    --hef runs/hailo/keipilot_mc_drive_head.hef --json runs/hailo/h3_head.json --frames runs/hailo/h3_head_frames.npz
+```
+
+比較の画像 512 フレーム（KeiSim 256、KeiView 256）。相手は `keipilot_mc_drive.onnx`（fp32、ORT）:
+
+| head の出どころ | SNR proj3 / proj4 dB | 信号の一致 | target_speed の差 p95 / 最大 m/s | path の差 p95 / 最大 m | yield_tta の差 p95 / 最大 s |
+|---|---:|---:|---:|---:|---:|
+| Pi の Hailo-8L（`keipilot_mc_drive_head.hef`） | 28.2 / 26.5 | 100 % | 0.024 / 0.222 | 0.022 / 0.175 | 0.210 / 0.848 |
+| DFC のエミュレーター（量子化） | 28.2 / 26.6 | 100 % | 0.026 / 0.185 | 0.023 / 0.176 | 0.209 / 0.661 |
+| DFC のエミュレーター（浮動小数点） | 122.7 / 75.5 | 100 % | 0.000 / 0.001 | 0.000 / 0.000 | 0.001 / 0.006 |
+| 仮の基準 | | 99 % 以上 | p95 0.5 以内 | p95 0.3 以内 | （なし） |
+
+- 関門 2 を満たした（どれも基準の 1/20 以下）。誤差はほぼすべて 8 bit の丸めから来る。DFC がモデルを変形しただけでは、ほぼ変わらない。
+- 安全層のしきい値の反対側にずれたのは、YieldHold の 4 s の 1 フレーム（fp32 4.14 s、Hailo 3.93 s）だけ。停止、RedHold、信号「なし」は 0。
+- Pi の Hailo とエミュレーターは近いが、ビットでは一致しない（フレームごとの SNR の差は最大 0.56 dB）。判定には実機の数を使う。
+- `--head_onnx`（fp32 の head）で比べると、差はすべて 0 になる。比べ方そのものの確かめ。
+
+### H4: Pi のエージェントとロックステップ
+
+`keipilot/hailo_agent.py` の `HailoAgent` は `OnnxAgent` を継ぎ、モデルを回す部分（`infer()`）だけを「Hailo の head → ORT の tail」に替える。
+`stand_m`、安全層、`PlanFollower`、`decode` はそのまま。`hello` は元のモデルの `inputs`、`outputs` を返すので、PC 側の `RemoteAgent` は変えなくてよい。
+`backend: "hailo"`、`hef_sha256`、`tail_sha256`、`source_sha256` を足した。
+
+```bash
+# Pi（.venv-hailo）: サーバー（5555 番。ssh を切っても残すなら setsid nohup … &）
+.venv-hailo/bin/python scripts/pi_server.py --hailo runs/hailo/keipilot_mc_drive_head.hef \
+    --tail runs/hailo/keipilot_mc_drive_tail.onnx --threads 4
+# Pi: act() 全体の時間、テスト（本物の Hailo を含む）
+.venv-hailo/bin/python scripts/pi_bench.py --hailo runs/hailo/keipilot_mc_drive_head.hef \
+    --tail runs/hailo/keipilot_mc_drive_tail.onnx --threads 1 2 4 --runs 500 --input runs/raspi/m2/obs.npz
+.venv-hailo/bin/python -m pytest tests/test_hailo_agent.py
+
+# Windows 機（有線）: 照合と、test スイート 20 ルートのロックステップ。--shadow は切る前の元の ONNX
+uv run scripts/pi_check.py --remote tcp://192.168.50.2:5555 --onnx runs/keipilot_mc_drive.onnx
+uv run scripts/evaluate.py --agent remote --remote tcp://192.168.50.2:5555 --rig wide_narrow --brake_hold --red_hold --start_hold --yield_hold 4 1 3.5 4 0.5 0.5 10 --shadow --onnx runs/keipilot_mc_drive.onnx --onnx_threads 2
+```
+
+- `--shadow` は、Pi が Hailo なら `hello` の `source_sha256` と照らす。差は量子化のぶんだけ出るので、許容差は H3 の基準（path 0.3 m、target_speed_raw 0.5 m/s）にした。
+  結果の `shadow` には、path の点の距離、`target_speed_raw`、`target_speed` の分布と、信号の一致の割合が入る。
+- 結果のタグは `keipilot_mc_drive_hailo_pi_…`（元の ONNX の名前 + `_hailo_pi`）。
+- `pi_check.py` は、Pi が Hailo なら `--onnx` を元の ONNX として照らし、差を出すだけ（合否なし）。往復時間に head と tail が入る。
+
+Pi での `HailoAgent.act()` 全体（`obs.npz`、Mc の安全層、500 回、中央値 / p95 ms）:
+
+| スレッド | pre | head（Hailo） | tail（ORT） | post | 合計 |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0.99 / 1.03 | 5.06 / 5.11 | 19.23 / 19.56 | 0.24 / 0.26 | 25.53 / 25.96 |
+| 2 | 0.99 / 1.03 | 5.11 / 5.57 | 12.18 / 12.28 | 0.24 / 0.28 | 18.54 / 20.30 |
+| 4 | 0.99 / 1.05 | 5.30 / 6.69 | 9.44 / 9.94 | 0.25 / 0.25 | **16.08 / 18.32** |
+
+- CPU だけの seg なしの ONNX（約 130 ms）の約 1/8。
+- Wi-Fi（Linux 機から）では 1 ステップの画像 300 KB の往復に中央値 3 s かかる。ロックステップと実時間は有線の Windows 機で回す。

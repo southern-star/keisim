@@ -170,7 +170,7 @@ class OnnxAgent:
         n = len(rgb_bgr) if isinstance(rgb_bgr, (list, tuple)) else 1
         if self.model.n_cams != n:
             raise ValueError(f"the model takes {self.model.n_cams} camera images (got {n})")
-        f = {"imgs" if "imgs" in self.inputs else "img": bgr_to_input(rgb_bgr),
+        f = {"imgs" if "imgs" in self.inputs else "img": self._images(rgb_bgr),
              "cond": encode_cond([int(command)], np.asarray(target_point, np.float32)[None])}
         if "speed" in self.inputs:
             if speed is None:
@@ -187,6 +187,15 @@ class OnnxAgent:
                                       [float("inf") if goal_d is None else float(goal_d)])
         return f
 
+    def _images(self, rgb_bgr):
+        """The observation's images as the model takes them (here the graph's float32 input; HailoAgent's differ)."""
+        return bgr_to_input(rgb_bgr)
+
+    def infer(self, names, feeds, ms=None):
+        """The model on feeds -> the outputs names, in order (here the session; HailoAgent runs its head and tail and
+        puts their times in ms)."""
+        return self.session.run(names, feeds)
+
     def output_names(self, with_seg=False):
         """The outputs run() asks the session for (never depth; seg only with_seg)."""
         if with_seg and not self.model.seg:
@@ -197,7 +206,7 @@ class OnnxAgent:
     def run(self, feeds, with_seg=False):
         """The session on feeds -> KeiPilotAgent.plan's dict."""
         names = self.output_names(with_seg)
-        return self.decode(dict(zip(names, self.session.run(names, feeds))), with_seg)
+        return self.decode(dict(zip(names, self.infer(names, feeds))), with_seg)
 
     @staticmethod
     def decode(out, with_seg=False):
@@ -220,14 +229,15 @@ class OnnxAgent:
 
     def act(self, rgb_bgr, command, target_point, speed, dt, with_seg=False, route=None, goal_d=None, ms=None):
         """KeiPilotAgent.act (plan() in its steps). ms: a dict to get the parts' times in milliseconds (pre: stand_m
-        and the inputs, infer: the session, post: decode_speed, the safety layers and the follower)."""
+        and the inputs, infer: the session (HailoAgent: also its head and tail), post: decode_speed, the safety layers
+        and the follower)."""
         t0 = time.perf_counter()
         self.stand_m = stand_update(self.stand_m, speed, dt)
         feeds = self.feeds(rgb_bgr, command, target_point, speed, self.stand_m,
                            route if self.model.route_input else None, goal_d)
         names = self.output_names(with_seg)
         t1 = time.perf_counter()
-        raw = self.session.run(names, feeds)
+        raw = self.infer(names, feeds, ms)
         t2 = time.perf_counter()
         p = self.decode(dict(zip(names, raw)), with_seg)
         apply_safety(p, speed, dt, command, self.stand_m, self.hold, self.red_hold, self.yield_hold)
