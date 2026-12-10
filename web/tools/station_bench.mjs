@@ -1,9 +1,13 @@
 // Run both station presets with KeiPilot Mc. Compare the main render at matched camera poses.
 // node web/tools/station_bench.mjs [--ep wasm|webgpu] [--realtime] [--out results.json] [--shots directory]
+// --frames dir saves lossless busy checkpoints. --replay dir reuses their clock, camera and actor poses.
+// --tree path/to/web runs the same measurement code against another version of the viewer.
+// --realtime --baseline-tree path/to/old/web compares busy drives against a checkout with the same model.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { launch } from './golden.mjs';
 import { createServer } from './serve.mjs';
 
@@ -11,9 +15,16 @@ const args = process.argv.slice(2);
 const option = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : null;
 const inference = option('--ep') ?? 'wasm';
 assert(['webgpu','wasm'].includes(inference), '--ep must be webgpu or wasm');
-const modelFile = new URL('../models/keipilot_mc.onnx', import.meta.url);
+const tree = option('--tree');
+const modelFile = tree ? path.resolve(tree, 'models/keipilot_mc.onnx') : new URL('../models/keipilot_mc.onnx', import.meta.url);
 const modelSHA256 = createHash('sha256').update(fs.readFileSync(modelFile)).digest('hex');
-const server = createServer();
+async function serveCheckout(dir) {
+  const module = await import(pathToFileURL(path.resolve(dir, 'tools/serve.mjs')).href);
+  return module.createServer();
+}
+const server = tree ? await serveCheckout(tree) : createServer();
+const baselineTree = option('--baseline-tree');
+const baselineServer = baselineTree ? await serveCheckout(baselineTree) : null;
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const browser = await launch('hw', 1280, 720);
 const result = { viewport: [1280, 720], quality: 'medium', camera: 'main', inference, modelSHA256,
@@ -22,12 +33,20 @@ const checkpoints = [4, 16, 32, 48, 60], poses = [];
 const median = (xs) => xs.slice().sort((a,b) => a-b)[Math.floor(xs.length/2)];
 
 // Freeze the current traffic. Use the quiet run's camera for both readings at this checkpoint.
-function measure(reference) {
+function measure(reference, replay, saveFrame) {
   const ctx = window.__ctx, cam = ctx.camera, actors = ctx.services.actors, T = window.THREE;
   const pose = { pos: cam.position.toArray(), quat: cam.quaternion.toArray() };
+  const time = ctx.time;
+  function trafficRows() {
+    const pilot = window.__pilot, { x, y } = pilot.state().car;
+    return [pilot.traffic.drawList(x,y), pilot.traffic.pedList(x,y), pilot.traffic.bikeList(x,y)];
+  }
+  const original = replay || saveFrame ? trafficRows() : null;
   try {
     if (reference) { cam.position.fromArray(reference.pos); cam.quaternion.fromArray(reference.quat); }
     cam.updateMatrixWorld(true);
+    if (replay) window.__sim(replay.time);
+    if (original) actors.update(...(replay?.actors || original));
     actors.view('main');
     const inFrame = {};
     for (const group of ['cars','peds','bikes']) {
@@ -42,9 +61,13 @@ function measure(reference) {
     }
     window.__bench(8);
     const samples = Array.from({length: 5}, () => window.__bench(16));
-    return { pose, inFrame, ms: samples.map(x => x.ms), calls: samples[0].calls, triangles: samples[0].triangles };
+    const frame = saveFrame ? { time: ctx.time, camera: reference || pose, actors: replay?.actors || original } : null;
+    const png = saveFrame ? ctx.renderer.domElement.toDataURL('image/png') : null;
+    return { pose, inFrame, ms: samples.map(x => x.ms), calls: samples[0].calls, triangles: samples[0].triangles, frame, png };
   } finally {
     cam.position.fromArray(pose.pos); cam.quaternion.fromArray(pose.quat); cam.updateMatrixWorld(true);
+    if (replay) window.__sim(time);
+    if (original) actors.update(...original);
     actors.view('main');
   }
 }
@@ -93,9 +116,18 @@ async function measureCheckpoints() {
         }
         lastInference = state.infers;
         if (i < checkpoints.length && distance >= checkpoints[i]) {
-          const sample = await page.evaluate(measure, poses[i] || null);
+          const replayDir = crowd === 'busy' && option('--replay');
+          const framesDir = crowd === 'busy' && option('--frames');
+          const replay = replayDir ? JSON.parse(fs.readFileSync(path.join(replayDir, checkpoints[i]+'.json'), 'utf8')) : null;
+          const camera = replay?.camera || poses[i] || null;
+          const { frame, png, ...sample } = await page.evaluate(measure, camera, replay, Boolean(framesDir));
+          if (framesDir) {
+            fs.mkdirSync(framesDir, {recursive:true});
+            fs.writeFileSync(path.join(framesDir, checkpoints[i]+'.json'), JSON.stringify(frame));
+            fs.writeFileSync(path.join(framesDir, checkpoints[i]+'.png'), Buffer.from(png.split(',')[1], 'base64'));
+          }
           if (crowd === 'quiet') poses[i] = sample.pose;
-          const row = {target:checkpoints[i], distance, simTime:state.simTime, ...sample, camera:poses[i], medianMs:median(sample.ms)};
+          const row = {target:checkpoints[i], distance, simTime:state.simTime, ...sample, camera:camera || sample.pose, medianMs:median(sample.ms)};
           run.checkpoints.push(row);
           console.log(crowd, row.target, distance.toFixed(1), row.medianMs, row.calls, JSON.stringify(row.inFrame));
           if (option('--shots') && i === 0) {
@@ -135,9 +167,19 @@ try {
   if (args.includes('--realtime')) {
     const { realtimeRuns } = await import('./station_realtime.mjs');
     result.measurement = 'realtime';
-    result.runs = await realtimeRuns(browser, 'http://127.0.0.1:' + server.address().port, inference);
+    if (baselineServer) {
+      const oldModel = fs.readFileSync(path.join(baselineTree, 'models', 'keipilot_mc.onnx'));
+      assert.equal(createHash('sha256').update(oldModel).digest('hex'), modelSHA256);
+      await new Promise(resolve => baselineServer.listen(0, '127.0.0.1', resolve));
+    }
+    const baseline = baselineServer ? 'http://127.0.0.1:' + baselineServer.address().port : null;
+    result.runs = await realtimeRuns(browser, 'http://127.0.0.1:' + server.address().port, inference, baseline);
   } else {
     await measureCheckpoints();
   }
   if (option('--out')) fs.writeFileSync(option('--out'), JSON.stringify(result,null,2) + '\n');
-} finally { await browser.close(); server.closeAllConnections(); server.close(); }
+} finally {
+  await browser.close();
+  if (baselineServer?.listening) { baselineServer.closeAllConnections(); baselineServer.close(); }
+  server.closeAllConnections(); server.close();
+}

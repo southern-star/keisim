@@ -96,6 +96,7 @@ ctx.carDetail = PILOT ? params.get('cardetail') !== '0' : params.get('cardetail'
                                                  // (src/world/cars.js): pilot by default, ego mode only on request (tests)
 if (params.get('cardetail') === '2') ctx.carDetail = 2;   // the lofted cars of the redesign (src/world/cars2.js): on request
 ctx.pedDetail = params.get('peddetail') === '1';          // the detailed pedestrians near the camera (src/world/people.js): on request
+ctx.batchCrowd = STATION && PILOT && !params.has('recon') && renderer.extensions.has('WEBGL_multi_draw');
 ctx.carShine = params.get('carshine') !== '0';            // the highlight band on their paint, unless ?carshine=0 (src/world/actors.js)
 ctx.carGlass = params.get('carglass') || 'clear';         // their glass: see-through 'clear' (default) or 'tint', or 'solid' as cars.js (src/world/carglass.js)
 window.__ctx = ctx; window.THREE = THREE;

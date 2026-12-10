@@ -49,9 +49,14 @@ function observeDrive() {
   requestAnimationFrame(observe);
 }
 
-export async function realtimeRuns(browser, base, backend) {
+export async function realtimeRuns(browser, base, backend, baseline = null) {
   const runs = [];
-  for (const crowd of ['quiet','busy','busy','quiet','quiet','busy']) {
+  // Warm each version once, then alternate which version drives first in each pair.
+  const schedule = baseline ? ['before','after','before','after','after','before','before','after']
+    : ['quiet','busy','busy','quiet','quiet','busy'];
+  for (const [index, entry] of schedule.entries()) {
+    const crowd = baseline ? 'busy' : entry;
+    const address = entry === 'before' ? baseline : base;
     const page = await browser.newPage(), errors = [];
     try {
       page.on('pageerror', e => errors.push(e.message));
@@ -59,7 +64,7 @@ export async function realtimeRuns(browser, base, backend) {
       const query = new URLSearchParams({town:'station', crowd, traffic:'1', q:'medium', ep:backend,
         ort:'node_modules/onnxruntime-web/dist/'});
       await page.bringToFront();
-      await page.goto(base + '/?' + query, {waitUntil:'domcontentloaded'});
+      await page.goto(address + '/?' + query, {waitUntil:'domcontentloaded'});
       await page.waitForFunction(() => window.__stationRun || window.__errors?.length, {timeout:180000});
       const run = await page.evaluate(() => window.__stationRun ?? {errors:window.__errors});
       assert.deepEqual(run.errors, []);
@@ -71,9 +76,9 @@ export async function realtimeRuns(browser, base, backend) {
         assert.deepEqual(run.startPose, runs[0].startPose);
         assert.equal(run.plannedMeters, runs[0].plannedMeters);
       }
-      console.log(crowd, run.wallSeconds.toFixed(2),'wall s',run.simSeconds.toFixed(2),'town s',
+      console.log(entry, run.wallSeconds.toFixed(2),'wall s',run.simSeconds.toFixed(2),'town s',
         run.timeRatio.toFixed(3)+'x',run.fps.toFixed(1),'fps',run.decisionsPerSecond.toFixed(1),'decisions/s');
-      runs.push({crowd, ...run});
+      runs.push({crowd, ...(baseline ? {version:entry, warmup:index < 2} : {}), ...run});
     } finally { await page.close(); }
   }
   return runs;

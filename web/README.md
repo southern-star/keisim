@@ -429,6 +429,32 @@ node tools/station_bench.mjs --ep webgpu --out station-webgpu.json
 node tools/station_bench.mjs --ep webgpu --realtime --out station-webgpu-live.json
 ```
 
+#### 混雑時の描画改善
+
+汐見駅で KeiPilot を走らせるとき、WebGL の multi-draw が使える端末では、歩行者と自転車の乗員・車体の部品をまとめて描画します。各部品の形状・色・関節の姿勢を使い、主画面、モデル用カメラ、影それぞれで表示範囲を判定します。
+
+GTX 1050 Ti、Chrome 158、中画質（1280×640）で、車19台・歩行者40人・自転車16台の同じ64.76 mを KeiPilot Mc に走らせました。推論はWebGPU、描画はWebGL2です。改善前（`e9998bb`）から時刻・カメラ・全員の姿勢を再生した5地点すべてで三角形数が一致し、RGB値の異なる画素は計4,096,000画素中48画素でした。
+
+| 指標 | 改善前 | 改善後 |
+|---|---:|---:|
+| 主画面の描画時間（5地点の中央値、1回目 / 再計測） | 8.04 / 6.95 ms | 5.84 / 5.52 ms |
+| 主画面の描画命令数（同） | 610 | 234 |
+| 通常走行のモデル入力画像生成 | 28.9 ms/回 | 24.5 ms/回 |
+| 通常走行の平均FPS | 37.8 | 38.4 |
+| 出発から到着までの実時間 | 11.97秒 | 12.45秒 |
+| 全行程のシミュレーション時間 ÷ 実時間 | 0.816倍 | 0.784倍 |
+| 4〜60 m区間の同倍率 | 1.000倍 | 1.000倍 |
+
+通常走行は両版を1走ずつウォームアップした後、ペア内の順番を入れ替えながら各3走を測定した中央値です。計測した6走すべてが自車の接触・リセットなしで到着しました。全行程の実時間には出発直後の待ちも含みます。[地点別・走行別の計測値と画像検証](../docs/keiview_station_crowd_batch.json)
+
+同じモデルと依存パッケージを用意した改善前の `web` ディレクトリを指定すると再計測できます。
+
+```sh
+node tools/station_bench.mjs --ep webgpu --tree ../old/web --frames shots/before --out before.json
+node tools/station_bench.mjs --ep webgpu --replay shots/before --frames shots/after --out after.json
+node tools/station_bench.mjs --ep webgpu --realtime --baseline-tree ../old/web --out live-ab.json
+```
+
 ### KeiView Hills
 
 KeiPilot Mc の町メニューから「KeiView Hills · 坂の住宅街」を選ぶと、幅 4.9 m の一方通行から走り始めます。上の手順で v0.13.0 の `keipilot_mc.onnx` を置き、`web` で `node tools/serve.mjs` を実行すると、[坂を上って左折するルート](http://localhost:5174/?pilot=mc&town=hills&goal=-63,12)を開けます。
