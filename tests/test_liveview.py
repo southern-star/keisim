@@ -33,3 +33,40 @@ def test_evaluate_refuses_view_with_more_workers():
                         "--only", "1000:9000", "--out", os.devnull], cwd=ROOT, capture_output=True, text=True,
                        encoding="utf-8", errors="replace", timeout=120)
     assert r.returncode == 2 and "--view" in r.stderr
+
+
+def test_real_time_view_draws_at_least_every_gap():
+    """--view --realtime: a snapshot when it fits before the next tick, and one at least every VIEW_MAX_GAP_S even
+    when it never fits (the parked suite's KeiView kept the window grey: the PC had no 15 ms left in any tick)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("evaluate_view", os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scripts", "evaluate.py"))
+    ev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ev)
+
+    class View:
+        forced = 0
+
+        def __init__(self, due, since):
+            self._due, self._since = due, since
+
+        def due(self):
+            return self._due
+
+        def since(self):
+            return self._since
+
+    class Clock:
+        def __init__(self, slack):
+            self._slack = slack
+
+        def slack(self):
+            return self._slack
+
+    assert ev.view_wanted(View(True, 0.3), None)                         # lockstep: whenever due
+    assert ev.view_wanted(View(True, 0.3), Clock(0.040))                 # time left: yes
+    assert not ev.view_wanted(View(False, 9.0), Clock(0.040))            # not due: no
+    late = View(True, 0.3)
+    assert not ev.view_wanted(late, Clock(0.005)) and late.forced == 0   # no time, shown lately: wait
+    starved = View(True, ev.VIEW_MAX_GAP_S + 0.1)
+    assert ev.view_wanted(starved, Clock(-0.010)) and starved.forced == 1

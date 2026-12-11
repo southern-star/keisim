@@ -175,6 +175,21 @@ def _ground(args):
 
 
 VIEW_SLACK_S = 0.015      # --view --realtime: a snapshot only with this much time left before the next tick
+VIEW_MAX_GAP_S = 2.0      # ... or once the window has had none for this long (the view's summary: forced)
+
+
+def view_wanted(view, rt) -> bool:
+    """--view: a snapshot now? Its period is up and, in real time, it fits before the next tick, or the window has had
+    none for VIEW_MAX_GAP_S: a PC near its tick's end every tick (KeiView in the bigger towns, e.g. the parked suite)
+    would otherwise never show anything. The forced one may make that tick late (render_miss)."""
+    if not view.due():
+        return False
+    if rt is None or rt.slack() > VIEW_SLACK_S:
+        return True
+    if view.since() > VIEW_MAX_GAP_S:
+        view.forced += 1
+        return True
+    return False
 
 
 def view_snapshot(env, obs, mp_, rt, agent, title):
@@ -403,9 +418,10 @@ def run_route(job):
             steps += 1
             if kv is not None and cfg.render_rgb:
                 kv_ms.append(kv.last_ms)
-            # --view: the new state, in the time left before the next tick (--realtime: only when the snapshot fits,
-            # ~7 ms, so the window never makes the PC late for a tick; else a later tick takes it)
-            if view is not None and not done and view.due() and (rt is None or rt.slack() > VIEW_SLACK_S):
+            # --view: the new state, in the time left before the next tick (--realtime: when the snapshot fits, ~7 ms,
+            # so the window does not make the PC late for a tick; else a later tick takes it, at least one in
+            # VIEW_MAX_GAP_S: view_wanted)
+            if view is not None and not done and view_wanted(view, rt):
                 t_v = time.perf_counter()
                 view.offer(view_snapshot(env, obs, mp_, rt, agent, view_title))
                 view.snap_ms.append((time.perf_counter() - t_v) * 1e3)

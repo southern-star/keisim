@@ -29,6 +29,7 @@ class LiveView:
         self.closed = False             # Esc / the window closed: no more snapshots
         self._t_last = -1e9
         self.offered = self.shown = self.skipped = 0
+        self.forced = 0                 # snapshots the loop took without the time for them (evaluate.view_wanted)
         self.draw_ms = []               # the thread's time per frame
         self.snap_ms = []               # the loop's time per snapshot (the caller adds it: the load on the loop)
         self.thread = threading.Thread(target=self._run, name="liveview", daemon=True)
@@ -37,6 +38,10 @@ class LiveView:
     def due(self):
         """Time for a snapshot (the loop builds one only then): the period is up and the window is not closed."""
         return not self.closed and time.perf_counter() - self._t_last >= self.period
+
+    def since(self):
+        """Seconds since the last snapshot (a large number before the first)."""
+        return time.perf_counter() - self._t_last
 
     def offer(self, snap):
         """snap: rgb, pose, paths [(pts_local, bgr)], bev, lines, title, and optionally side (an image for the
@@ -61,7 +66,8 @@ class LiveView:
             return None if not len(a) else {"median": round(float(np.median(a)), 2),
                                              "p95": round(float(np.percentile(a, 95)), 2),
                                              "max": round(float(a.max()), 2)}
-        return {"offered": self.offered, "shown": self.shown, "skipped": self.skipped, "closed": self.closed,
+        return {"offered": self.offered, "shown": self.shown, "skipped": self.skipped, "forced": self.forced,
+                "closed": self.closed,
                 "snap_ms": st(self.snap_ms), "draw_ms": st(self.draw_ms)}
 
     def frame(self, snap):
