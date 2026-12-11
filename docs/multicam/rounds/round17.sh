@@ -138,7 +138,7 @@ print('R17_SAME_AS_R16P' if (a['status'],round(a['DS'],3))==(b['status'],round(b
 'R17_DIFFERS_FROM_R16P: mc17p parked r16p %s DS %.3f, now %s DS %.3f' % (a['status'],a['DS'],b['status'],b['DS']))" \
       runs/eval/mac/keipilot_mc17p_${H}_parked.json $o | tee runs/twopc/same_r17.txt
 }
-stage same_r16p same_as_r16p || exit 1
+stage base_same same_as_r16p || exit 1
 echo R17_BASELINE_DONE
 [ -f runs/keipilot_mc18p/DONE ] || stage wait_train wait_remote_file runs/keipilot_mc18p/DONE round17_gpu || exit 1
 [ -f $M18 ] && sha256_check runs/keipilot_mc18p/DONE || stage pull pull_run runs/keipilot_mc18p || exit 1
