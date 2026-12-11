@@ -287,11 +287,12 @@ cd web && node tools/serve.mjs                    # → http://localhost:5174/?p
     - KeiPilot Mc は駐車車両を学習しましたが、まだ途中です。追い越せることが増えた一方で、すぐ後ろで止まってから出て、駐車車両の角に当たることがあります（KeiSim の評価で 40 ルート中、v0.12 は 8 本、v0.13 は 4 本）。
   - 描画が重いときは、画面の「周りの車」ボタンか T キーで消せます（選んだ設定はブラウザに残ります）。`?traffic=0` でも消せます。周りの車の描画は、1 台を材質ごとに 1 つのメッシュにまとめて軽くしています（車 24 台が見えているとき、描画命令は 520 → 740、RTX 3060・1280×720 で 1 フレームあたり 2〜3 ms 増）。
 - カメラから 70 m 以内の周りの車は、詳しい形のモデル（`src/world/cars.js`）で描きます。
-  - 車種は KeiSim が決めた車の大きさで選びます。軽ハイトワゴン、軽ハッチ、軽トラ（白い軽に多い）、コンパクト、セダン、SUV、ミニバン、小型トラックの 8 種類です。
+  - 車種は KeiSim が決めた車の大きさで選びます。軽ハイトワゴン、軽ハッチ、レトロ軽、軽トラ、コンパクト、セダン、ステーションワゴン、ファストバック、SUV、ミニバン、小型トラックの 11 種類です。
   - 車体は、横から見た輪郭を車幅の方向に押し出して角を丸めたものです。暗い色ガラス、窓枠とピラー、ドアの継ぎ目とノブ、ホイール、ブレーキで光るテールランプ（ハイマウントも）、ナンバー（軽は黄色）を付けています。
   - モデルへの入力（320×160）は、学習のときと同じ簡易な形の車で描きます。表示の車を変えても、モデルの入力は変わりません。
-  - 1 台は 1,400〜2,300 ポリゴンで、これも材質ごとに 1 つのメッシュにまとめています。簡易な形と比べて、描画命令は数個増えるだけで、描画時間の差は測れないほどです（RTX 3060・1280×720）。
-  - `?cardetail=0` で、表示も簡易な形の車に戻せます。
+  - 表示用の車体は材質ごとにメッシュをまとめます。`?cardetail=2` で別の車体モデル（`cars2.js`）、`?cardetail=0` で簡易表示に切り替わります。
+  - 45 m 以内の歩行者は、T シャツ、コート、リュック、パーカー、ジャケットの 5 通りを基本に、髪型や体格を変えています。自転車の乗り手にもバッグやフードなどを加えました。KeiPilot の入力には従来の人の姿を使います。
+  - `?cardetail=0` では歩行者と自転車の乗り手も簡易表示になります。歩行者だけ変える場合は `?peddetail=1` で `people.js` のモデル、`?peddetail=0` で簡易表示を選べます。
 
   ![周りの車の詳しい形](../docs/keiview_cars.jpg)
 - **大きな交差点と歩行者の町**: town 3001 と 3008（`?pilot=mc&town=3001-7eae7d60`、`?pilot=mc&town=3008-7eae7d60`、メニューの「大きな交差点と歩行者」。`?pilot=mc` のメニューにだけ出ます）は KeiSim の bigjunction の街です。
@@ -346,6 +347,7 @@ node tools/pilot_check.mjs --town osm_sapporo --sec 120 --model models/keipilot_
 node tools/pilot_check.mjs --town 2000-8c5d282b --sec 60 --ort node_modules/onnxruntime-web/dist/   # ランプの町（CDN なし）
 node tools/pilot_check.mjs --town 1000 --ep wasm --realtime 60 --sec 0   # ページのループのまま実時間で 60 秒: fps、判断の回数、推論と描画の時間、町の速さ
 node tools/traffic_check.mjs --town 2002-8c5d282b --sec 600 --why   # 周りの車とナビだけを node で（接触の詳細つき）
+node tools/actors_check.mjs   # 車・歩行者・自転車の遠近表示と、モデル用の画像・ラベルが簡易表示と一致することを確認
 node tools/pilot_check.mjs --pilot mc --town 1015-98782ab7 --sec 300 --every 5 --bikes 8   # 自転車あり（行の最後に 自転車の台数/自車との接触/車との接触、いちばん近い自転車までの距離）
 node tools/traffic_check.mjs --town osm_sapporo --sec 1200 --bikes 8 --seed 7 --why   # 自転車と周りの車を node で
 node tools/traffic_check.mjs --town 1018-98782ab7 --sec 900 --parked 4 --bikes 8 --why   # 路上駐車（追い越しの回数・列・接触）
@@ -439,7 +441,8 @@ src/world/roaddeco.js       路面の作り込み（?roads=detail）: 路面標�
 src/world/pavement.js       舗装の種類（?roads=detail と ?roads=pave）: 舗装・打ち換え・わだち・油じみ
 src/world/wetroad.js        雨上がりの濡れた路面（?wet=1）: 濡れた路面と歩道、水たまり
 src/world/actors.js         KeiSim の車と歩行者（エゴモード、パイロットモードの周りの車）
-src/world/cars.js           表示用の詳しい形の車（8 車種）
+src/world/cars.js           表示用の詳しい形の車（11 車種）
+src/world/walkers.js        パイロットモードで近くにいる歩行者の服装と歩き方
 src/ego.js                  エゴモード（1 フレーム描画・セマンティックラベル・ライティングのランダム化）
 src/pilot.js                パイロットモード（モデルの入力の描画、onnxruntime-web、制御器と車両モデル、安全層、表示）
 src/nav.js                  パイロットモードのルート、コマンド、目標点（keisim/route.py と同じ規則）、目的地

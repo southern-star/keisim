@@ -8,12 +8,13 @@
 // it is within DETAIL_DIST of the camera; view('model') shows the plain cars everywhere, for the KeiPilot frame.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildCar, carGlass } from './cars.js';
+import { buildCar, carGlass, numberPlate } from './cars.js';
 import { buildCar2 } from './cars2.js';
 import { carGlass2, CAR_GLASS } from './carglass.js';
 
 const PARKED_FROM = 100000;                   // src/parked.js PARKED_ID: the ids of the parked cars start here
 import { makeBike, BIKE_FINE_DIST } from './bikes.js';
+import { makeWalker } from './walkers.js';
 import { makePerson, PED_DETAIL_DIST } from './people.js';
 
 const DETAIL_DIST = 70;           // m: detailed cars closer than this to the camera (main view)
@@ -117,6 +118,7 @@ export function build(ctx) {
   const detailMats = {
     glass: carGlass(M), interior: M.toon('#1d2027', { paint: 0.01 }),
     trim: M.toon('#2a2c33', { paint: 0.02 }), tire: mTire, hub: M.toon('#a9afb8', { paint: 0.02 }), head: mHead,
+    indicator: M.toon('#c4813f', { paint: 0.01 }), ivory: M.toon('#ebe4d3', { paint: 0.01 }),
     plateW: mPlateW, plateY: mPlateY, cargo: mCargo, seat: M.toon('#4d505b', { paint: 0.02 }), plateG: M.toon('#2f6b4a', { paint: 0.01 }),
     beacon: M.emissive('#ff3b30', 1.8),              // the red lamp on the roof of a patrol car (src/world/cars2.js)
   };
@@ -157,7 +159,19 @@ export function build(ctx) {
     for (const [key, geos] of byKey) {
       const see = level === 2 && key === 'glass' ? (opt && opt.glass) || ctx.carGlass || 'clear' : 'solid';
       const shine = level === 2 && (opt && opt.shine != null ? opt.shine : ctx.carShine);
-      const mesh = new THREE.Mesh(mergeGeometries(geos, false), key === 'body' ? (shine ? shineMat(rgb) : colorMat(rgb, 0.03)) : key === 'glass' ? glass2[see] || glass2.solid : detailMats[key]);
+      let material = detailMats[key];
+      if (level === 1 && (key === 'plateW' || key === 'plateY')) {
+        material = numberPlate(M, key === 'plateY', L, H);
+      } else if (key === 'glass') {
+        material = glass2[see] || glass2.solid;
+      } else if (key === 'body' && level === 2) {
+        material = shine ? shineMat(rgb) : colorMat(rgb, 0.03);
+      } else if (key === 'body') {
+        const color = colorMat(rgb).color, cacheKey = 'enamel|' + color.getHexString();
+        if (!M.cache.has(cacheKey)) M.cache.set(cacheKey, new THREE.MeshPhongMaterial({ color, specular: 0x5b6066, shininess: 48 }));
+        material = M.cache.get(cacheKey);
+      }
+      const mesh = new THREE.Mesh(mergeGeometries(geos, false), material);
       mesh.castShadow = key !== 'glass'; mesh.receiveShadow = true;
       // see-through glass stays out of the outline pass, so that it draws the lines of what is inside the car
       if (see !== 'solid' && glass2[see] && !(opt && opt.glassLines === false)) ctx.noOutline(mesh);
@@ -250,7 +264,8 @@ export function build(ctx) {
         if (s) drop(s, pedRoot);
         s = { ...makePed(h, p.slice(5, 8), p.slice(8, 11), p.slice(11, 14), id), sig };
         if (ctx.pedDetail) {                       // plain and detailed models side by side in one group
-          const plainG = s.g, det = makePerson(ctx, mBike, h, [rgbColor(p.slice(5, 8)), rgbColor(p.slice(8, 11)), rgbColor(p.slice(11, 14))], id);
+          const plainG = s.g, colors = [rgbColor(p.slice(5, 8)), rgbColor(p.slice(8, 11)), rgbColor(p.slice(11, 14))];
+          const det = ctx.pedDetail === 'walkers' ? makeWalker(mBike, h, ...colors, id) : makePerson(ctx, mBike, h, colors, id);
           s.g = new THREE.Group(); s.g.add(plainG, det.g);
           s.plain = plainG; s.detail = det;
         }
@@ -293,6 +308,7 @@ export function build(ctx) {
       s.pose(b.slice(18, 25));
       const near = s.g.position.distanceTo(camPos) < BIKE_FINE_DIST;
       for (const m of s.fine) m.visible = near;
+      for (const m of s.clothes) m.visible = near && viewMode === 'main';
     }
   }
 
@@ -300,7 +316,7 @@ export function build(ctx) {
    *  everywhere: the KeiPilot frame, as in training). */
   let viewMode = 'main';
   const pedNear = (s) => viewMode === 'main' && s.g.position.distanceTo(camPos) < PED_DETAIL_DIST;
-  /** The same for the pedestrians of ?peddetail=1 (src/world/people.js): detailed within PED_DETAIL_DIST, their thin
+  /** The same for pedestrians (walkers.js or people.js): detailed within PED_DETAIL_DIST, their thin
    *  parts (sticks, cords) only as near as the bicycles' (BIKE_FINE_DIST); the plain one beyond and in the model frame. */
   function viewPeds(mode) {
     viewMode = mode;
@@ -317,6 +333,10 @@ export function build(ctx) {
     if (ctx.pedDetail) viewPeds(mode);
     if (!ctx.carDetail) return;
     if (ctx.camera) ctx.camera.getWorldPosition(camPos);
+    for (const s of bikes.values()) {
+      const near = mode === 'main' && s.g.position.distanceTo(camPos) < BIKE_FINE_DIST;
+      for (const m of s.clothes) m.visible = near;
+    }
     for (const s of cars.values()) {
       if (!s.detail) continue;
       const near = mode === 'main' && s.g.position.distanceTo(camPos) < DETAIL_DIST;
