@@ -78,7 +78,7 @@ export function pedSignal(J, phase, t, flash = CW.FLASH) {
  * their zebras, crossRate / egoCrossRate: crossing away from a zebra (0: nobody does)}.
  * Returns {step(dt, t, veh), drawList(cx, cy, r), blocked(ci, u0, u1, t, horizon), uses(ci), reset(), people, n, stats}.
  */
-export function createPedestrians(data, { seed = 1, max = data.walk?.max_peds ?? MAX_PEDS, crossings = true, cross = 0.7, spawn = 1.0,
+export function createPedestrians(data, { seed = 1, max = data.walk?.max_peds ?? MAX_PEDS, walkerCount, crossings = true, cross = 0.7, spawn = 1.0,
   scramble = true, inRoad = true, crossRate = CROSS_RATE, egoCrossRate = EGO_CROSS_RATE } = {}) {
   let st = 1;
   const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296);
@@ -282,7 +282,7 @@ export function createPedestrians(data, { seed = 1, max = data.walk?.max_peds ??
     cwT = null;
     for (const k of Object.keys(stats)) stats[k] = 0;
     if (!ww.length || total <= 0) return;
-    const n = Math.min(max, Math.floor(roadLen / uni(SPACING[0], SPACING[1])));
+    const n = Math.min(max, walkerCount ?? Math.floor(roadLen / uni(SPACING[0], SPACING[1])));
     for (let k = 0; k < n; k++) {
       let x = rnd() * total, w = 0;                           // a walkway by its length
       while (w < ww.length - 1 && x > ww[w].line.len) { x -= ww[w].line.len; w++; }

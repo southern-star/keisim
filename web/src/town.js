@@ -6,6 +6,7 @@
 export const SURF = { terrain: 0, road: 1, sidewalk: 2, building: 3 };
 export const SIDEWALK_Y = 0.15;   // sidewalk slab height above the road (KeiSim itself is flat)
 export const HILLS_MODULES = ['roads', 'hills', 'signals'];
+export const STATION_MODULES = ['ground', 'roads', 'station', 'signals'];
 
 export async function loadTown(url) {
   const res = await fetch(url);

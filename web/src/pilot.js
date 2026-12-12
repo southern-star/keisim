@@ -307,8 +307,10 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   // future as before (deferred, bicycles.js TURN_AHEAD) (all three on by default)
   const roadKm = lanes.reduce((a, l) => a + l.len, 0) / 1000;
   const crossArg = params.get('cross'), crossX = crossArg !== null && crossArg !== '' && Number(crossArg) >= 0 ? Math.min(Number(crossArg), 10) : null;
-  const traffic = createTraffic(T.data, lanes, { count: Number(params.get('cars')) || Math.min(40, Math.round(roadKm * 12)), seed: 7,
-    bikes: Math.max(0, Math.min(Number(params.get('bikes')) || 0, 30)),
+  const stationTraffic = T.data.station?.[params.get('crowd') === 'busy' ? 'busy' : 'quiet'];
+  const traffic = createTraffic(T.data, lanes, { count: Number(params.get('cars')) || stationTraffic?.cars || Math.min(40, Math.round(roadKm * 12)), seed: 7,
+    bikes: Math.max(0, Math.min(Number(params.get('bikes') ?? stationTraffic?.bikes) || 0, 30)),
+    walkerCount: stationTraffic?.walkers,
     parked: Math.max(0, Math.min(Number(params.get('parked')) || 0, 20)), sweep: params.get('sweep') !== '0',
     axles: params.get('axles') !== '0', boxFix: params.get('boxfix') !== '0', bikeDefer: params.get('bikedefer') !== '0',
     peds: params.get('peds') !== '0',                        // ?peds=0: nobody on the sidewalks (towns with walkways)
@@ -318,7 +320,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   const TRAFFIC_KEY = 'keipilot.traffic';
   let stored = null;
   try { stored = localStorage.getItem(TRAFFIC_KEY); } catch (e) { /* storage blocked: default on */ }
-  let trafficOn = (params.has('traffic') ? params.get('traffic') : stored) !== '0';
+  let trafficOn = (params.get('traffic') ?? (stationTraffic ? '1' : stored)) !== '0';
   const want = params.get('ep');                            // force 'wasm' or 'webgpu'
   // ?ort=node_modules/onnxruntime-web/dist/: onnxruntime-web from this site instead of the CDN (offline tests,
   // tools/pilot_check.mjs --ort); a relative path only, never another origin
@@ -1052,7 +1054,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   }
 
   reset();
-  const goalParam = (params.get('goal') || '').split(',').map(Number);
+  const goalParam = params.has('goal') ? params.get('goal').split(',').map(Number) : T.data.station?.goal || [];
   if (goalParam.length === 2 && goalParam.every(Number.isFinite)) goTo(goalParam);
   placeCamera();
   status('');

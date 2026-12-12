@@ -59,6 +59,9 @@ function patchPaint(material, amount, grime) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vPWorld;')
       .replace('#include <fog_vertex>', `#include <fog_vertex>
         { vec4 pw = vec4(transformed, 1.0);
+          #ifdef USE_BATCHING
+            pw = batchingMatrix * pw;
+          #endif
           #ifdef USE_INSTANCING
             pw = instanceMatrix * pw;
           #endif
