@@ -10,7 +10,9 @@ import numpy as np
 from .config import CMD_NAMES, SEM_COLORS, TL_NAMES
 from .geometry import local_to_world
 
-TL_COL = [(60, 60, 255), (0, 210, 255), (80, 230, 80), (170, 170, 170)]
+TL_COL = [(60, 60, 255), (0, 210, 255), (80, 230, 80), (170, 170, 170), (60, 60, 255)]
+# the dashboard's light labels: TL_NAMES and, for models with five light classes, 4 = a red with a lit right arrow
+TL_LABELS = list(TL_NAMES) + ["red, right ok"]
 
 
 def project_local_path(cam, pose, pts_local, scale=1.0, offset=None):
@@ -127,9 +129,9 @@ class VideoWriter:
 def info_lines(v, target, cmd, tl_pred=None, tl_gt=None, reason=None, extra=()):
     lines = [f"speed  {v * 3.6:5.1f} km/h", f"target {target * 3.6:5.1f} km/h", f"command: {CMD_NAMES[cmd]}"]
     if tl_pred is not None:
-        lines.append((f"light (model): {TL_NAMES[tl_pred]}", TL_COL[tl_pred]))
+        lines.append((f"light (model): {TL_LABELS[tl_pred]}", TL_COL[tl_pred]))
     if tl_gt is not None:
-        lines.append((f"light (truth): {TL_NAMES[tl_gt]}", TL_COL[tl_gt]))
+        lines.append((f"light (truth): {TL_LABELS[tl_gt]}", TL_COL[tl_gt]))
     if reason:
         lines.append(f"expert: {reason}")
     lines += list(extra)
