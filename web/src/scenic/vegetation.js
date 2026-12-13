@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {instances} from './road.js';
+import {SEM} from '../ego.js';
 
 // A cluster of crossed boughs, each with a different tilt. The cut-out
 // branches cast broken shadows and carry through to the semantic pass.
@@ -124,9 +125,9 @@ export function vegetation(T,line,ground,rnd,palette,put,stone) {
       trees.push({p:[x,y,z],scale:[rad,h,rad],rotation:[0,yaw,tilt],
         color:color(rnd()<.55?'#6d8639':'#507448',.95+rnd()*1.15)});
     }
-    instances(put,rock,stone,4,rocks);
-    instances(put,bush,leaf,6,shrubs);
-    instances(put,trunk,bark,6,wood);
-    instances(put,pine,needles,6,trees);
+    instances(put,rock,stone,SEM.terrain,rocks);
+    instances(put,bush,leaf,SEM.vegetation,shrubs);
+    instances(put,trunk,bark,SEM.vegetation,wood);
+    instances(put,pine,needles,SEM.vegetation,trees);
   }
 }

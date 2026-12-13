@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {grid} from './land.js';
+import {SEM} from '../ego.js';
 
 export function instances(add,geometry,material,semantic,items,cast=true) {
   if(!items.length) return;
@@ -25,15 +26,15 @@ export function pavement(T,line,mats,add,put) {
   const rows=line.rows(.5);
   // All surfaces use the same cross sections. Height at each vertex depends
   // on northing, not distance along a displaced lane.
-  function strip(cols, material, lift, sem=1, path=rows) {
+  function strip(cols, material, lift, sem=SEM.road, path=rows) {
     add(grid(path,cols,(r,x)=>[...r.point(x,lift),x,r.s]),material,sem);
   }
   strip([-hw,-road.laneW,-1.6,0,1.6,road.laneW,hw],mats.road,0);
   if(road.edge_line==='lane') for(const side of [-1,1]) {
     const x=side*(road.laneW+.125);
-    strip([x-.075,x+.075],mats.white,.006,2);
+    strip([x-.075,x+.075],mats.white,.006,SEM.marking);
   }
-  if(road.center_line==='yellow') strip([-.075,.075],mats.yellow,.006,2);
+  if(road.center_line==='yellow') strip([-.075,.075],mats.yellow,.006,SEM.marking);
   if(road.center_line==='dashed') {
     // KeiSim's paint is five metres on, five off, starting at s=2.
     const dashes=[];
@@ -43,7 +44,7 @@ export function pavement(T,line,mats,add,put) {
     for(let j=1;j<dashes.length;j++) if(dashes[j].s-dashes[j-1].s<1) {
       const i=j*2; idx.push(i-2,i-1,i+1,i-2,i+1,i);
     }
-    g.setIndex(idx); add(g,mats.white,2);
+    g.setIndex(idx); add(g,mats.white,SEM.marking);
   }
 
   const steel=new THREE.MeshStandardMaterial({color:'#adb5bb',roughness:.43,metalness:.31,side:THREE.DoubleSide});
@@ -60,7 +61,7 @@ export function pavement(T,line,mats,add,put) {
       const X=x+rail.side*Math.cos(theta)*dx,Z=z+rail.side*Math.sin(theta)*dx;
       return [X,T.elevation(Z)+low+u*(high-low),Z,0,0];
     });
-    add(beam,steel,7,true);
+    add(beam,steel,SEM.pole,true);                  // guardrails are poles, as in the towns (ego.js MODULE_SEM)
     for(let s=0;s<len;s+=4) {
       const r=at(s), x=-rail.side*(hw+.30);
       posts.push({p:r.point(x,(high-.12)/2),scale:[.105,high+.10,.12],rotation:[0,-r.theta,0]});
@@ -74,6 +75,6 @@ export function pavement(T,line,mats,add,put) {
       list.push({p:r.point(x,y),scale:[.105+(list===stakes?0:.004),H,list===tabs?.116:.105],rotation:[0,-r.theta,0]});
     }
   }
-  const boxes=(list,color)=>instances(put,new THREE.BoxGeometry(),new THREE.MeshLambertMaterial({color}),7,list);
+  const boxes=(list,color)=>instances(put,new THREE.BoxGeometry(),new THREE.MeshLambertMaterial({color}),SEM.pole,list);
   boxes(posts,'#626569'); boxes(stakes,'#ebe7da'); boxes(caps,'#282930'); boxes(tabs,'#ffae36');
 }

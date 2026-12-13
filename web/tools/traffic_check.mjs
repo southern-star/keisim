@@ -113,7 +113,9 @@ for (let k = 1, t = 0; k <= Math.round(sec / DT); k++) {
     ego.v += Math.max(-6, Math.min(2, (vt - ego.v) / 0.5)) * DT;
     ego.v = Math.max(0, ego.v);
     egoS += ego.v * DT;
-    const q = nav.slice(egoS, egoS + 0.5), q0 = q[0], q1 = q[q.length - 1], qy = Math.atan2(q1[1] - q0[1], q1[0] - q0[0]);
+    // (past the end of a route that ends, both points are its last one: it keeps its heading)
+    const q = nav.slice(egoS, egoS + 0.5), q0 = q[0], q1 = q[q.length - 1];
+    const qy = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]) < 1e-6 ? ego.yaw : Math.atan2(q1[1] - q0[1], q1[0] - q0[0]);
     Object.assign(ego, { x: q0[0] + Math.sin(qy) * egoOff, y: q0[1] - Math.cos(qy) * egoOff, yaw: qy });
     nav.track(ego.x, ego.y);
     for (const ch of nav.changes ? nav.changes() : []) if (ch.s1 < egoS) egoChanges.add(`${ch.from}>${ch.to}@${ch.s0.toFixed(0)}`);
@@ -222,6 +224,7 @@ console.log(`contacts ${traffic.contacts} (ego) / ${traffic.npcContacts} (betwee
   `${traffic.laneChanges !== undefined ? `, lane changes ${traffic.laneChanges}, ramp passages ${traffic.rampPassages}` : ''}` +
   `${useEgo ? `, ego lane changes ${egoChanges.size}` : ''}`);
 if (args.sweep !== '0') console.log(`cars that stopped for a standing car their body would touch on a turn: ${traffic.sweepHolds}`);
+if (traffic.endMoves || traffic.endTurns) console.log(`at the end of a road that ends: ${traffic.endMoves} cars put elsewhere (unseen), ${traffic.endTurns} turned round`);
 console.log(`ego route: ${nav.changes().length} lane changes, ${nav.changes().filter((c) => c.ramp).length / 2} ramps planned`);
 if (nParked) {
   console.log(`parked cars ${traffic.parked}: passes over the centre line ${traffic.pkPasses} (first of a convoy) + ${traffic.pkFollows} (following one), ` +

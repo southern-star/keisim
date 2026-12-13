@@ -2,6 +2,7 @@
 // normals for the road and the first metre of verge. Extend each section due
 // east/west after that so the hillside can't double back on a tight inside bend.
 import * as THREE from 'three';
+import {SEM} from '../ego.js';
 
 const {clamp, lerp, smoothstep} = THREE.MathUtils;
 const {sin, cos} = Math;
@@ -112,12 +113,12 @@ export function landscape(T, line, mats, add, palette) {
   for (const side of [-1,1]) {
     const mat=grid(rows,side<0?[...cols].reverse():cols,(r,d)=>ground(r,side,d));
     strips.push(mat.attributes.position);
-    add(mat,mats.ground,4);
+    add(mat,mats.ground,SEM.terrain);
   }
   // Close the floor at both ends of the drive.
   for (const end of [0,len]) {
     const beyond=rows.filter(r=>end ? r.s>=len : r.s<=0);
-    add(grid(beyond,[-hw,0,hw],(r,d)=>[...r.point(d,-.065),1,.54]),mats.ground,4);
+    add(grid(beyond,[-hw,0,hw],(r,d)=>[...r.point(d,-.065),1,.54]),mats.ground,SEM.terrain);
   }
   if (water) {
     const coast = rows.map(r=>{
@@ -129,7 +130,9 @@ export function landscape(T, line, mats, add, palette) {
       }
       return [p[0],p[2]];
     });
-    add(grid(coast,[2300,1200,650,260,90,40,18,6,0,-30],([x,z],d)=>[x-d,0,z,d,0]),mats.sea,4);
+    // The label set (keisim/config.py SEM_NAMES) has no water class: the sea is terrain, like the far ranges below
+    // (ground that is not road and that the car never reaches). A new class would change every model's label head.
+    add(grid(coast,[2300,1200,650,260,90,40,18,6,0,-30],([x,z],d)=>[x-d,0,z,d,0]),mats.sea,SEM.terrain);
   }
   // A second shore with jutting headlands, and three staggered mountain ranges
   // beyond the near valley. Coordinates stay fixed as the camera moves.
@@ -156,7 +159,7 @@ export function landscape(T, line, mats, add, palette) {
       return [dx*dist,y,dz*dist,0,0];
     });
     g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-    add(g,far,4);
+    add(g,far,SEM.terrain);
   }
   // Scatter onto the triangulated surface, not the continuous function.
   // On a steep cut the two can differ by a metre even with 1.4 m sampling.
