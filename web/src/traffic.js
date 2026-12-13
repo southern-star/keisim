@@ -36,6 +36,20 @@ const TL = { RED: 0, YELLOW: 1, GREEN: 2 };
 const IDM = { a: 2.0, b: 3.0, T: 1.2, s0: 2.5 };            // keisim TrafficConfig
 const LAT_ACC = 2.0;
 const LOOK = 45.0;                                          // m of path searched for a leader
+// a road that ends (the curve and scenic courses, keisim Town.from_graph): a car stops END.STOP m before the end of its
+// route. Within END.ZONE m of that point it is put elsewhere as soon as the ego camera cannot see it (moving or not:
+// waiting to stand first let a queue grow there, which the ego met at the end of its course); one the ego sees turns
+// round onto the lane back once it has stood there END.TURN s. It does not start within END.SPAWN m of such an end.
+// (Browser only: keisim's courses run without other cars.)
+const END = { STOP: 0.5, ZONE: 20.0, TURN: 2.0, SPAWN: 30.0 };
+/** A lane that ends: nothing after it and no lane beside it to change into (a ramp's lane merges: it has links). */
+const deadEnd = (L) => !L.next.length && !L.links.size;
+/** Where the ego camera cannot see car c: far, or (not right next to it) more than 60 deg off its heading. */
+function unseen(c, ego) {
+  const dx = c.xy[0] - ego.x, dy = c.xy[1] - ego.y, dist = Math.hypot(dx, dy);
+  const off = Math.abs(wrap(Math.atan2(dy, dx) - ego.yaw));
+  return dist > 110 || (dist > 8 && off > 1.05);
+}
 const YIELD_GAP = 5.0;                                      // keisim/traffic.py YIELD_GAP
 const YIELD_CLEAR = 2.4;                                    // keisim/roadnet.py YIELD_CLEAR
 const RANK = { right: 0, left: 1, straight: 2 };            // the lower-ranked movement yields
@@ -217,6 +231,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
   const cars = [];
   let contacts = 0, lastContact = -1e9, npcContacts = 0, stopSignStops = 0, laneChanges = 0, rampPassages = 0;
   let sweepHolds = 0;                                         // cars that stopped for a car their body would touch
+  let endMoves = 0, endTurns = 0;                             // at the end of a road that ends: put elsewhere, turned round
   let npcConnContacts = 0;                                    // contacts between cars, one of them on a connector
   const touching = new Set();
   // parked cars (src/parked.js; off: null, and nothing else in here changes): who passes which group (c.pkGo), the
@@ -419,7 +434,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
     for (let tries = 0; tries < 60; tries++) {
       let x = rnd() * total, L = pool[0];
       for (const l of pool) { if (x < l.len) { L = l; break; } x -= l.len; }
-      const hi = phaseOf.has(L.id) ? L.len - STOP_SETBACK - 20 : L.len - 4;
+      const hi = phaseOf.has(L.id) ? L.len - STOP_SETBACK - 20 : deadEnd(L) ? L.len - END.SPAWN : L.len - 4;
       if (hi < 6) continue;
       const s = 4 + rnd() * (hi - 4);
       const route = new Route(L, rnd, car.kind === 1 ? truckLanes : null);
@@ -429,12 +444,41 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
       if (bikes && bikes.riders.some((r) => Math.hypot(r.x - p[0], r.y - p[1]) < 10)) continue;
       if (parked && parked.cars.some((q) => Math.hypot(q.x - p[0], q.y - p[1]) < 7)) continue;
       route.extend(s + 80, s);
-      Object.assign(car, { route, s, seg: route.segAt(s), xy: p, yaw: route.headingAt(s), stuck: 0, ssDone: null, lcp: null,
-        shift: 0, shiftV: 0, shiftTgt: 0, leftWait: 0,           // moved right inside its lane for a bicycle (m)
-        pkGo: null, pkProf: null });                              // passing parked cars (group id, its stretch)
+      put(car, route, s, p);
       return true;
     }
     return false;
+  }
+
+  /** Car `car` now at route position s (point p) of `route`, with nothing of where it was. */
+  function put(car, route, s, p) {
+    Object.assign(car, { route, s, seg: route.segAt(s), xy: p, yaw: route.headingAt(s), stuck: 0, ssDone: null, lcp: null,
+      shift: 0, shiftV: 0, shiftTgt: 0, leftWait: 0,             // moved right inside its lane for a bicycle (m)
+      pkGo: null, pkProf: null });                                // passing parked cars (group id, its stretch)
+  }
+
+  /** The lane back from a road that ends: lane id -> the lane of that road starting where it ends. */
+  const backOf = new Map();
+  for (const L of roadLanes) {
+    if (!deadEnd(L)) continue;
+    const B = roadLanes.find((o) => o !== L && o.road === L.road && o.from === L.to);
+    if (B) backOf.set(L.id, B);
+  }
+
+  /** Car c, standing at the end of a road that ends where the ego can see it, turns round: it is shown at the start
+   *  of the lane back, facing the other way, if nobody going that way (nor the ego) is within 10 m of that spot. */
+  function turnRound(c, ego) {
+    const B = backOf.get(c.route.last.lane.id);
+    if (!B || (c.kind === 1 && truckLanes && !truckLanes.has(B))) return false;
+    const s = c.L / 2 + END.STOP, route = new Route(B, rnd, c.kind === 1 ? truckLanes : null);
+    const p = route.pointAt(s), h = route.headingAt(s);
+    const near = (x, y, yaw) => Math.hypot(x - p[0], y - p[1]) < 10 && Math.cos(yaw - h) > 0;
+    if (ego && near(ego.x, ego.y, ego.yaw)) return false;
+    if (cars.some((o) => o !== c && near(o.xy[0], o.xy[1], o.yaw))) return false;
+    route.extend(s + 80, s);
+    put(c, route, s, p);
+    c.v = 0;
+    return true;
   }
 
   function spawn(ego) {
@@ -1321,6 +1365,15 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
         vmax = Math.min(vmax, bk.vcap);
         if (bk.stop < gap) { gap = bk.stop; vl = 0; }
       }
+      // a road that ends: stop before it (without this the car ran on past the end of its route, standing at the end
+      // point while still moving, and the cars behind it crept up for ever)
+      c.atEnd = false;
+      const last = segs[segs.length - 1];
+      if (last.kind === 'lane' && deadEnd(last.lane) && last.hi >= last.lane.len - 1e-6) {
+        const d = last.s1 - (c.s + c.L / 2) - END.STOP;
+        if (d < LOOK && d < gap) { gap = d; vl = 0; }
+        c.atEnd = d < END.ZONE;
+      }
       let acc = IDM.a * (1 - (c.v / Math.max(vmax, 0.5)) ** 4);
       if (gap < Infinity) {
         const ss = IDM.s0 + Math.max(0, c.v * IDM.T + c.v * (c.v - vl) / (2 * Math.sqrt(IDM.a * IDM.b)));
@@ -1350,12 +1403,12 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
         const dyaw = Math.atan2(c.shiftV, Math.max(c.v, 2)), side = c.shift + 0.3 * c.L * Math.sin(dyaw);
         c.xy[0] += Math.sin(c.yaw) * side; c.xy[1] -= Math.cos(c.yaw) * side; c.yaw -= dyaw;
       }
-      // stuck for long where the ego camera cannot see it (behind, beside or far): move it elsewhere
+      // stuck for long where the ego camera cannot see it (behind, beside or far): move it elsewhere; near the end of
+      // a road that ends: as soon as it cannot be seen, else it turns round there
       if (c.stuck > 40 && ego) {
-        const dx = c.xy[0] - ego.x, dy = c.xy[1] - ego.y, dist = Math.hypot(dx, dy);
-        const off = Math.abs(wrap(Math.atan2(dy, dx) - ego.yaw));
-        if (dist > 110 || (dist > 8 && off > 1.05)) place(c, ego, 50);
-      }
+        if (unseen(c, ego)) place(c, ego, 50);
+      } else if (c.atEnd && (!ego || unseen(c, ego))) { if (place(c, ego, 50)) endMoves++; }
+      else if (c.atEnd && c.stuck > END.TURN && turnRound(c, ego)) endTurns++;
     }
     if (peds) {
       const veh = cars.map((c) => [c.xy[0], c.xy[1], c.yaw, c.v, c.L, c.W]);
@@ -1460,6 +1513,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
     }
     spawn(ego);
     contacts = 0; npcContacts = 0; npcConnContacts = 0; stopSignStops = 0; laneChanges = 0; rampPassages = 0; sweepHolds = 0;
+    endMoves = 0; endTurns = 0;
     touching.clear();
     if (bikes) { bikes.reset(ego); lastOcc = null; bikeContacts = 0; carBikeContacts = 0; lastBikeContact = -1e9; bikeTouching.clear(); }
   }
@@ -1476,6 +1530,8 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
     get carBikeContacts() { return carBikeContacts; }, riders: bikes ? bikes.riders : [],
     get contacts() { return contacts; }, get npcContacts() { return npcContacts; }, get n() { return cars.length; },
     get sweepHolds() { return sweepHolds; },
+    get endMoves() { return endMoves; },
+    get endTurns() { return endTurns; },
     get npcConnContacts() { return npcConnContacts; },          // between cars, one of them on a connector (tests)
     get stopSignStops() { return stopSignStops; },             // full stops at 止まれ lines (tests)
     // parked cars (option parked): how many stand, the ego's contacts with one and the other cars' (tests), passes

@@ -102,7 +102,26 @@ if (town.data.hills) {
   }
 }
 log(`town ${seed}: ${town.data.summary}  (surface grid ${town.grid.ok ? 'rasterised' : 'stubbed: no canvas in node'})`);
-const modules = town.data.hills?.homes ? [...HILLS_MODULES, 'actors', 'homes'] : town.data.hills ? HILLS_MODULES : MODULES;
+if (town.data.scenic) {
+  const { default: assert } = await import('node:assert/strict');
+  const { createNavigator, buildLanes } = await imp('src/nav.js');
+  const { lanePoint } = await imp('src/lanes.js');
+  const lanes = buildLanes(town.data);
+  const start = createNavigator(town.data, lanes).start();
+  assert.equal(lanes.length, 2);
+  assert(town.hasGrade);
+  const [x0,y0] = lanePoint(lanes[0], 12);
+  assert(Math.hypot(start.x-x0,start.y-y0) < .01, 'northbound start at 12 m');
+  for (const [north,height] of town.data.scenic.levels) {
+    assert(Math.abs(town.elevation(town.P([0,north])[1]) - height) < 1e-6);
+  }
+  for (const lane of lanes) for (let s=12; s<lane.len-12; s+=2) {
+    const [x,z] = town.P(lanePoint(lane, s));
+    assert(town.onRoad(x,z), 'route outside the road');
+    assert(Math.abs(Math.tan(town.gradeAngle(z))) < .10, 'grade over 10%');
+  }
+}
+const modules = town.data.scenic ? ['scenic'] : town.data.hills?.homes ? [...HILLS_MODULES, 'actors', 'homes'] : town.data.hills ? HILLS_MODULES : MODULES;
 for (const name of names.length ? names : modules) {
   const before = new Set(); scene.traverse(o => before.add(o));
   const upd0 = ctx._updates.length, t0 = Date.now();
