@@ -216,6 +216,14 @@ BIKE_END = (3.0, 13.0)      # m before the end of the lane: no moving over from 
 BIKE_LEFT = 25.0            # m before a left turn: 巻き込み確認, the car lets a bicycle beside or just behind it go first
 BIKE_LEFT_T = 2.5           # s: "just behind": the bicycle would be beside the car within this time
 BIKE_LEFT_WAIT = 6.0        # s: a bicycle that keeps standing beside the car is not waited for longer than this
+# zebras without signals (Town.from_graph zebras; Town.ped_crossings' unsignalized): someone waiting steps off unless a
+# car coming up to the zebra in one of its lanes, faster than CW_HELD[2] m/s, is too close to stop for them: nearer
+# than its speed times CW_FREE_REACT s plus the way it takes to stop at CW_FREE_BRAKE m/s^2 plus CW_FREE_MARGIN m
+# (the stop CW_MARGIN before the zebra and half a car). Those cars go first; every other car has room to give way.
+CW_FREE_REACT = 1.0
+CW_FREE_BRAKE = 2.0
+CW_FREE_MARGIN = 3.0
+CW_FREE_RETRY = 3.0         # s: someone who walked back off one (CW_STALL) waits this long before they try again
 CW_STALL = 3.0              # s: someone on a zebra held up this long by a car standing in front of them walks back to
 #                             their kerb (and waits there again): a car stuck on the zebra and the people it waits for
 #                             would otherwise stand for ever
@@ -2173,6 +2181,7 @@ class Pedestrians:
             for side in (0, 1):
                 self.ww_cw[c["ww"][side]].append((ci, side, c["ww_s"][side]))
         self._cw_t = None                      # crosswalk_people's cache (the time it is for)
+        self._cw_lanes = None                  # zebra -> [(lane poly, s0, s1)] (_too_close; zebras without signals)
         self.riders = None                     # the sidewalk riders (World; keisim/sidewalk_bikes.py), on the zebras too
         self.dart = np.zeros(n, bool)          # the children who hide and run out (add_hidden, start_dart)
         self.parked = None                     # the ParkedCars (set_parked)
@@ -2215,10 +2224,12 @@ class Pedestrians:
         self.c0[i] = self.xy[i]
         self.c1[i] = p2 + np.array([-math.sin(h2), math.cos(h2)]) * lat2
         self.w[i], self.s[i], self.lat[i], self.dir[i] = j, s2, lat2, c["away"][other]
+        if c.get("unsignalized"):                  # no junction to walk away from: on either way
+            self.dir[i] = 1.0 if rng.random() < 0.5 else -1.0
         self.speed[i] = speed
         self.cw_stall[i], self.cw_retreat[i] = 0.0, False
         if self.corner[i]:
-            back = s2 + c["away"][other] * rng.uniform(*CW_CORNER_WALK)
+            back = s2 + self.dir[i] * rng.uniform(*CW_CORNER_WALK)
             self.cw_back[i] = float(np.clip(back, 1.5, poly.length - 1.5))
 
     def crosswalk_people(self, t):
@@ -2455,8 +2466,15 @@ class Pedestrians:
         u = np.stack([np.cos(veh_yaw[fast]), np.sin(veh_yaw[fast])], -1) * veh_v[fast, None]
         taus = np.linspace(0.0, T, 4)
         pts = (fxy[:, None, :] + u[:, None, :] * taus[None, :, None])           # (cars, taus, 2)
+        free = {}                                # zebra without signals -> a fast car is too close to stop for it
         for i in wait:
             c = self.town.ped_crossings[self.cw[i]]
+            if c.get("unsignalized"):
+                ci = int(self.cw[i])
+                if ci not in free:
+                    free[ci] = self._too_close(ci, fxy, veh_v[fast], veh_yaw[fast])
+                self.cw_held[i] = free[ci]
+                continue
             J = self.town.junctions[c["junction"]]
             inside = np.hypot(*(fxy - J.pos).T) < J.radius + CW_HELD_REACH
             if not inside.any():
@@ -2467,6 +2485,29 @@ class Pedestrians:
             q = np.clip(((p - a) @ ab) / (ab @ ab), 0.0, 1.0)
             dist = np.hypot(*(p - (a + q[:, None] * ab)).T)
             self.cw_held[i] = bool((dist < R).any())
+
+    def _too_close(self, ci, xy, v, yaw):
+        """Zebra ci without signals: is one of the cars (xy, v, yaw: the fast ones) in a lane that crosses it, heading
+        along it, short of the zebra and nearer to it than the way it needs to stop (CW_FREE_*)? Also a car on the
+        zebra itself."""
+        c = self.town.ped_crossings[ci]
+        near = np.nonzero(np.hypot(*(xy - c["pos"]).T) < 80.0)[0]
+        if not len(near):
+            return False
+        need = v[near] * CW_FREE_REACT + v[near] ** 2 / (2.0 * CW_FREE_BRAKE) + CW_FREE_MARGIN
+        if self._cw_lanes is None:
+            self._cw_lanes = {}
+            for lid, lst in self.town.lane_crossings.items():
+                for cj, s0, s1, _, _ in lst:
+                    self._cw_lanes.setdefault(cj, []).append((self.town.lanes[lid].poly, s0, s1))
+        for poly, s0, s1 in self._cw_lanes.get(ci, ()):
+            for k, j in enumerate(near):
+                s_v, lat = poly.project(xy[j])
+                if abs(lat) > 1.6 or s_v > s1 or s0 - s_v > need[k]:
+                    continue
+                if math.cos(yaw[j] - poly.heading1(s_v)) > 0.5:
+                    return True
+        return False
 
     def _retreat(self, i):
         """Person i, held up on a zebra by a standing car (CW_STALL), walks back to where they set off from."""
@@ -2491,8 +2532,10 @@ class Pedestrians:
         """A walker heading for a junction end of their walkway just passed its zebra: with TrafficConfig.crosswalks
         chance they stop to wait there (True)."""
         s = float(self.s[i])
+        pc = self.town.ped_crossings              # (a zebra without signals: from either way along the walkway)
         here = [(ci, side) for ci, side, s_c in self.ww_cw[self.w[i]]
-                if self.dir[i] == -self.town.ped_crossings[ci]["away"][side] and (s_prev - s_c) * (s - s_c) <= 0.0]
+                if (pc[ci].get("unsignalized") or self.dir[i] == -pc[ci]["away"][side])
+                and (s_prev - s_c) * (s - s_c) <= 0.0]
         if not here:
             return False
         if self.corner[i] or self.rng.random() < self.cfg.crosswalks:
@@ -2508,6 +2551,14 @@ class Pedestrians:
         after stepping back (cw_skip) until their light has turned red, nor while a car is about to cross their way
         (cw_held). Returns that least speed (CW_SPEED_MAX for
         the hurrying late ones), or None."""
+        if c.get("unsignalized"):                  # no light: whenever no car is too close to stop (cw_held)
+            if self.cw_skip[i]:
+                if self.cw_wait[i] > CW_FREE_RETRY:
+                    self.cw_skip[i] = False
+                return None
+            if self.cw_held[i] or (react and self.cw_wait[i] < self.cw_react[i]):
+                return None
+            return 1.0
         J = self.town.junctions[c["junction"]]
         st, left = J.ped_signal(c["phase"], t, flash)
         if self.cw_skip[i]:
