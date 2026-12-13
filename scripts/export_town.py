@@ -423,7 +423,8 @@ def walk_data(town: Town):
     surface, a 路側帯}), Town.ped_crossings ({junction,
     phase: the signal phase that is its pedestrian green (2 at a scramble: the people's own), pts: the two kerb points,
     width, ww: the walkway at each kerb, ww_s: the zebra's s on that walkway's exported pts, away: the walking direction there that leaves the
-    junction, diagonal}) and, for towns with a lane graph, Town.lane_crossings as [lane (lane_graph id), crossing,
+    junction, diagonal; unsignalized with junction -1 and phase -1 for a zebra without signals, Town.zebras, which the
+    browser demo's people do not use yet}) and, for towns with a lane graph, Town.lane_crossings as [lane (lane_graph id), crossing,
     s0, s1, u0, u1]: the lane's stretch over a zebra and the stretch of the zebra (from pts[0]) its car covers.
     None for towns where nobody walks (no walkway)."""
     if not town.walkways:
@@ -437,7 +438,8 @@ def walk_data(town: Town):
            "crossings": [{"junction": int(c["junction"]), "phase": int(c["phase"]), "pts": r2(np.array(c["pts"])),
                           "width": round(float(c["width"]), 3), "ww": [int(v) for v in c["ww"]],
                           "ww_s": [round(float(ww_s(c, k)), 3) for k in (0, 1)], "away": [int(v) for v in c["away"]],
-                          **({"diagonal": True} if c.get("diagonal") else {})} for c in town.ped_crossings]}
+                          **({"diagonal": True} if c.get("diagonal") else {}),
+                          **({"unsignalized": True} if c.get("unsignalized") else {})} for c in town.ped_crossings]}
     if town.ramps or any(rd.spec.lanes > 1 for rd in town.roads):          # as lane_graph: its lane ids
         lid = {l.id: i for i, l in enumerate(l for l in town.lanes if l.kind in ("road", "ramp", "pocket"))}
         out["lane_crossings"] = [[lid[k], int(ci), round(float(s0), 3), round(float(s1), 3), round(float(u0), 3),
