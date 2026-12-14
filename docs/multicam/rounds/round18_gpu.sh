@@ -30,8 +30,8 @@ fi
 echo "KeiView display: DISPLAY=$DISPLAY XAUTHORITY=${XAUTHORITY:-}"
 . tools/twopc/twopc.sh
 export KEI_TIMES=runs/twopc/times_gpu.tsv KEI_ROUND=r18
-M18=runs/keipilot_mc19p/last.pt         # round 17's result (the init of mc19p, the KeiView DAgger's driver)
-[ -f $M18 ] && sha256sum -c runs/keipilot_mc19p/DONE || { echo "no $M18 (round 17)"; exit 1; }
+M18=runs/keipilot_mc18p/last.pt         # round 17's result (the init of mc19p, the KeiView DAgger's driver)
+[ -f $M18 ] && sha256sum -c runs/keipilot_mc18p/DONE || { echo "no $M18 (round 17)"; exit 1; }
 SETS=${SETS:-"mc_r18_rt_expert mc_r18_rt_dagger_mc18p mc_r18_rt_su_dagger_mc18p mc_r18_rs_dagger_mc18p"}
 L="--brake_hold --red_hold --start_hold --yield_hold 4 1 3.5 4 0.5 0.5 10"
 GPU="tools/twopc/gpu_run.sh --log logs/twopc/gpu_jobs.log --"
