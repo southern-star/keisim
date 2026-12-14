@@ -1,0 +1,108 @@
+#!/bin/bash
+# Two-machine round 17, the RTX 3060 PC's half (the Mac mini's half, round17.sh, starts this one over ssh; it can
+# also be started by hand). mc17p -> mc18p on parked cars and big junctions.
+# 0. KeiView sets (mc17p's DAgger, while the Mac collects the KeiSim sets): parked cars in two-phase towns and right
+#    turns with hidden cars in big-junction towns, 5k each (KV_PK, KV_BJ: frames; 0 leaves a set out). KeiView is
+#    where mc17p is weakest on both (parked about 0/20, bigjunction 8/20). No time for these was measured: the
+#    training starts when they and the Mac's sets are there, so they lengthen the round.
+# 1. wait for the Mac's data sets (data/NAME/.done), then train mc18p = mc17p + the new sets (weight 2), round 16p's
+#    settings, 4 x 200k samples, through tools/twopc/gpu_run.sh; runs/keipilot_mc18p/DONE (sha256 of last.pt)
+# 2. mc18p's KeiView suites (round 16p's, except long3c, which the Mac runs now) and the curve courses.
+#    mc17p's results of round 16p on this PC are the baseline (runs/eval/keipilot_mc17p_*_keiview, curve/mc17p_*).
+# Every step skips what is already there. Wall times: runs/twopc/times_gpu.tsv. Markers in the log:
+# R17_KV_COLLECT_DONE, R17_DATA_THERE, R17_TRAIN_DONE, R17_KV_MC18P_DONE, MC_ROUND17_GPU_DONE.
+set -x
+cd "$(git rev-parse --show-toplevel)"
+export OMP_NUM_THREADS=2
+grep -q -- "--tl_visible" scripts/train.py && grep -q -- "--start_hold" scripts/evaluate.py \
+    && grep -q -- "--start_hold" scripts/curve_test.py && grep -q -- "--focus_parked" scripts/collect.py \
+    && [ -x tools/twopc/gpu_run.sh ] || { echo "not the code of round 17"; exit 1; }
+# the KeiView jobs start node: over ssh (bash -lc) ~/.bashrc's nvm set-up is not read (tools/twopc/README.md)
+command -v node >/dev/null || { echo "no node on this shell's PATH: the KeiView jobs would stop"; exit 1; }
+. tools/twopc/twopc.sh
+export KEI_TIMES=runs/twopc/times_gpu.tsv KEI_ROUND=r17
+M17=runs/keipilot_mc17p/last.pt         # round 16p's result (the init of mc18p, the KeiView DAgger's driver)
+[ -f $M17 ] && sha256sum -c runs/keipilot_mc17p/DONE || { echo "no $M17 (round 16p)"; exit 1; }
+SETS=${SETS:-"mc_r17_pk_expert mc_r17_pk_dagger_mc17p mc_r17_pk_rt_dagger_mc17p mc_r17_bj_expert mc_r17_bj_dagger_mc17p"}
+L="--brake_hold --red_hold --start_hold --yield_hold 4 1 3.5 4 0.5 0.5 10"
+GPU="tools/twopc/gpu_run.sh --log logs/twopc/gpu_jobs.log --"
+mkdir -p logs/twopc runs/twopc
+
+# ---- 0. KeiView sets (round 14's recipes: e. parked cars, c. right turns with hidden cars)
+KV_PK=${KV_PK:-5000} KV_BJ=${KV_BJ:-5000}
+B="--rig wide_narrow --renderer keiview --episodes_per_town 3 --workers 3"
+HC="--hidden_cars 1"
+PK="--town_style twophase --jam_fixes 1 --parked 4 --dart_out 0.6 --focus_yield 0.15 --focus_parked 30"
+PK="$PK --focus_reasons yield junction_blocked parked $HC"
+HR="--town_style bigjunction --jam_fixes 1 --crosswalks 0.7 --focus_yield 0.15 --focus_reasons yield junction_blocked"
+HR="$HR --npc_past_line 2 $HC"
+G="--mode dagger --ckpt $M17 --device cuda --freeze_takeover 4 --freeze_reasons curve cruise crossing parked"
+KV_SETS=""
+col() {   # col NAME FRAMES ARGS...: collect.py into data/NAME once (FRAMES 0: skipped); .done holds the commit
+  local n=$1 f=$2; shift 2
+  [ "$f" -gt 0 ] || return 0
+  KV_SETS="$KV_SETS $n"
+  [ -f data/$n/.done ] && return
+  $GPU uv run scripts/collect.py $B "$@" --frames $f --out data/$n || return 1
+  git rev-parse HEAD > data/$n/.done
+}
+collect_kv() {
+  col mc_r17_pk_kv_dagger_mc17p $KV_PK $PK $G --seed 4211 || return 1
+  col mc_r17_bj_kv_dagger_mc17p $KV_BJ $HR $G --seed 4212
+}
+stage collect_kv collect_kv || exit 1
+echo R17_KV_COLLECT_DONE
+
+# ---- 1. mc18p
+wait_data() {
+  local n
+  for n in $SETS; do
+    until [ -f data/$n/.done ]; do sleep "$KEI_POLL"; done
+    [ "$(cat data/$n/.done)" = "$(git rev-parse HEAD)" ] \
+        || { echo "data/$n was collected at $(cat data/$n/.done), this is $(git rev-parse HEAD)"; return 1; }
+  done
+}
+[ -f runs/keipilot_mc18p/DONE ] || stage wait_data wait_data || exit 1
+echo R17_DATA_THERE
+arg() { uv run python -c "import torch; print(' '.join(torch.load('$M17', map_location='cpu')['args']['$1']))"; }
+train() {
+  local D W n T
+  D=$(arg data) && W=$(arg dir_weight) || return 1
+  for n in $SETS $KV_SETS; do D="$D data/$n"; W="$W data/$n=2"; done
+  ls -d $D >/dev/null || return 1
+  T="--bs 48 --speed_input --speed_drop 0.5 --cf_prob 0.5 --cf_weight 1.5 --mem_input --aux_weight 0.5 --workers 8"
+  T="$T --kv_weight 2 --dagger_weight 2 --mmap --tl_visible"
+  $GPU uv run scripts/train.py --data $D --init $M17 --out runs/keipilot_mc18p --epochs 4 \
+      --samples_per_epoch 200000 $T --dir_weight $W && mark_run runs/keipilot_mc18p
+}
+[ -f runs/keipilot_mc18p/DONE ] || stage train train || exit 1
+echo R17_TRAIN_DONE
+
+# ---- 2. KeiView suites and curve courses
+kv() {   # kv TAG CKPT: round 16p's KeiView suites, long3c left to the Mac
+  local TAG=$1 E="$GPU uv run scripts/evaluate.py --agent model --ckpt $2 $L --renderer keiview --workers 3" s e f
+  local o=runs/eval/$TAG
+  for s in unsig_kv unsig_sub_kv; do [ -f ${o}_${s}_keiview.json ] || $E --suite $s --out ${o}_${s}_keiview.json || return 1; done
+  for s in parked bigjunction hidden_right arrows crosswalks ramp_routes suburban; do
+    [ -f ${o}_${s}_keiview.json ] || $E --suite $s --out ${o}_${s}_keiview.json || return 1
+  done
+  [ -f ${o}_long3c_dense_keiview.json ] || $E --suite long3c --dense --out ${o}_long3c_dense_keiview.json || return 1
+  for e in 100 200 300; do
+    f=runs/eval/osm_sapporo/${TAG}$([ $e = 100 ] || echo _ep$e)_keiview_pat3
+    [ -f $f.json ] || $E --osm_town osm_sapporo --routes 20 --episode0 $e --ego_patience 3 --out $f.json || return 1
+  done
+}
+curve() {   # curve NAME CKPT: round 11's curve courses
+  local n=$1 C="$GPU uv run scripts/curve_test.py --agent model --ckpt $2 $L --tp ahead" ep
+  [ -f runs/eval/curve/${n}_weak_keiview.json ] && return
+  for ep in 0 1 2 3; do $C --weather noon --episode $ep --variants weak weak_lines --tag ${n}_weak_ep$ep || return 1; done
+  $C --weather noon --variants weak weak_lines --guardrail_light flat --tag ${n}_weak_flat || return 1
+  for ep in 0 1 2 3; do $C --weather noon --episode $ep --variants nolines_guard nolines_guard_nobld lines_guard \
+      --tag ${n}_curve_ep$ep || return 1; done
+  $C --renderer keiview --variants weak --tag ${n}_weak_keiview || return 1
+}
+H=hold_red_start_yh_4_1_3.5_4_0.5_0.5_10
+stage eval_kv kv keipilot_mc18p_$H runs/keipilot_mc18p/last.pt || exit 1
+stage curve curve mc18p runs/keipilot_mc18p/last.pt || exit 1
+echo R17_KV_MC18P_DONE
+echo MC_ROUND17_GPU_DONE

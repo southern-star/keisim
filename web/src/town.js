@@ -112,7 +112,8 @@ export function prepareTown(data) {
   T.roadDist = (x, z) => { const k = cell(x, z); return k < 0 ? 99 : grid.dist[k]; };
   // Levels are specified in KeiSim northings. Keep the crossing streets level and ease
   // the grade in and out over 16 m so a camera never changes pitch at a seam.
-  const levels = data.hills?.levels;
+  const levels = data.hills?.levels ?? data.scenic?.levels;
+  T.hasGrade = !!levels;
   if (levels) {                // 10 m level at each line and a grade between: a closer pair would divide by zero below
     if (!levels.length) throw new Error('hills.levels is empty');
     for (let i = 1; i < levels.length; i++) {
@@ -154,6 +155,14 @@ export function prepareTown(data) {
   T.farSkip = (x, z) => x > B.x0 - g0 && x < B.x1 + g0 && z > B.z0 - g0 && z < B.z1 + g0;
 
   T.views = makeViews(T);
+  if (data.scenic) {
+    const road = roads[0];
+    T.views = [20, .32*road.len, .58*road.len, .8*road.len].map((s, i) => {
+      const a = road.at(s), b = road.at(s+24);
+      return { x:a.x, z:a.z, yaw:yawOf(b.x-a.x,b.z-a.z), pitch:i===1 ? -14 : -3,
+        y: T.elevation(a.z) + (i===1 ? 9 : 1.55), fly:i===1, label:data.scenic.theme };
+    });
+  }
   return T;
 }
 

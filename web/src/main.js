@@ -145,7 +145,7 @@ function setProgress(frac, label) {
   const bar = $('bar'); if (bar) bar.style.transform = `scaleX(${frac})`;
   const lab = $('loadlabel'); if (lab && label) lab.textContent = label;
 }
-const LABELS = { ground: '地面', roads: '道路と歩道', hills: '坂の住宅街', homes: '庭と家並み', houses: '家並み', trees: '桜並木', signals: '信号機', poles: '電柱と電線',
+const LABELS = { scenic: 'ドライブルートと地形', ground: '地面', roads: '道路と歩道', hills: '坂の住宅街', homes: '庭と家並み', houses: '家並み', trees: '桜並木', signals: '信号機', poles: '電柱と電線',
   roaddeco: '路面標示と道路の付属物', wetroad: '濡れた路面', pavement: '舗装', guardrails: 'ガードレール' };
 
 let town = null;
@@ -158,13 +158,15 @@ async function build() {
   const curve = SEED.startsWith('curve_');
   const menu = document.querySelector(`#townsel option[value="${SEED}"]`);
   const variant = menu ? menu.textContent.split(' · ').pop() : SEED;
-  const courseKm = curve && town.roads[0] ? (town.roads[0].len / 1000).toFixed(1) : '';
+  const courseKm = (curve || town.data.scenic) && town.roads[0] ? (town.roads[0].len / 1000).toFixed(1) : '';
   const name = $('townname');
-  if (name) name.textContent = TOWN_LABELS[SEED] || (curve ? (SEED.startsWith('curve_weak') ? '弱点のカーブ' : 'カーブ') : SEED.split('-')[0]);   // '1015-98782ab7': settings hash
+  if (name) name.textContent = town.data.scenic ? variant : TOWN_LABELS[SEED] || (curve ? (SEED.startsWith('curve_weak') ? '弱点のカーブ' : 'カーブ') : SEED.split('-')[0]);   // '1015-98782ab7': settings hash
   const real = !!(town.data && town.data.attribution);                      // a real town (keisim/realworld.py)
   if (PILOT && STATION) {
     name.textContent = '汐見駅前ロータリー';
     $('townsum').textContent = '西側のカーブから駅の乗降場へ向かいます。右上の交通量を切り替えると、同じ出発点から走り直します。';
+  } else if (PILOT && town.data.scenic) {
+    $('townsum').textContent = `海岸や山道を走る試験コースです。交差点のない片側1車線の道を ${courseKm} km 走ります。`;
   } else if (PILOT && HILLS) {
     $('townsum').innerHTML = '<p>一方通行の坂道から出発します。地図をクリックすると、KeiPilot が目的地までのルートを選んで走ります。</p>';
   } else if (PILOT && real) {
@@ -215,15 +217,22 @@ async function build() {
   const sum = $('townsum');
   if (sum && !PILOT) sum.textContent = curve ? `${variant} · 交差点のない 1 本道 ${courseKm} km`
     : `${town.junctions.length} junctions · ${town.buildings.length} lots · ${town.trees.length} trees`;
+  if (town.data.scenic && sum) {
+    if (!PILOT) sum.textContent = `交差点のない片側1車線の道 · ${courseKm} km　`;
+    const drive = document.createElement('a');
+    drive.href = './drive.html?town=' + encodeURIComponent(town.data.scenic.theme);
+    drive.textContent = '自動再生で景色を見る';
+    sum.append(drive);
+  }
   if (real) {                                                                // ODbL: the map's source stays visible
     const credit = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (ODbL)';
     if (sum) sum.insertAdjacentHTML('beforeend', `<p>地図データ: ${credit}</p>`);
     const mc = $('mapcredit'); if (mc) { mc.innerHTML = `地図データ ${credit}`; mc.classList.add('on'); }
   }
-  await loadFonts();
+  if (!town.data.scenic) await loadFonts();
   const looks = { plain: [], pave: ['pavement'], detail: ['roaddeco', 'pavement'] }[ROADS];
   const base = STATION ? STATION_MODULES :
-    HILLS ? HILLS_MODULES : MODULES.concat(looks, WET ? ['wetroad'] : []);
+    town.data.scenic ? ['scenic'] : HILLS ? HILLS_MODULES : MODULES.concat(looks, WET ? ['wetroad'] : []);
   const mods = EGO || PILOT ? base.concat(['actors']) : base;            // pilot: the surrounding traffic
   if (town.data.hills?.homes) mods.push('homes');
   const list = ONLY ? mods.filter(m => ONLY.includes(m)).concat(ONLY.filter(m => !mods.includes(m))) : mods;
@@ -433,7 +442,8 @@ function wireMenus() {
     });
   }
   const rsel = $('roadsel');
-  if (rsel && PILOT && STATION) {
+  if (rsel && town.data.scenic) rsel.hidden = true;
+  else if (rsel && PILOT && STATION) {
     rsel.replaceChildren(new Option('交通量：閑散', 'quiet'), new Option('交通量：混雑', 'busy'));
     rsel.setAttribute('aria-label', '駅前の交通量');
     rsel.value = params.get('crowd') === 'busy' ? 'busy' : 'quiet';

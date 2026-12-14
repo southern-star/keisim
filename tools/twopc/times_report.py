@@ -5,7 +5,8 @@ baseline of the old model) and the waits (wait_*).
 
 The round's time is put together from the stages, not read off the clock, because the baseline runs in the
 middle on the Mac: the longer of the two collections (Mac: collect + push, 3060 PC: collect_kv) + train + pull +
-the longer of the two evaluations (Mac: eval_ks + lat, 3060 PC: eval_kv + curve).
+the longer of the two evaluations (Mac: eval_ks + lat + eval_kvmac, the KeiView suite it took over in round 17;
+3060 PC: eval_kv + curve).
 
   uv run python tools/twopc/times_report.py runs/twopc/times.tsv runs/twopc/times_gpu.tsv [--round r16p]
 """
@@ -54,7 +55,7 @@ def main():
     by = defaultdict(float)
     for (h, st), s in secs.items():
         by[st] += s
-    ev = max(by["eval_ks"] + by["lat"], by["eval_kv"] + by["curve"])
+    ev = max(by["eval_ks"] + by["lat"] + by["eval_kvmac"], by["eval_kv"] + by["curve"])
     col = max(by["collect"] + by["push"], by["collect_kv"])
     rnd = col + by["train"] + by["pull"] + ev
     print(f"round without the baseline: {hm(rnd)} = collection {hm(col)} + train {hm(by['train'])}"

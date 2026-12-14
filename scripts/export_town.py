@@ -354,6 +354,9 @@ def export_town(town: Town, walk: bool = False) -> dict:
 
     roads = [{"id": rd.id, "a": rd.a, "b": rd.b, "length": round(rd.length, 2),
               "center": r2(simplify(rd.center, LINE_EPS, False))} for rd in town.roads]
+    scenic = getattr(town, "scenic", None)
+    if scenic:  # Keep the spline samples for the terrain, shoulders and tracking camera, even on straights.
+        roads[0]["center"] = np.round(town.roads[0].center, 4).tolist()
     mixed = cfg.road_types != "uniform"
     if mixed:                    # road types: each road's cross-section (uniform towns: "cfg" below)
         for d, rd in zip(roads, town.roads):
@@ -404,7 +407,8 @@ def export_town(town: Town, walk: bool = False) -> dict:
         "buildings": buildings, "trees": trees,
         # no KeiView lots for towns that ask for none (curve courses without buildings)
         "parcels": make_parcels(town, buildings, (R, occ)) if getattr(town, "extra_lots", True) else [],
-        **({"far_town": False} if getattr(town, "parcel_reach", None) else {}),   # no far-town ring (curve courses)
+        **({"scenic": scenic} if scenic else {}),
+        **({"far_town": False} if scenic or getattr(town, "parcel_reach", None) else {}),   # no far-town ring (curve courses)
         **({"markings_yellow": [r2(simplify(p, LINE_EPS, True)) for p in town.markings_yellow]} if mixed else {}),
         **real_town_fields(town),
         **({"lane_graph": g} if (g := lane_graph(town)) is not None else {}),
@@ -423,7 +427,8 @@ def walk_data(town: Town):
     surface, a 路側帯}), Town.ped_crossings ({junction,
     phase: the signal phase that is its pedestrian green (2 at a scramble: the people's own), pts: the two kerb points,
     width, ww: the walkway at each kerb, ww_s: the zebra's s on that walkway's exported pts, away: the walking direction there that leaves the
-    junction, diagonal}) and, for towns with a lane graph, Town.lane_crossings as [lane (lane_graph id), crossing,
+    junction, diagonal; unsignalized with junction -1 and phase -1 for a zebra without signals, Town.zebras, which the
+    browser demo's people do not use yet}) and, for towns with a lane graph, Town.lane_crossings as [lane (lane_graph id), crossing,
     s0, s1, u0, u1]: the lane's stretch over a zebra and the stretch of the zebra (from pts[0]) its car covers.
     None for towns where nobody walks (no walkway)."""
     if not town.walkways:
@@ -437,7 +442,8 @@ def walk_data(town: Town):
            "crossings": [{"junction": int(c["junction"]), "phase": int(c["phase"]), "pts": r2(np.array(c["pts"])),
                           "width": round(float(c["width"]), 3), "ww": [int(v) for v in c["ww"]],
                           "ww_s": [round(float(ww_s(c, k)), 3) for k in (0, 1)], "away": [int(v) for v in c["away"]],
-                          **({"diagonal": True} if c.get("diagonal") else {})} for c in town.ped_crossings]}
+                          **({"diagonal": True} if c.get("diagonal") else {}),
+                          **({"unsignalized": True} if c.get("unsignalized") else {})} for c in town.ped_crossings]}
     if town.ramps or any(rd.spec.lanes > 1 for rd in town.roads):          # as lane_graph: its lane ids
         lid = {l.id: i for i, l in enumerate(l for l in town.lanes if l.kind in ("road", "ramp", "pocket"))}
         out["lane_crossings"] = [[lid[k], int(ci), round(float(s0), 3), round(float(s1), 3), round(float(u0), 3),
@@ -454,7 +460,7 @@ def lane_graph(town: Town):
     links: [[lane, lo, hi, lo there, scale (null: siblings)]], ramps: junction and turn}), the junction connectors
     ({from, to, junction, turn, speed, pts, yields: [[connector, s here, s there]], wait: Lane.wait_s}) and the lanes
     trucks may use (Town.truck_lanes). Ids are positions in these lists. None for other towns."""
-    if not (town.ramps or any(rd.spec.lanes > 1 for rd in town.roads)):
+    if not (getattr(town, "scenic", None) or town.ramps or any(rd.spec.lanes > 1 for rd in town.roads)):
         return None
     own = [l for l in town.lanes if l.kind in ("road", "ramp", "pocket")]
     conns = [l for l in town.lanes if l.kind == "conn"]
@@ -511,12 +517,19 @@ def main():
     ap.add_argument("--style", default="classic", choices=list(TOWN_STYLES), help="town style (keisim/config.py)")
     ap.add_argument("--walk", action="store_true",
                     help="also the pedestrians' paths and zebras (\"walk\", for the browser demo's pedestrians)")
-    ap.add_argument("--curve", nargs="*", default=None, metavar="VARIANT",
+    courses = ap.add_mutually_exclusive_group()
+    courses.add_argument("--scenic", nargs="*", metavar="THEME",
+                         help="export scenic roads (keisim/scenic.py, no themes: all)")
+    courses.add_argument("--curve", nargs="*", default=None, metavar="VARIANT",
                     help="export curve test courses instead (keisim/curve_course.py: VARIANT_NAMES; no names: all of "
                          "them) as town_curve_<variant>_<version>.json")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    if args.curve is not None:
+    if args.scenic is not None:
+        from keisim.scenic import DRIVES, VERSION, scenic_town
+        jobs = [(f"scenic_{v}_{VERSION}", lambda v=v: export_town(scenic_town(v), walk=args.walk))
+                for v in args.scenic or DRIVES]
+    elif args.curve is not None:
         from keisim.curve_course import VARIANT_NAMES, curve_town
         jobs = []
         for v in args.curve or VARIANT_NAMES:

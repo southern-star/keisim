@@ -9,6 +9,7 @@ Mac mini（KeiSim 描画の収集と閉ループ評価、MPS）と RTX 3060 機�
 | `gpu_run.sh` | 3060 機 | GPU の仕事を 1 本ずつ流すラッパー。ロック `/tmp/keisim-gpu.lock` を取り、GPU のメモリーの使用が 6000 MiB 未満になるまで待ってから走らせ、GPU のメモリー不足で落ちたら空くのを待って最大 6 回まで走らせ直す |
 | `town_check.py` | Mac | OSM の箱から作った町の一方通行の本数と長さ、そのうち KeiSim が外側線を描かない道の長さ（`--res_edge none` で生活道路の外側線を消したとき）。学習用の箱を決める前の確認 |
 | `times_report.py` | どちらでも | `stage` が書いた時間の表から、段階ごとの時間と、基準線を除いた 1 周の時間を出す |
+| `compare.py` | どちらでも | 2 つの版の `evaluate.py` の結果をスイートごとに並べ、成功数とその差を出す（機械ごとのディレクトリの組で別の表。カーブのコースは `--curve`） |
 
 ## `twopc.sh` の関数
 
@@ -51,3 +52,15 @@ KeiView の組（3060 機、`KV_EXPERT`・`KV_DAGGER`）は既定で 0（作ら�
 5. 3060 機の分が終わるのを待ち、時間の表を合わせて `runs/twopc/times_r16p.txt` に、mc16 と mc17p の横ずれを並べて `runs/twopc/lat_r16p.txt` に出します。Mac の評価結果 `runs/eval/mac/` は 3060 機にも送ります。
 
 Mac の結果（`runs/eval/mac/`、MPS の fp32）と 3060 機の結果（CUDA の bf16）は混ぜて比べません。KeiSim のスイートは Mac どうし、KeiView のスイートは 3060 機どうしで mc16 と mc17p を比べます。
+
+## 17 回目の流れ（`round17.sh`、`round17_gpu.sh`）
+
+Mac で `bash docs/multicam/rounds/round17.sh 2>&1 | tee logs/round17.log` を走らせます。16p と同じく、止まったら同じコマンドで続きから走ります。題材は路上駐車と大きな交差点、mc17p → mc18p です。
+
+1. 確認: 両機が同じコミットか、Mac に `node` があるか（KeiView を 1 スイート走らせます）、mc17p の重みが両機で同じか。通ったら 3060 機で `round17_gpu.sh` を起こします。
+2. Mac で KeiSim の組を集めて 3060 機へ送ります。3060 機はその間に KeiView の mc17p の DAgger を 2 組（駐車と大きな交差点、5000 フレームずつ。`KV_PK`・`KV_BJ` で変えられ、0 で作りません）集め、全部そろったら mc18p を学習します（16p と同じ設定、新しい組は重み 2）。KeiView の収集の時間はまだ測っていないので、そのぶん周が延びます。
+3. 学習を待つ間に、Mac で mc17p の KeiView の long3c を測ります（ない場合だけ。12-11 に Mac で測った結果を `runs/eval/mac/keipilot_mc17p_hold_red_start_yh_4_1_3.5_4_0.5_0.5_10_long3c_keiview.json` に置いておくと、この約 1 時間を省けます）。
+4. mc18p を Mac で 16p と同じ KeiSim の全スイート、西大井の横ずれ、続けて KeiView の long3c（KeiSim と同時に走らせると両方 1.7 倍ほど遅くなったので、あとに順に）。3060 機は残りの KeiView のスイートとカーブのコースです。
+5. 3060 機の分を待ち、時間の表 `runs/twopc/times_r17.txt`、mc17p と mc18p の比較 `runs/twopc/compare_r17.txt`（Mac の表と 3060 機の表は別）、横ずれ `runs/twopc/lat_r17.txt` を出します。
+
+mc17p は 16p で測った結果をそのまま基準にします。16p のあと Raspberry Pi の PR（#111〜#113、#115）で `evaluate.py` のループが書き換わったので、3 の間に mc17p の parked を Mac でもう一度走らせ、16p と同じ結果かを `runs/twopc/same_r17.txt` に書きます（違っても止めません）。比べるのは同じ機械の結果どうしで、KeiView の long3c は Mac どうしです。
