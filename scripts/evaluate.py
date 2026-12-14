@@ -192,6 +192,21 @@ def view_wanted(view, rt) -> bool:
     return False
 
 
+def view_take(view, make):
+    """--view: offer the window make()'s snapshot. The window is only for watching: an error building the snapshot
+    closes it (the traceback printed once) and the route and the run go on, their results kept."""
+    t_v = time.perf_counter()
+    try:
+        view.offer(make())
+    except Exception:
+        import traceback
+        traceback.print_exc()
+        print("--view: the window's snapshot failed (above); the window is closed, the run goes on", flush=True)
+        view.closed = True
+        return
+    view.snap_ms.append((time.perf_counter() - t_v) * 1e3)
+
+
 def view_snapshot(env, obs, mp_, rt, agent, title):
     """--view: what the window shows at this tick (keisim/liveview.py), taken between two ticks: the camera, the
     expert's path (green) and the model's (magenta), the BEV, the speeds and lights, and what the link knows (the Pi's
@@ -422,9 +437,7 @@ def run_route(job):
             # so the window does not make the PC late for a tick; else a later tick takes it, at least one in
             # VIEW_MAX_GAP_S: view_wanted)
             if view is not None and not done and view_wanted(view, rt):
-                t_v = time.perf_counter()
-                view.offer(view_snapshot(env, obs, mp_, rt, agent, view_title))
-                view.snap_ms.append((time.perf_counter() - t_v) * 1e3)
+                view_take(view, lambda: view_snapshot(env, obs, mp_, rt, agent, view_title))
             if rt is not None:
                 rt.wait(t_tick)
     finally:
@@ -678,6 +691,32 @@ def realtime_summary(results):
             out[k] = {"median": round(float(np.mean([x["median"] for x in v])), 2),
                       "p95": round(float(max(x["p95"] for x in v)), 2), "max": round(float(max(x["max"] for x in v)), 2)}
     return {"realtime": out}
+
+
+def partial_path(out: str) -> str:
+    """Where a run keeps its results after each route: beside its results file, removed once that is written."""
+    return (out[:-5] if out.endswith(".json") else out) + ".partial.json"
+
+
+def results_doc(results, args, remote_info, t0, total=None):
+    """A results file's contents; total (the run's routes) marks the routes done so far, a partial file."""
+    s = summarize(results)
+    if args.agent == "remote":
+        s.update(remote_summary(results, remote_info))
+    if args.realtime:
+        s.update(realtime_summary(results))
+    doc = {"summary": s, "results": results, "args": vars(args), "time": time.time() - t0}
+    if total is not None:
+        doc["partial"] = {"done": len(results), "routes": total}
+    return doc
+
+
+def write_json(path, doc):
+    """Write path whole or not at all (a run stopped mid-write keeps the file it had)."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path + ".tmp", "w") as f:
+        json.dump(doc, f, indent=1)
+    os.replace(path + ".tmp", path)
 
 
 def summarize(results):
@@ -1178,6 +1217,11 @@ def main():
          **({"act_delay": args.act_delay} if args.act_delay else {}),
          **({"realtime": True} if args.realtime else {}),
          **({"view": args.view} if args.view else {})}
+    out = args.out or (f"runs/eval/{args.osm_town}/{tag}{suffix}.json" if args.osm_town
+                       else f"runs/eval/{tag}_{args.suite}{suffix}.json")
+    # the routes done so far, rewritten after each: a run that stops (an error, the launcher's stop, a crash) keeps them
+    partial = partial_path(out)
+    print("each route saved to", partial, flush=True)
     t0 = time.time()
     ctx = mp.get_context("spawn")
     with ctx.Pool(args.workers) as pool:
@@ -1186,17 +1230,15 @@ def main():
             results.append(m)
             print(f"town {m['town']} ep {m['episode']}: {m['status']:>20} DS={m['DS']:.2f} RC={m['RC']:.2f} "
                   f"inf={[i['type'] for i in m['infractions']]} ({m['wall']:.0f}s)", flush=True)
-    s = summarize(results)
-    if args.agent == "remote":
-        s.update(remote_summary(results, remote_info))
-    if args.realtime:
-        s.update(realtime_summary(results))
-    print(json.dumps(s, indent=1))
-    out = args.out or (f"runs/eval/{args.osm_town}/{tag}{suffix}.json" if args.osm_town
-                       else f"runs/eval/{tag}_{args.suite}{suffix}.json")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    with open(out, "w") as f:
-        json.dump({"summary": s, "results": results, "args": vars(args), "time": time.time() - t0}, f, indent=1)
+            try:
+                write_json(partial, results_doc(results, args, remote_info, t0, total=len(jobs)))
+            except Exception as ex:                     # never the run's end: the results stay in memory
+                print(f"could not save the routes so far to {partial}: {ex!r}", flush=True)
+    doc = results_doc(results, args, remote_info, t0)
+    print(json.dumps(doc["summary"], indent=1))
+    write_json(out, doc)
+    if os.path.exists(partial):
+        os.remove(partial)
     print("saved", out, f"({time.time() - t0:.0f}s)")
 
 

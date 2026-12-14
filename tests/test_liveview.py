@@ -70,3 +70,44 @@ def test_real_time_view_draws_at_least_every_gap():
     assert not ev.view_wanted(late, Clock(0.005)) and late.forced == 0   # no time, shown lately: wait
     starved = View(True, ev.VIEW_MAX_GAP_S + 0.1)
     assert ev.view_wanted(starved, Clock(-0.010)) and starved.forced == 1
+
+
+def test_the_lights_text_knows_the_right_arrow_and_never_fails():
+    """Mc's light head has a fifth class, keipilot.data.TL_ARROW (4): a lit right arrow. The text beside the window's
+    camera (and the videos') once indexed TL_NAMES with it and ended a whole run (bigjunction_bk8)."""
+    from keipilot.data import N_TL_VISIBLE, TL_ARROW
+    from keisim.viz import TL_LABELS, info_lines
+    assert len(TL_LABELS) == N_TL_VISIBLE and TL_LABELS[TL_ARROW] == "right arrow"
+    lines = info_lines(5.0, 6.0, 0, tl_pred=TL_ARROW, tl_gt=2)
+    assert ("light (model): right arrow", (80, 230, 160)) in lines
+    assert info_lines(5.0, 6.0, 0, tl_pred=7, tl_gt=-1)[3][0] == "light (model): class 7"
+    f = view_frame(None, _snap(lines=lines, tl_probs=np.array([0.1, 0.1, 0.1, 0.1, 0.6])))
+    assert f.shape == (480, 960, 3)
+
+
+def test_a_failing_snapshot_closes_the_window_not_the_run(capsys):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("evaluate_take", os.path.join(ROOT, "scripts", "evaluate.py"))
+    ev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ev)
+
+    class View:
+        closed = False
+
+        def __init__(self):
+            self.offered, self.snap_ms = [], []
+
+        def offer(self, snap):
+            self.offered.append(snap)
+
+    v = View()
+    ev.view_take(v, lambda: {"ok": 1})
+    assert v.offered == [{"ok": 1}] and len(v.snap_ms) == 1 and not v.closed
+
+    def broken():
+        return ["red"][4]
+
+    ev.view_take(v, broken)                                       # no exception: the route goes on
+    assert v.closed and len(v.offered) == 1 and len(v.snap_ms) == 1
+    out = capsys.readouterr()
+    assert "IndexError" in out.err and "the run goes on" in out.out

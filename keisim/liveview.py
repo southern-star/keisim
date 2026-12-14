@@ -15,8 +15,7 @@ import time
 import cv2
 import numpy as np
 
-from .config import TL_NAMES
-from .viz import TL_COL, compose_dashboard, text_block
+from .viz import TL_LABELS, compose_dashboard, text_block, tl_label
 
 
 class LiveView:
@@ -110,12 +109,12 @@ def view_frame(cam, snap):
         side = np.full((160, 320, 3), 28, np.uint8)
         p = snap.get("tl_probs")
         if p is not None:                   # the model's light head, as bars
-            names = list(TL_NAMES) + ["red, right ok"]          # five classes: a red with a right arrow
+            names = TL_LABELS                                   # four classes, or five: a lit right arrow
             for i, v in enumerate(np.asarray(p, float)[:len(names)]):
                 y = 10 + i * 30
                 cv2.putText(side, names[i], (8, y + 13), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1,
                             cv2.LINE_AA)
-                cv2.rectangle(side, (120, y), (120 + int(190 * v), y + 16), TL_COL[i if i < len(TL_COL) else 0], -1)
+                cv2.rectangle(side, (120, y), (120 + int(190 * v), y + 16), tl_label(i)[1], -1)
     f = compose_dashboard(snap["rgb"], snap["bev"], side, snap["lines"], cam=cam, pose=snap["pose"],
                           paths=snap["paths"], title=snap.get("title"))
     if snap.get("badge"):                   # the time and the realtime state, at the foot of the camera view

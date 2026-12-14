@@ -282,13 +282,17 @@ def choice_display(raw: str, labels: dict) -> str:
 
 ROUTE_LINE = re.compile(r"^town (\S+) ep (\d+):\s+(\S+)")
 SAVED_LINE = re.compile(r"^saved (.+?) \(\d+s\)$")
+PARTIAL_LINE = re.compile(r"^each route saved to (.+)$")      # evaluate.py's results so far, after each route
 
 
 def summarize(path: str) -> list[str]:
     """The lines of a results file's summary worth reading at a glance."""
-    s = json.load(open(path, encoding="utf-8"))["summary"]
+    doc = json.load(open(path, encoding="utf-8"))
+    s = doc["summary"]
     st = s.get("status", {})
-    out = [f"完走 {st.get('success', 0)} / {s.get('routes')}  DS {s.get('DS', 0):.3f}  IS {s.get('IS', 0):.3f}  "
+    part = doc.get("partial")
+    out = [f"途中までの結果（{part['done']} / {part['routes']} ルート）: {path}"] if part else []
+    out += [f"完走 {st.get('success', 0)} / {s.get('routes')}  DS {s.get('DS', 0):.3f}  IS {s.get('IS', 0):.3f}  "
            f"{s.get('km', 0):.1f} km  平均 {s.get('avg_speed_kmh', 0):.1f} km/h"]
     other = {k: v for k, v in st.items() if k != "success"}
     if other:
@@ -692,7 +696,7 @@ def main():
             self.log.delete("1.0", "end")
             self.log.configure(state="disabled")
             self.summary.configure(text="")
-            self.done, self.total, self.saved = 0, total, None
+            self.done, self.total, self.saved, self.partial = 0, total, None, None
             self.t_route, self.last_route, self.hint = time.time(), "", ""
             self.progress.configure(maximum=max(total, 1), value=0)
             self.job, self.job_kind = Job(cmd, child_env()), kind
@@ -770,6 +774,9 @@ def main():
                     m = SAVED_LINE.match(line)
                     if m:
                         self.saved = m.group(1)
+                    m = PARTIAL_LINE.match(line)
+                    if m:
+                        self.partial = m.group(1)
             except queue.Empty:
                 pass
             self.root.after(100, self._poll)
@@ -780,19 +787,27 @@ def main():
             self.job = None
             self._buttons()
             if job.stopped:
-                self.status.configure(text="止めました（evaluate.py は最後に結果を書くので、結果のファイルはありません）")
+                self.status.configure(text="止めました")
+                self._show(self.partial, "終わったルートはありません（結果のファイルなし）")
             elif rc:
                 self.status.configure(text=f"エラーで終わりました（終了コード {rc}）: 出力を見てください")
+                self._show(self.partial, "")
             elif kind == "check":
                 self.status.configure(text="接続確認が終わりました: 出力を見てください")
             else:
                 self.status.configure(text=f"終わりました: {self.saved}")
-                if self.saved:
-                    try:
-                        path = self.saved if os.path.isabs(self.saved) else os.path.join(ROOT, self.saved)
-                        self.summary.configure(text="\n".join(summarize(path)))
-                    except (OSError, ValueError, KeyError, TypeError) as ex:
-                        self.summary.configure(text=f"結果を読めませんでした: {ex}")
+                self._show(self.saved, "")
+
+        def _show(self, saved, none):
+            """The summary of a results file (or the routes done so far); none: the text when there is no file."""
+            path = saved and (saved if os.path.isabs(saved) else os.path.join(ROOT, saved))
+            if not path or not os.path.exists(path):
+                self.summary.configure(text=none)
+                return
+            try:
+                self.summary.configure(text="\n".join(summarize(path)))
+            except (OSError, ValueError, KeyError, TypeError) as ex:
+                self.summary.configure(text=f"結果を読めませんでした: {ex}")
 
         def close(self):
             if self.job and self.job.running():
