@@ -298,6 +298,8 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   const T = ctx.town;
   const lanes = buildLanes(T.data);
   const nav = createNavigator(T.data, lanes);
+  const entry = params.get('stationRoute') === 'entry' && T.data.station?.entry;
+  const entryLane = entry && lanes.find(l => l.id === entry.lane);
   // surrounding traffic (src/traffic.js): on by default, off with ?traffic=0 or the HUD button / T (the choice is
   // remembered in this browser); ?cars=N cars; ?bikes=N bicycles per road km (src/bicycles.js; none without it);
   // ?parked=N parked cars per km of the kerbs they may stand at (src/parked.js; none without it; they go with the cars);
@@ -320,7 +322,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   const TRAFFIC_KEY = 'keipilot.traffic';
   let stored = null;
   try { stored = localStorage.getItem(TRAFFIC_KEY); } catch (e) { /* storage blocked: default on */ }
-  let trafficOn = (params.get('traffic') ?? (stationTraffic ? '1' : stored)) !== '0';
+  let trafficOn = (params.get('traffic') ?? stored) !== '0';
   const want = params.get('ep');                            // force 'wasm' or 'webgpu'
   // ?ort=node_modules/onnxruntime-web/dist/: onnxruntime-web from this site instead of the CDN (offline tests,
   // tools/pilot_check.mjs --ort); a relative path only, never another origin
@@ -427,7 +429,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   // lane graph towns with ramps: start before one (keisim route.ramp_route), unless ?ramp=-1
   const rampStart = nav.ramps && Number(params.get('ramp') ?? 0) >= 0 ? Number(params.get('ramp') ?? 0) : null;
   function reset(why) {
-    const p = nav.start(rampStart);
+    const p = entryLane ? nav.reset(entryLane, entry.s) : nav.start(rampStart);
     Object.assign(car, { x: p.x, y: p.y, yaw: p.yaw, v: 0, steer: 0 });
     plan = null; action = [0, 0, 1]; tick = 0; acc = 0; stillT = 0; gen++; standM = STAND_CAP;
     speedCtl.reset(); safety.reset();
@@ -444,7 +446,8 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   let picked = null;
   function goTo(xy, again = false) {
     const over = () => { if (!goTo(xy, true)) flash('目的地を通り過ぎました'); };
-    if (!nav.setGoal(xy, () => flash('目的地に着きました'), { stop: useRoute, onOvershoot: over })) {
+    const onArrive = () => flash(!useRoute && T.data.station ? '目的地点を通過しました' : '目的地に着きました');
+    if (!nav.setGoal(xy, onArrive, { stop: useRoute, onOvershoot: over })) {
       if (!again) flash('そこへ行ける道がありません');
       return false;
     }

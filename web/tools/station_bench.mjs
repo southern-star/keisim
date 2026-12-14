@@ -3,6 +3,8 @@
 // --frames dir saves lossless busy checkpoints. --replay dir reuses their clock, camera and actor poses.
 // --tree path/to/web runs the same measurement code against another version of the viewer.
 // --realtime --baseline-tree path/to/old/web compares busy drives against a checkout with the same model.
+// --realtime --entry checks the stop line and left turn on the separate south approach.
+// --unbatched --frames DIR records reference frames on the current road geometry.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -15,6 +17,9 @@ const args = process.argv.slice(2);
 const option = (name) => args.includes(name) ? args[args.indexOf(name) + 1] : null;
 const inference = option('--ep') ?? 'wasm';
 assert(['webgpu','wasm'].includes(inference), '--ep must be webgpu or wasm');
+assert(!args.includes('--entry') || (args.includes('--realtime') && !option('--baseline-tree')),
+  '--entry needs --realtime and a viewer with the south approach');
+assert(!args.includes('--unbatched') || !args.includes('--realtime'), '--unbatched is a checkpoint measurement');
 const tree = option('--tree');
 const modelFile = tree ? path.resolve(tree, 'models/keipilot_mc.onnx') : new URL('../models/keipilot_mc.onnx', import.meta.url);
 const modelSHA256 = createHash('sha256').update(fs.readFileSync(modelFile)).digest('hex');
@@ -83,12 +88,14 @@ async function measureCheckpoints() {
       }));
       const address = 'http://127.0.0.1:' + server.address().port;
       const query = new URLSearchParams({ town:'station', crowd, traffic:'1', ep:inference, ort:'node_modules/onnxruntime-web/dist/', q:'medium' });
+      if (args.includes('--unbatched')) query.set('crowdBatch', '0');
       await page.goto(address + '/?' + query, {waitUntil:'domcontentloaded'});
       await page.waitForFunction(() => window.__pilotRun || window.__errors?.length, {timeout:120000});
       const initial = await page.evaluate(() => {
         if (window.__errors.length) throw Error(JSON.stringify(window.__errors));
         const gl = window.__ctx.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
-        return { backend: window.__pilot.backend, gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+        return { backend: window.__pilot.backend, crowdBatched: Boolean(window.__ctx.batchCrowd),
+          gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
           buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight], start:window.__pilot.state().car,
           s:window.__pilot.state().s, goal:window.__pilot.picked(), distance:window.__pilot.state().goal.left };
       });
@@ -136,20 +143,21 @@ async function measureCheckpoints() {
           }
         }
         if (!state.goal || state.goal.reached) {
-          assert(distance >= initial.distance - 4, 'goal cleared early');
+          assert(!state.goal && distance >= initial.distance - .01 && state.car.x >= initial.goal[0] &&
+            Math.abs(state.car.y - initial.goal[1]) <= 3, 'goal cleared before the frontage marker');
           run.finish = state;
           break;
         }
         if (tick % 100 === 0) console.log(crowd, 'simulation',state.simTime.toFixed(1),'s',distance.toFixed(1),'m');
       }
-      assert(run.finish, 'did not arrive within 90 simulated seconds');
+      assert(run.finish, 'did not pass the frontage within 90 simulated seconds');
       assert.equal(run.checkpoints.length, checkpoints.length);
       assert(modelDrawMs.length > 0);
       run.modelDrawMs = median(modelDrawMs);
       run.modelSamples = modelDrawMs.length;
       assert.deepEqual(await page.evaluate(() => window.__errors), []);
       assert.deepEqual(errors, []);
-      console.log(crowd, 'arrived', run.finish.simTime, 's');
+      console.log(crowd, 'passed frontage', run.finish.simTime, 's');
     } finally { await page.close(); }
   }
   const [quiet, busy] = result.runs;
@@ -173,11 +181,20 @@ try {
       await new Promise(resolve => baselineServer.listen(0, '127.0.0.1', resolve));
     }
     const baseline = baselineServer ? 'http://127.0.0.1:' + baselineServer.address().port : null;
-    result.runs = await realtimeRuns(browser, 'http://127.0.0.1:' + server.address().port, inference, baseline);
+    result.route = args.includes('--entry') ? 'entry' : 'short';
+    result.runs = await realtimeRuns(browser, 'http://127.0.0.1:' + server.address().port, inference, baseline, args.includes('--entry'));
   } else {
     await measureCheckpoints();
   }
   if (option('--out')) fs.writeFileSync(option('--out'), JSON.stringify(result,null,2) + '\n');
+  if (result.route === 'entry') {
+    for (const run of result.runs) {
+      const t = run.proofOfTraffic;
+      assert(run.entry.stoppedBeforeLine && run.entry.merged && run.passedFrontage && !run.resets &&
+        t.contacts === 0 && t.peds.contacts === 0 && t.bikes.contacts === 0,
+        `${run.crowd}: south approach did not complete a stop, merge and contact-free passage`);
+    }
+  }
 } finally {
   await browser.close();
   if (baselineServer?.listening) { baselineServer.closeAllConnections(); baselineServer.close(); }

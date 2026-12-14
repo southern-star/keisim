@@ -13,7 +13,8 @@ def station_town():
     # Clockwise loop. Road 0 comes round the western planter to the station frontage.
     nodes = [(-52, 0), (28, 24), (28, -24), (0, -24), (-28, -24),
              (0, -68), (-64, -68), (-64, -110), (0, -110), (64, -110), (64, -68)]
-    loop = RoadSpec("residential", 4.0, .85, 2.6, 25 / 3.6, edge="classic", oneway=True)
+    # Give cyclists room outside the edge line, including through the western bend.
+    loop = RoadSpec("residential", 4.0, 1.55, 2.6, 25 / 3.6, edge="classic", oneway=True)
     street = RoadSpec("residential", 3.1, .55, 1.9, 30 / 3.6)
 
     def arc(cx, start, end):
@@ -36,7 +37,8 @@ def station_town():
     town.trees += [dict(x=x, y=0., trunk_h=2.6, r=2.55, ch=3.) for x in (-21,-10,10,21)]
     data = export_town(town, walk=True)
     # The normal navigator starts a quarter of the way along the longest lane (road 0).
-    data["station"] = {"goal": [24, 24], "quiet": {"cars": 3, "walkers": 3, "bikes": 3},
+    data["station"] = {"goal": [24, 24], "entry": {"lane": 6, "s": 2.0},
+                       "quiet": {"cars": 3, "walkers": 3, "bikes": 3},
                        "busy": {"cars": 22, "walkers": 40, "bikes": 30}}
     data["far_town"] = False
     return data

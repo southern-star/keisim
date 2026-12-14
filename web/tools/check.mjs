@@ -102,6 +102,25 @@ if (town.data.hills) {
   }
 }
 log(`town ${seed}: ${town.data.summary}  (surface grid ${town.grid.ok ? 'rasterised' : 'stubbed: no canvas in node'})`);
+if (town.data.station) {
+  const { default: assert } = await import('node:assert/strict');
+  const { createNavigator, buildLanes } = await imp('src/nav.js');
+  const lanes = buildLanes(town.data), nav = createNavigator(town.data, lanes);
+  const { entry, goal } = town.data.station;
+  const west = nav.start();
+  const westLane = nav.planner.snap([west.x, west.y])[0].lane;
+  assert.equal(nav.setGoal(goal).lane, westLane.id);
+  assert(Math.abs(nav.goalInfo().left - 64.76) < .01);
+  const south = lanes.find(lane => lane.id === entry.lane);
+  nav.reset(south, entry.s);
+  nav.setGoal(goal);
+  const decision = nav.nextDecision();
+  assert.equal(decision.lane.id, south.id);
+  assert.equal(decision.turn, 'left');
+  assert.equal(decision.junction, 3);
+  assert(town.stopSigns.some(sign => sign.lane === south.id));
+  assert(Math.abs(nav.goalInfo().left - 184.51) < .01);
+}
 if (town.data.scenic) {
   const { default: assert } = await import('node:assert/strict');
   const { createNavigator, buildLanes } = await imp('src/nav.js');
