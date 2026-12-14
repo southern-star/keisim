@@ -35,6 +35,11 @@ TOMARE_CHAR_W, TOMARE_SPACE = 0.72, 0.12   # m: width of each of its three chara
 ZEBRA_MID, ZEBRA_HALF = 2.5, 1.7
 ZEBRA_KERB = 0.3         # m: people wait at least this far beyond the road edge (Town.ped_crossings' kerb points)
 PED_RED, PED_GREEN, PED_FLASH = 0, 1, 2      # Junction.ped_signal
+# zebras without signals along a road (Town.from_graph zebras): the stop line this far before the stripes, the two
+# ◇ (横断歩道または自転車横断帯あり) this far before them, and the ◇'s length, width and line width
+ZEBRA_STOP_BACK = 2.0
+ZEBRA_DIAMONDS = (30.0, 50.0)
+ZEBRA_DIAMOND = (5.0, 1.5, 0.2)
 # right-turn lanes (Town._make_pockets): full width over POCKET_LEN m before the junction, after a POCKET_TAPER m taper
 # out of the inner lane; at least POCKET_MIN m, the two of a road POCKET_GAP m apart. Cars change into one from the
 # inner lane from 3 m into the taper to POCKET_SOLID m before the stop line.
@@ -403,13 +408,17 @@ class Town:
         self._build()
 
     @classmethod
-    def from_graph(cls, seed, cfg, positions, roads, signalized=(), buildings=None, name=None):
+    def from_graph(cls, seed, cfg, positions, roads, signalized=(), buildings=None, name=None, zebras=()):
         """A town from a road graph. positions: junction centres [(x, y), ...]; roads: (a, b, centre polyline,
         RoadSpec) with the polyline running from junction a's centre to junction b's (both ends are cut back by the
         junction radius here); signalized: ids of the junctions with traffic lights (only those with 3+ arms count;
         the other 3+-arm junctions are priority crossings, see _make_yields); buildings: boxes {x, y, yaw, l, w, h}
         instead of the procedural ones (those over a road or sidewalk are dropped). The random stream (seed) only
-        draws the signal timings, the trees and the building colours."""
+        draws the signal timings, the trees and the building colours.
+        zebras: (road index, arc length along its polyline) of zebras without signals along a road (信号のない横断
+        歩道): stripes, a stop line and two ◇ before them on every lane, and one of Town.ped_crossings (unsignalized:
+        True, junction -1) that people cross on whenever no car is too close to stop (TrafficConfig.crosswalks,
+        Pedestrians._update_held); the cars give way as at the zebras at signals. None: the town as before."""
         self = cls.__new__(cls)
         self._init(seed, cfg)
         if name is not None:
@@ -454,6 +463,14 @@ class Town:
         self.mirrored_turn_yield = True
         self.stop_signs = True
         self.yield_lookback = True
+        for rid, zs in zebras:
+            road = self.roads[rid]
+            zs = float(zs) - road.s_trim
+            room = ZEBRA_HALF + ZEBRA_STOP_BACK + 1.0
+            if not room < zs < road.length - room:
+                raise ValueError(f"zebra on road {rid}: {zs:.1f} m along it is within {room:.1f} m of its ends "
+                                 f"({road.length:.1f} m)")
+            self.zebras.append((int(rid), zs))
         self._build_from_graph(buildings)
         return self
 
@@ -495,6 +512,7 @@ class Town:
         self.guardrails: list[dict] = []     # ガードレール (RoadSpec.guardrail): {road, side (+1 left of a -> b), pts}
         self.ped_crossings: list[dict] = []  # the zebras at signals people can cross on (_make_ped_crossings)
         self.lane_crossings: dict = {}       # lane id -> [(crossing index, s0, s1, u0, u1)]: its stretch over a zebra
+        self.zebras: list[tuple] = []        # zebras without signals along a road (Town.from_graph): (road, s on it)
 
     # ------------------------------------------------------------------ build
     def _build(self):
@@ -1159,6 +1177,21 @@ class Town:
             w = 0.45
             return np.array([a0 - u * w / 2, a1 - u * w / 2, a1 + u * w / 2, a0 + u * w / 2])
 
+        def diamond(lane, s_c):
+            """The ◇ painted in `lane` before a zebra without signals, its centre at arc length s_c: its four sides
+            as quads (no holes, so both renderers fill them alike)."""
+            length, width, lw = ZEBRA_DIAMOND
+            p = lane.poly.interp(s_c)
+            h = float(lane.poly.heading(s_c))
+            u, n = unit(h), unit(h + math.pi / 2)
+            tips = [p + u * length / 2, p + n * width / 2, p - u * length / 2, p - n * width / 2]
+            quads = []
+            for a, b in zip(tips, tips[1:] + tips[:1]):
+                e = (b - a) / np.hypot(*(b - a))
+                q = np.array([-e[1], e[0]]) * lw / 2
+                quads.append(np.array([a - q, b - q, b + q, a + q]))
+            return quads
+
         def tomare_text(lane, s_line, lane_width):
             """The 止まれ painted before a stop line: its three characters side by side across the lane (left to
             right as the driver reads them), stretched along it, row 0 of the glyphs at the far end. Rectangles
@@ -1281,6 +1314,27 @@ class Town:
                 while k + 0.45 <= hw - 0.3:
                     self.crosswalks.append(strip(cc, k + 0.225, 0.45))
                     k += 0.9
+            # zebras without signals along the road (Town.from_graph zebras): the stripes, and for the lanes of both
+            # directions a stop line ZEBRA_STOP_BACK before them and a ◇ ZEBRA_DIAMONDS before them (where the road
+            # is long enough)
+            for zr, zs in self.zebras:
+                if zr != road.id:
+                    continue
+                cc = road.poly.interp(np.linspace(zs - ZEBRA_HALF, zs + ZEBRA_HALF, 5))
+                k = -hw + 0.5
+                while k + 0.45 <= hw - 0.3:
+                    self.crosswalks.append(strip(cc, k + 0.225, 0.45))
+                    k += 0.9
+                for lids, sgn in ((road.lanes_ab, -1.0), (road.lanes_ba, 1.0)):
+                    for n_l, lid in enumerate(lids):
+                        lane = self.lanes[lid]
+                        near = np.array(road.poly.interp1(zs + sgn * ZEBRA_HALF))      # the stripes' near edge
+                        s_near = float(lane.poly.project(near)[0])
+                        if lane.lane_index == 0 and s_near - ZEBRA_STOP_BACK > 1.0:
+                            self.markings.append(stop_line(lane, s_near - ZEBRA_STOP_BACK, rs))
+                        for back in ZEBRA_DIAMONDS:
+                            if s_near - back > ZEBRA_DIAMOND[0]:
+                                self.markings.extend(diamond(lane, s_near - back))
 
         for rp in self.ramps:
             self._ramp_markings(rp, strip, mw)
@@ -1857,6 +1911,49 @@ class Town:
         for J in self.junctions:
             if J.scramble:
                 self._make_diagonals(J)
+        # zebras without signals along a road (Town.from_graph zebras), after the others (whose indices stay): no
+        # junction, arm or phase (-1); pos: the middle of the zebra; away: people walk on either way
+        for rid, zs in self.zebras:
+            road = self.roads[rid]
+            rs = road.spec
+            ww = rs.walkway()
+            if ww is None:
+                continue
+            c = np.array(road.poly.interp1(zs))
+            h = road.poly.heading1(zs)
+            n, t = np.array([-math.sin(h), math.cos(h)]), np.array([math.cos(h), math.sin(h)])
+            kerb = max(ww[0], rs.half_width + ZEBRA_KERB)
+            ends = []
+            for sgn in (1.0, -1.0):
+                best = None
+                for i in by_side.get((road.id, sgn), []):
+                    w = self.walkways[i]
+                    ws, _ = w["poly"].project(c + n * sgn * ww[0])
+                    p = np.array(w["poly"].interp1(ws))
+                    miss = float(np.hypot(*(p - (c + n * sgn * ww[0]))))
+                    if miss < 0.5 and abs(float((p - c) @ t)) < 0.5 and (best is None or miss < best[2]):
+                        best = (i, ws, miss, p if kerb == ww[0] else c + n * sgn * kerb)
+                if best is None:
+                    break
+                ends.append(best)
+            if len(ends) < 2:
+                continue
+            p0, p1 = ends[0][3], ends[1][3]
+            width = float(np.hypot(*(p1 - p0)))
+            d = (p1 - p0) / width
+            ci = len(self.ped_crossings)
+            self.ped_crossings.append({"junction": -1, "road": road.id, "end": None, "arm": -1, "phase": -1,
+                                       "unsignalized": True, "pos": c, "pts": (p0, p1), "dir": d, "width": width,
+                                       "ww": (ends[0][0], ends[1][0]), "ww_s": (ends[0][1], ends[1][1]),
+                                       "away": (1.0, 1.0)})
+            for lid in list(road.lanes_ab) + list(road.lanes_ba):
+                lane = self.lanes[lid]
+                sx, _ = lane.poly.project(c)
+                q = np.array(lane.poly.interp1(sx))
+                u = float((q - p0) @ d)
+                half = lane.width / 2 + 0.3
+                self.lane_crossings.setdefault(lid, []).append(
+                    (ci, float(sx - ZEBRA_HALF), float(sx + ZEBRA_HALF), u - half, u + half))
 
     def _make_diagonals(self, J):
         """The two diagonal zebras of scramble junction J (with all four of its zebras): from the corner between arms

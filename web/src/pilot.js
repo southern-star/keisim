@@ -330,8 +330,8 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   const mc = params.get('pilot') === 'mc';                  // the multi-camera demo
   // Resolve ReconView before choosing the model: Hills needs no depth weights even with ?recon=model.
   let reconMode = ['oracle', 'model'].includes(params.get('recon')) ? params.get('recon') : null;
-  if (reconMode && T.data.hills) {
-    console.warn('[pilot] ?recon is not available on Hills: it assumes level ground');
+  if (reconMode && T.hasGrade) {
+    console.warn('[pilot] ?recon is not available on graded roads: it assumes level ground');
     reconMode = null;
   }
   const bytes = await fetchModel(params.get('model') || (mc ? (reconMode === 'model' ? 'models/keipilot_mc_depth.onnx' : 'models/keipilot_mc.onnx') : 'models/keipilot.onnx'),
@@ -500,7 +500,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   // Tilting each face about its own right axis would leave seams in the panorama.
   const east = new THREE.Vector3(1, 0, 0);
   function alignWithRoad(z) {
-    if (T.data.hills) {
+    if (T.hasGrade) {
       camera.position.y += T.elevation(z);
       camera.rotateOnWorldAxis(east, T.gradeAngle(z));
     }

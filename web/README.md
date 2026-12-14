@@ -58,6 +58,9 @@ node tools/nav_check.mjs --towns town_yoimachi --n 25
 node tools/neon_check.mjs
 ```
 
+海岸の断崖、針葉樹の森、雪の峠、赤い砂漠、湖畔の砂利道、夕暮れの岬を走るには、[Scenic Drives の使い方](../docs/scenic.md)をご覧ください。
+町メニューから道路を開けるほか、`drive.html` では追走・車載・俯瞰・サイドの4視点で自動再生できます。
+
 ## 仕組み
 
 ```

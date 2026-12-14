@@ -3170,3 +3170,98 @@ def test_corridor_mid_breaks_two_waits_for_each_other_beside_a_cars_front():
     pd.vel[:] = 1.3                                             # a person walking on: not waiting for the car
     _, g, o = run(np.full(2, np.inf), pd, c)
     assert g[0] < 0 and o[0] == -2
+
+
+def test_zebra_without_signals():
+    """A zebra without signals between junctions (Town.from_graph(zebras=...)): its paint (stripes, a stop line per
+    direction, two ◇ before it), its crossing and the lanes' stretches of it; none without the option. People at it
+    wait only for a car that could not stop for them any more (Pedestrians._too_close), and with people and cars
+    about the expert and the other cars give way there: nobody is hit, no `crosswalk` infraction."""
+    from keisim.config import TrafficConfig
+    from keisim.realworld import town_config
+    from keisim.roadnet import RoadSpec
+    from keisim.traffic import CW_FREE_BRAKE, CW_FREE_MARGIN, CW_FREE_REACT, Pedestrians
+
+    def build(zebras=()):
+        spec = RoadSpec("residential", 3.1, 0.55, 1.9, 30 / 3.6)
+        nodes = [(0, 0), (140, 0), (140, 90), (0, 90)]
+        roads = [(a, b, np.array([nodes[a], nodes[b]], float), spec) for a, b in [(0, 1), (1, 2), (2, 3), (3, 0)]]
+        return Town.from_graph(4720, town_config(), nodes, roads, name="zebra_test", zebras=zebras)
+
+    plain, town = build(), build([(0, 70.0)])
+    assert not plain.zebras and not plain.ped_crossings and not plain.crosswalks and not plain.lane_crossings
+    assert len(town.lanes) == len(plain.lanes) and len(town.walkways) == len(plain.walkways)
+    (c,) = town.ped_crossings
+    road = town.roads[0]
+    assert c["unsignalized"] and c["junction"] == -1 and c["road"] == 0 and np.allclose(c["pos"], (70.0, 0.0))
+    assert c["width"] > 2 * road.spec.half_width and abs(np.hypot(*(c["pts"][1] - c["pts"][0])) - c["width"]) < 1e-6
+    spans = []
+    for lid in list(road.lanes_ab) + list(road.lanes_ba):
+        ((ci, s0, s1, u0, u1),) = town.lane_crossings[lid]
+        assert ci == 0 and 0.0 < s0 < s1 < town.lanes[lid].length and 0.0 < u0 < u1 < c["width"]
+        spans.append((u0, u1))
+    assert len(spans) == 2 and abs(spans[0][0] - spans[1][0]) > 2.0             # each direction its own half
+    assert len(town.crosswalks) >= 5                                            # the stripes
+    assert len(town.markings) - len(plain.markings) == 2 * (1 + 2 * 4)          # per direction: a stop line, two ◇
+    for s in (3.0, 137.0):                                                      # no room for it beside a junction
+        try:
+            build([(0, s)])
+            raise AssertionError(s)
+        except ValueError:
+            pass
+
+    # the people: they step off unless a car is coming that could not stop for them
+    cfg = TrafficConfig()
+    cfg.crosswalks, cfg.crosswalk_spawn = 1.0, 0.0
+    pd = Pedestrians(town, cfg, np.random.default_rng(0), 2)
+    lane = town.lanes[road.lanes_ab[0]]
+    s0 = town.lane_crossings[lane.id][0][1]
+
+    def wait(d, v, back=False):         # person 0 at the kerb for 4 s, a car at v m/s d m short of the zebra
+        pd.mode[:] = pd.WALK
+        pd.cw[:] = -1
+        pd._start_wait(0, 0, 0, there=True)
+        xy = np.array([lane.poly.interp1(s0 - d)])
+        yaw = np.array([lane.poly.heading1(s0 - d) + (np.pi if back else 0.0)])
+        for _ in range(80):
+            pd.step(0.05, xy, np.array([float(v)]), yaw, t=0.0)
+        return pd.mode[0]
+    v = 25 / 3.6
+    need = v * CW_FREE_REACT + v * v / (2 * CW_FREE_BRAKE) + CW_FREE_MARGIN     # 22 m at 25 km/h
+    assert 20.0 < need < 24.0
+    assert wait(need - 2.0, v) == pd.WAIT               # too close to stop: they let it pass
+    assert wait(need + 3.0, v) == pd.CROSS              # it can stop: they go
+    assert wait(5.0, 0.0) == pd.CROSS                   # a car standing before the zebra
+    assert wait(need - 2.0, v, back=True) == pd.CROSS   # a car driving away from it
+
+    # a drive with people and cars
+    ecfg = EnvConfig()
+    ecfg.town = town.cfg
+    ecfg.traffic.box_rule = ecfg.traffic.release_hidden = True
+    ecfg.traffic.crosswalks, ecfg.traffic.crosswalk_spawn = 1.0, 3.0
+    ecfg.traffic.max_vehicles, ecfg.traffic.max_peds = 8, 0
+    ecfg.render_rgb = ecfg.render_seg = False
+    env = KeiEnv(ecfg)
+    env.reset(town, episode_seed=1, route_length=600, render=False)
+    w = env.world
+    pd, tr = w.peds, w.traffic
+    seen = {"set_off": 0, "held": 0, "on": 0, "gap": 9.0}
+    done, k = False, 0
+    while not done and k < 2000:
+        prev = pd.mode.copy()
+        _, _, done, info = env.step(env.expert_action())
+        k += 1
+        on = (pd.mode == pd.CROSS) & (pd.cw >= 0)
+        seen["set_off"] += int(((prev == pd.WAIT) & (pd.mode == pd.CROSS)).sum())
+        seen["held"] += int(((pd.mode == pd.WAIT) & pd.cw_held).sum())
+        seen["on"] += int(on.sum())
+        if on.any() and tr.n:
+            cxy, cr, own = tr.circles()
+            mv = tr.v[own] > 0.5
+            if mv.any():                                # the moving cars' bodies to the people on the stripes
+                d = np.hypot(*(cxy[mv][:, None] - pd.xy[on][None]).transpose(2, 0, 1)) - cr[mv][:, None]
+                seen["gap"] = min(seen["gap"], float(d.min()))
+    assert env.metrics()["status"] == "success" and len(env.route.crossings) >= 2
+    assert seen["set_off"] >= 5 and seen["on"] > 0 and seen["held"] > 0, seen
+    assert seen["gap"] > 1.0, seen
+    assert not [i for i in info["infractions"] if i["type"] in ("pedestrian", "crosswalk")], info["infractions"]
