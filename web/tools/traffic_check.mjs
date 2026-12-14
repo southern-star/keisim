@@ -8,6 +8,7 @@
 //                                [--ego 0] [--rseed 12345] [--quiet]   (rseed: the ego's route)
 //                                [--why]   (each new contact: where the two cars are on their routes)
 //                                [--bikes 8]   (bicycles, riders per road km: src/bicycles.js; adds their numbers)
+//                                [--walkers 40]   (override the town's usual pedestrian count)
 //                                [--parked 4]  (parked cars per km of kerb: src/parked.js; adds the passes, convoys and
 //                                               contacts with them; the stand-in ego passes them when it is the first
 //                                               behind one and nobody comes the other way within 70 m, else it waits)
@@ -40,6 +41,7 @@ const roadKm = lanes.reduce((a, l) => a + l.len, 0) / 1000;
 const count = Number(args.cars) || Math.min(40, Math.round(roadKm * 12));
 const nBikes = Number(args.bikes || 0), nParked = Number(args.parked || 0);
 const traffic = createTraffic(data, lanes, { count, seed: Number(args.seed || 7), bikes: nBikes, ...(nParked ? { parked: nParked } : {}),
+  walkerCount: args.walkers === undefined ? undefined : Number(args.walkers),
   sweep: args.sweep !== '0', axles: args.axles !== '0', boxFix: args.boxfix !== '0', bikeDefer: args.bikedefer !== '0' });
 
 const DT = 0.05;
@@ -232,6 +234,9 @@ if (nParked) {
     `${useEgo ? `, the stand-in ego went out round ${egoPasses}` : ''}`);
 }
 const stuck = traffic.cars.filter((c) => c.stuck > 60);
+if (args.walkers !== undefined) {
+  console.log(`pedestrians ${traffic.peds}: ${traffic.carPedContacts} car contacts (${traffic.carPedMoving} with a moving car)`);
+}
 console.log(`standing for over 60 s now: ${stuck.length}${stuck.length ? ` (${stuck.map((c) => `car ${c.id} ${c.stuck.toFixed(0)} s`).join(', ')})` : ''}`);
 if (args.why && nParked) {                                // where they stand, from the ego (ahead, to its left)
   for (const c of stuck) {

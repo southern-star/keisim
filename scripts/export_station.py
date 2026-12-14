@@ -31,7 +31,9 @@ def station_town():
     hall = dict(x=0, y=44, yaw=0., l=68., w=15., h=8.2)
     shops = [dict(x=67., y=y, yaw=np.pi / 2, l=length, w=11., h=h)
              for y, length, h in [(-26., 17., 6.8), (-7., 17., 10.2), (11., 16., 6.2), (29., 16., 13.)]]
-    town = Town.from_graph(4710, town_config(), nodes, roads, buildings=[hall, *shops], name="station")
+    # Meter the two feeder intersections; the south entrance (3) remains stop-controlled.
+    town = Town.from_graph(4710, town_config(), nodes, roads, signalized=(5, 8),
+                           buildings=[hall, *shops], name="station")
     town.extra_lots = False
     town.trees = [dict(x=x, y=-34., trunk_h=2.6, r=2.1, ch=3.) for x in (-39,-24,-9,7,21,36)]
     town.trees += [dict(x=x, y=0., trunk_h=2.6, r=2.55, ch=3.) for x in (-21,-10,10,21)]
@@ -39,7 +41,8 @@ def station_town():
     # The normal navigator starts a quarter of the way along the longest lane (road 0).
     data["station"] = {"goal": [24, 24], "entry": {"lane": 6, "s": 2.0},
                        "quiet": {"cars": 3, "walkers": 3, "bikes": 3},
-                       "busy": {"cars": 22, "walkers": 40, "bikes": 30}}
+                       # Preserve the original 19 cars on the western rendering benchmark.
+                       "busy": {"cars": 22, "westCars": 19, "walkers": 40, "bikes": 30}}
     data["far_town"] = False
     return data
 

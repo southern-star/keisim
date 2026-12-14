@@ -246,6 +246,7 @@ def test_bundled_station_export_and_entry_stop():
         data = json.load(f)
     assert data == json.loads(json.dumps(station_town()))
     assert data["station"]["entry"]["lane"] in {sign["lane"] for sign in data["stop_signs"]}
+    assert {head["junction"] for head in data["signals"]} == {5, 8}
 
 
 def test_bundled_hills_export_unchanged():

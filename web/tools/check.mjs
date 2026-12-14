@@ -106,13 +106,14 @@ if (town.data.station) {
   const { default: assert } = await import('node:assert/strict');
   const { createNavigator, buildLanes } = await imp('src/nav.js');
   const lanes = buildLanes(town.data), nav = createNavigator(town.data, lanes);
-  const { entry, goal } = town.data.station;
+  const { entry, goal, busy } = town.data.station;
+  const { createTraffic } = await imp('src/traffic.js');
   const west = nav.start();
   const westLane = nav.planner.snap([west.x, west.y])[0].lane;
   assert.equal(nav.setGoal(goal).lane, westLane.id);
   assert(Math.abs(nav.goalInfo().left - 64.76) < .01);
   const south = lanes.find(lane => lane.id === entry.lane);
-  nav.reset(south, entry.s);
+  const southStart = nav.reset(south, entry.s);
   nav.setGoal(goal);
   const decision = nav.nextDecision();
   assert.equal(decision.lane.id, south.id);
@@ -120,6 +121,11 @@ if (town.data.station) {
   assert.equal(decision.junction, 3);
   assert(town.stopSigns.some(sign => sign.lane === south.id));
   assert(Math.abs(nav.goalInfo().left - 184.51) < .01);
+  for (const [start, count, expected] of [[west, busy.westCars, 19], [southStart, busy.cars, 21]]) {
+    const traffic = createTraffic(town.data, lanes, {count, seed:7, walkerCount:busy.walkers, bikes:busy.bikes});
+    traffic.reset({...start, v:0});
+    assert.deepEqual([traffic.n, traffic.peds, traffic.bikes], [expected, 40, 16]);
+  }
 }
 if (town.data.scenic) {
   const { default: assert } = await import('node:assert/strict');

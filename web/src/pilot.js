@@ -310,7 +310,8 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   const roadKm = lanes.reduce((a, l) => a + l.len, 0) / 1000;
   const crossArg = params.get('cross'), crossX = crossArg !== null && crossArg !== '' && Number(crossArg) >= 0 ? Math.min(Number(crossArg), 10) : null;
   const stationTraffic = T.data.station?.[params.get('crowd') === 'busy' ? 'busy' : 'quiet'];
-  const traffic = createTraffic(T.data, lanes, { count: Number(params.get('cars')) || stationTraffic?.cars || Math.min(40, Math.round(roadKm * 12)), seed: 7,
+  const stationCars = (!entryLane && stationTraffic?.westCars) || stationTraffic?.cars;
+  const traffic = createTraffic(T.data, lanes, { count: Number(params.get('cars')) || stationCars || Math.min(40, Math.round(roadKm * 12)), seed: 7,
     bikes: Math.max(0, Math.min(Number(params.get('bikes') ?? stationTraffic?.bikes) || 0, 30)),
     walkerCount: stationTraffic?.walkers,
     parked: Math.max(0, Math.min(Number(params.get('parked')) || 0, 20)), sweep: params.get('sweep') !== '0',
