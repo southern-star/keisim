@@ -285,10 +285,34 @@ function addRider(P, fit, kind, id, shirt, pants, skin) {
   }
 }
 
+function addRiderDetails(P, { sport, lt }, kind, id, cols) {
+  const s = lt / 0.51;
+  const layer = (geo) => geo.scale(s, s, s);
+  const detail = (name, col, geo) => P.add(name, col, layer(geo));
+  // Cheek and nose project past the hair. The sport glasses sit above the nose.
+  detail('faceDetail', cols[3], ball(V(0.119, 0, 0.089), 1, 0.02, 0.018, 0.023));
+  for (const side of [-1, 1]) {
+    detail('faceDetail', cols[3], ball(V(0.006, side * 0.1, 0.105), 1, 0.021, 0.013, 0.027));
+    if (sport) {
+      detail('faceDetail', C.dark, ball(V(0.004, side * 0.052, 0.237), 1, 0.065, 0.012, 0.009));
+      detail('jerseyDetail', C.white, slab(V(0.09, side * 0.087, 0.33), 0.016, 0.1, 0.039, 0.006));
+    } else {
+      detail('faceDetail', HAIR[id % HAIR.length], ball(V(0.112, side * 0.038, 0.115), 1, 0.004, 0.012, 0.004));
+    }
+  }
+  if (!sport && id % 3 === 0) {
+    detail('jerseyDetail', cols[1], ball(V(-0.075, 0, 0.409), 1, 0.085, 0.12, 0.071));  // hood
+  } else if (!sport && !(kind === 0 && id % 4 === 1)) {
+    detail('jerseyDetail', BAG[id % BAG.length], slab(V(-0.127, -0.08, 0.135), 0.104, 0.205, 0.16, 0.025));
+    detail('jerseyDetail', C.dark, tube(V(0.075, 0.116, 0.425), V(0.087, -0.125, 0.07), 0.014, 0.014, 6));
+  }
+}
+
 const _q = new THREE.Quaternion(), _e = new THREE.Euler();
 /**
  * One bicycle with its rider. cols: [frame, shirt, pants, skin] as THREE.Color; mat: a white vertex-coloured material.
- * Returns { g, fine, pose }: g faces local +Z with its origin on the ground under the middle of the bike; fine: the
+ * Returns { g, fine, clothes, pose }. The clothes meshes are for close-ups only.
+ * g faces local +Z with its origin on the ground under the middle of the bike; fine: the
  * meshes of thin wires (the caller hides them far from the camera); pose([roll, steer, crank, wheel, foot, look,
  * effort]) as Bicycles.scene gives them. A parked bike only needs the frame colour,
  * has no rider, and returns { g, fine } without a per-frame pose.
@@ -334,6 +358,8 @@ export function makeBike(ctx, mat, kind, h, cols, id, { parked = false } = {}) {
   put(torso, 'torso');
   const head = grp(torso, new THREE.Vector3(0, lt + 0.05, 0.01));
   put(head, 'head');
+  if (ctx.carDetail) addRiderDetails(P, fit, kind, id, cols);
+  const clothes = [put(torso, 'jerseyDetail'), put(head, 'faceDetail')].filter(Boolean);
   const bone = (name) => { const o = grp(rider); put(o, name); return o; };
   const side = (n, sgn) => ({ sgn, armU: bone('armU' + n), armF: bone('armF' + n), thigh: bone('thigh' + n), shin: bone('shin' + n), shoe: bone('shoe' + n),
     hip: V(hx, sgn * 0.055 * h, hz), grip: F(fit.grip[0], sgn * fit.grip[1], fit.grip[2]),
@@ -393,5 +419,5 @@ export function makeBike(ctx, mat, kind, h, cols, id, { parked = false } = {}) {
     }
   }
   pose([0, 0, 0, 0, 0, 0, 0]);
-  return { g, fine, pose };
+  return { g, fine, clothes, pose };
 }
