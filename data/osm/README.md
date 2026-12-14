@@ -11,6 +11,7 @@ Overpass API answers (`keisim/realworld.py` `fetch_osm`, the query of `overpass_
 | `osm_sapporo_e.json` | 43.088, 141.372, 43.097, 141.384 | training |
 | `osm_sapporo_s.json` | 43.079, 141.360, 43.088, 141.372 | training |
 | `osm_nishioi.json` | 35.612, 139.719, 35.623, 139.732 | 品川区 西大井・二葉 (Tokyo): one-way streets, zero-shot evaluation, also `web/towns/town_osm_nishioi.json` (fetched 2026-10-25) |
+| `osm_tky_w.json` | 35.612, 139.704, 35.623, 139.717 | 西大井の西隣 (Tokyo): the training box of round 16p (mc17p), its residential roads drawn without edge lines; not in `OSM_BOXES`, the rounds pass it as `osm_tky_w:<box>` ([round16p.sh](../../docs/multicam/rounds/round16p.sh)) (fetched 2026-12-08) |
 
 `osm_sapporo_restrictions.json` and `osm_nishioi_restrictions.json` are the turn restrictions (`type=restriction`
 relations; `keisim/realworld.py` `fetch_restrictions`) of those two boxes, fetched on 2026-11-29 for the navigation
