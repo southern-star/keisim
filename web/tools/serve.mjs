@@ -1,4 +1,4 @@
-// Minimal static server for KeiView (no dependencies).   usage: node tools/serve.mjs [port]
+// Minimal static server for KeiView (no dependencies).   usage: node tools/serve.mjs [port] [--neon]
 // When node_modules/three exists (npm install), the page's import map is pointed at it, so the
 // viewer also works offline / where cdn.jsdelivr.net is blocked.
 import http from 'node:http';
@@ -30,6 +30,9 @@ export function createServer() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const port = Number(process.argv[2] || process.env.PORT || 5174);
-  createServer().listen(port, () => console.log(`KeiView: http://localhost:${port}/?town=1000${LOCAL_THREE ? '  (three.js from node_modules)' : ''}`));
+  const neon = process.argv.includes('--neon');
+  const port = Number(process.argv.slice(2).find(arg => arg !== '--neon') || process.env.PORT || 5174);
+  const host = neon ? '127.0.0.1' : undefined;
+  createServer().listen(port, host, () => console.log(
+    `KeiView: http://${host || 'localhost'}:${port}/?town=${neon ? 'neon' : '1000'}${LOCAL_THREE ? '  (three.js from node_modules)' : ''}`));
 }

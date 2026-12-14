@@ -145,6 +145,55 @@
   #mapcredit a { color: inherit; }
   @media (pointer: coarse) { #help .desk { display: none; } }
   @media (pointer: fine) { #help .touch { display: none; } }
+  /* 夜の試験コース */
+  body.neon { --glass: #0b1026e8; --ink: #eff4ff; --navy: #8bf8ee; --muted: #d2d7f2;
+    --paper: #12182d; --line: #26e6df; --line-deep: #ff4392; background: #080e20; color-scheme: dark; }
+  body.neon #intro { background: radial-gradient(ellipse at 35% 48%, #32234c, #060c20); }
+  body.neon .stripe { background: #272943; height: 5px; }
+  body.neon .no { background: #ff3077; color: white; }
+  body.neon:not(.pilot-mode) #intro :is(.keys,#go) { display: none; }
+  body.neon:not(.pilot-mode) .board { max-width: 492px; }
+  body.neon .foot { justify-content: center; }
+  body.neon.playing #intro { display: none; }
+  body.neon #corner :is(select,#clock,button), body.neon #help {
+    border: 1px solid #f1eaff38; border-radius: 6px; box-shadow: 0 2px 8px #0003;
+    backdrop-filter: blur(14px); }
+  body.neon #corner :is(select,#clock,button) { height: 35px; box-sizing: border-box; }
+  body.neon #townsel { width: 165px; }
+  body.neon #nightPause { width: 76px; }
+  body.neon #nightMap[aria-pressed="true"] { border-color:#88fdec; color:#9affef; }
+  #districtMap { width: min(360px, 45vw); aspect-ratio:360/204; bottom:60px; left:16px;
+    border: 1px solid #cbe3ff61; border-radius:10px; overflow:hidden; background:#090f27df;
+    box-shadow:0 6px 24px #04051a77; backdrop-filter:blur(10px); }
+  #districtMap canvas { width:100%; height:100%; display:block; }
+  #districtMap button { pointer-events:auto; position:absolute; transform:translate(-50%,-50%); cursor:pointer;
+    font: bold 11px var(--sans); padding:3px 6px; border-radius:5px; white-space:nowrap;
+    border:1px solid #ffd3de88; color:#fff; background:#271631ed; }
+  #districtMap button:hover, #districtMap button:focus-visible { color:#001b25; background:#8cf8e9; }
+  @media(max-width:750px) {
+    #districtMap { bottom:118px; left:9px; width:min(315px,calc(100vw - 18px)); }
+    #districtMap button { font-size:10px; padding:3px 4px; }
+  }
+  @media(max-height:450px) { #districtMap { bottom:55px; width:265px; } }
+  body.neon #nightTour { background: #9cf7e8; color: #0b172b; font-weight: 700; }
+  body.neon #nightTour[aria-pressed="true"] { background: #ff4b83; color: white; }
+  body.neon #stats { background: #0b1026e6; color: #a9fff3; font: 600 12px monospace; padding: 9px 11px; }
+  body.neon.noui #stats { display: none; }
+  @media (max-width: 1050px) { body.neon #stats { bottom: 84px; } }
+  body.neon #help .touch { display: none; }
+  @media (pointer: coarse) { body.neon #help .touch { display: inline; } }
+  body.neon #clock { display: flex; align-items: center; gap: 8px; letter-spacing: .05em; font: bold 14px monospace; }
+  body.neon #clock::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #ff3981; box-shadow: 0 0 8px #ff3981; }
+  body.neon #help { font-size: 11px; bottom: calc(13px + env(safe-area-inset-bottom, 0px)); }
+  body.neon kbd { color: #bcfbff; background: #212945; border-color: #4d5672; }
+  body.neon #corner :is(select,button):hover { border-color: #6edfde; }
+  body.neon #cross { display: none; }
+  body.neon.locked #cross { display: block; }
+  @media (max-width: 750px) {
+    body.neon:not(.pilot-mode) #corner { top: 9px; right: 9px; max-width: calc(100vw - 18px); gap: 4px; }
+    body.neon:not(.pilot-mode) #corner :is(#clock,select,button) { font-size: 11px; padding: 5px; min-width: 0; height: 30px; max-width: 42vw; }
+    body.neon #help { font-size: 10px; padding: 5px 8px; }
+  }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   @media (max-width: 520px) { .keys { display: none; } }
 </style>
@@ -176,7 +225,7 @@
 
 <div class="hud" id="corner">
   <span id="clock">16:02</span>
-  <select id="townsel" aria-label="KeiSim town"><option value="1000">town 1000</option><option value="hills" data-mconly>KeiView Hills · 坂の住宅街</option><option value="hills2" data-mconly>KeiView Hills 2 · 暮らしの坂</option><option value="1001">town 1001</option><option value="1002">town 1002</option><option value="1003">town 1003</option><option value="1015-98782ab7">town 1015 · 二段階信号</option><option value="1018-98782ab7">town 1018 · 二段階信号</option><option value="1000-dae67d73" data-nopilot>town 1000 · 道路の種類</option><option value="2000-8c5d282b">town 2000 · 片側2車線とランプ</option><option value="2002-8c5d282b">town 2002 · 片側2車線とランプ</option><option value="3001-7eae7d60" data-mconly>town 3001 · 大きな交差点と歩行者</option><option value="3008-7eae7d60" data-mconly>town 3008 · 大きな交差点と歩行者</option><option value="osm_sapporo">札幌 · 実在の町 (OpenStreetMap)</option><option value="osm_nishioi">西大井 · 実在の町、一方通行 (OpenStreetMap)</option><optgroup label="カーブの試験コース"><option value="curve_lines_v3">カーブ · 白線あり</option><option value="curve_edge_v3">カーブ · 外側線だけ</option><option value="curve_nolines_v3">カーブ · 白線なし</option><option value="curve_nolines_guard_v3">カーブ · 白線なし・ガードレール</option><option value="curve_lines_guard_v3">カーブ · 白線・ガードレール</option><option value="curve_lines_nobld_v3">カーブ · 白線あり・建物なし</option><option value="curve_edge_nobld_v3">カーブ · 外側線だけ・建物なし</option><option value="curve_nolines_nobld_v3">カーブ · 白線なし・建物なし</option><option value="curve_nolines_guard_nobld_v3">カーブ · 白線なし・ガードレール・建物なし</option><option value="curve_lines_guard_nobld_v3">カーブ · 白線・ガードレール・建物なし</option></optgroup><optgroup label="弱点の試験コース"><option value="curve_weak_w1">弱点のカーブ · 白線なし</option><option value="curve_weak_lines_w1">弱点のカーブ · 白線あり</option></optgroup></select>
+  <select id="townsel" aria-label="KeiSim town"><option value="1000">town 1000</option><option value="neon" data-mconly>宵街 · スクランブル</option><option value="hills" data-mconly>KeiView Hills · 坂の住宅街</option><option value="hills2" data-mconly>KeiView Hills 2 · 暮らしの坂</option><option value="1001">town 1001</option><option value="1002">town 1002</option><option value="1003">town 1003</option><option value="1015-98782ab7">town 1015 · 二段階信号</option><option value="1018-98782ab7">town 1018 · 二段階信号</option><option value="1000-dae67d73" data-nopilot>town 1000 · 道路の種類</option><option value="2000-8c5d282b">town 2000 · 片側2車線とランプ</option><option value="2002-8c5d282b">town 2002 · 片側2車線とランプ</option><option value="3001-7eae7d60" data-mconly>town 3001 · 大きな交差点と歩行者</option><option value="3008-7eae7d60" data-mconly>town 3008 · 大きな交差点と歩行者</option><option value="osm_sapporo">札幌 · 実在の町 (OpenStreetMap)</option><option value="osm_nishioi">西大井 · 実在の町、一方通行 (OpenStreetMap)</option><optgroup label="カーブの試験コース"><option value="curve_lines_v3">カーブ · 白線あり</option><option value="curve_edge_v3">カーブ · 外側線だけ</option><option value="curve_nolines_v3">カーブ · 白線なし</option><option value="curve_nolines_guard_v3">カーブ · 白線なし・ガードレール</option><option value="curve_lines_guard_v3">カーブ · 白線・ガードレール</option><option value="curve_lines_nobld_v3">カーブ · 白線あり・建物なし</option><option value="curve_edge_nobld_v3">カーブ · 外側線だけ・建物なし</option><option value="curve_nolines_nobld_v3">カーブ · 白線なし・建物なし</option><option value="curve_nolines_guard_nobld_v3">カーブ · 白線なし・ガードレール・建物なし</option><option value="curve_lines_guard_nobld_v3">カーブ · 白線・ガードレール・建物なし</option></optgroup><optgroup label="弱点の試験コース"><option value="curve_weak_w1">弱点のカーブ · 白線なし</option><option value="curve_weak_lines_w1">弱点のカーブ · 白線あり</option></optgroup></select>
   <select id="roadsel" aria-label="Road detail"><option value="plain">路面: 標準</option><option value="detail">路面: 作り込み</option><option value="plain-wet">路面: 標準・雨上がり</option><option value="detail-wet">路面: 作り込み・雨上がり</option><option value="pave">路面: 舗装だけ</option><option value="pave-wet">路面: 舗装だけ・雨上がり</option></select>
   <select id="quality" aria-label="Graphics quality"><option value="high">Quality: High</option><option value="medium">Quality: Medium</option><option value="low">Quality: Low</option></select>
 </div>

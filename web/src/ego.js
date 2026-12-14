@@ -68,7 +68,8 @@ export function passObjects(scene, glassMats) {
     if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite)) return;
     const src = Array.isArray(o.material) ? o.material[0] : o.material;
     if (o.name === 'sky' || o.userData.labelSkip || !o.isMesh) { hidden.push(o); return; }
-    if (!o.userData.labelColors && src && (src.isShaderMaterial || src.isRawShaderMaterial) && !glassMats.has(src)) { hidden.push(o); return; }
+    // Solid surfaces with a custom shader (the night road) keep their geometry in both passes.
+    if (!o.userData.labelColors && !o.userData.solidSurface && src && (src.isShaderMaterial || src.isRawShaderMaterial) && !glassMats.has(src)) { hidden.push(o); return; }
     draw.push(o);
   });
   return { draw, hidden };

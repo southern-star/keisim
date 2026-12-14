@@ -312,10 +312,12 @@ export function createNavigator(data, lanes = buildLanes(data)) {
    *  metres to a destination the car stops at (setGoal stop), Infinity for none. The points end at that destination
    *  (the rest at it) once the route reaches it, else they go on along the route. */
   function routeInput() {
-    const gs = goal && goal.stop ? goalS() : null;
-    const end = gs ?? path.end, pts = [];
-    for (let k = 1; k <= ROUTE.PTS; k++) pts.push(pointAt(Math.min(seg.s + k * ROUTE.STEP, end)));
+    // On a long final lane the 250 m path may already include the stop,
+    // but pick() will not visit that lane until its far end is within range.
+    // Cap the preview at the same planned distance that we send to the model.
     const left = goal && goal.stop ? goalInfo().left : null;
+    const end = left == null ? path.end : seg.s + left, pts = [];
+    for (let k = 1; k <= ROUTE.PTS; k++) pts.push(pointAt(Math.min(seg.s + k * ROUTE.STEP, end)));
     return { pts, goalD: left == null ? Infinity : Math.max(0, left) };
   }
 

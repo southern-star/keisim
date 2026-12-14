@@ -6,6 +6,8 @@
 export const SURF = { terrain: 0, road: 1, sidewalk: 2, building: 3 };
 export const SIDEWALK_Y = 0.15;   // sidewalk slab height above the road (KeiSim itself is flat)
 export const HILLS_MODULES = ['roads', 'hills', 'signals'];
+export const NEON_TOWN = 'yoimachi';
+export const NEON_MODULES = ['roads', 'roaddeco', 'signals', 'neon'];
 
 export async function loadTown(url) {
   const res = await fetch(url);
@@ -99,7 +101,8 @@ export function prepareTown(data) {
   const T = { data, cfg, origin: data.origin, P, dirOf, rotYOf, bounds, roads, junctions, signals, stopSigns, trees, buildings };
 
   // ------------------------------------------------------------------ surface grid + distance to road
-  const grid = rasterize(T, 0.25);
+  // Bound the offscreen raster for the 2 km city. Lane geometry and paint remain vector based.
+  const grid = rasterize(T, data.yoimachi ? .5 : .25);
   T.grid = grid;
   const cell = (x, z) => {
     const c = Math.floor((x - grid.x0) / grid.res), r = Math.floor((z - grid.z0) / grid.res);

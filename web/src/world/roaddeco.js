@@ -357,8 +357,10 @@ export function build(ctx) {
   // ---------------------------------------------------------------- road surface: markings, covers, repairs
   for (const r of T.roads) {
     const narrow = r.kind === 'alley';
-    // one-way roads (real towns): one lane on the centre line, driven a -> b; laneOut is the lanes' outer edge
-    const laneC = r.oneway ? 0 : r.laneW / 2, laneOut = r.oneway ? r.laneW / 2 : r.laneW;
+    // Work inwards from the shoulder to the kerb lane (index 0). The middle
+    // of a multi-lane road may contain a median or an opposing turn pocket.
+    const laneOut = r.hw - r.shoulder;
+    const laneC = r.oneway ? 0 : laneOut - r.laneW / 2;
     for (const dir of (r.oneway ? [1] : [1, -1])) {
       const busy = [];                     // [d0, d1] distances along this lane holding lane-centre markings
       // speed numerals after the start of the road, in the lane

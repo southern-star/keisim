@@ -8,7 +8,7 @@ import { createRenderPipeline } from '../vendor/sakuragaoka/core/renderer.js';
 import { createSky } from '../vendor/sakuragaoka/core/sky.js';
 import { Player } from '../vendor/sakuragaoka/core/player.js';
 import { batchStatic } from '../vendor/sakuragaoka/core/batch2.js';
-import { HILLS_MODULES, loadTown } from './town.js';
+import { HILLS_MODULES, NEON_MODULES, NEON_TOWN, loadTown } from './town.js';
 import { installEgo, tagSemantics } from './ego.js';
 
 export const MODULES = ['ground', 'roads', 'houses', 'trees', 'signals', 'poles', 'guardrails'];
@@ -17,6 +17,7 @@ const params = new URLSearchParams(location.search);
 const SHOT = params.has('shot');
 const ONLY = params.get('only') ? params.get('only').split(',').map(s => s.trim()).filter(Boolean) : null;
 const SEED = params.get('town') || '1000';
+const NEON = SEED === 'neon';
 const isHills = (town) => town === 'hills' || town === 'hills2';
 const HILLS = isHills(SEED);
 const EGO = params.has('ego');                    // KeiSim ego-camera mode (src/ego.js)
@@ -24,7 +25,7 @@ const EGO = params.has('ego');                    // KeiSim ego-camera mode (src
 // (?roads=pave: only the kind of pavement of each road, src/world/pavement.js, without the signs and markings)
 const ROADS = ['detail', 'pave'].includes(params.get('roads')) ? params.get('roads') : 'plain';
 // wet roads after the rain (src/world/wetroad.js): opt-in with ?wet=1, works with either road look
-const WET = params.get('wet') === '1';
+const WET = NEON ? params.get('wet') !== '0' : params.get('wet') === '1';
 if (HILLS && !EGO) params.set('pilot', 'mc');   // old links can still carry ?pilot=1
 const PILOT = params.has('pilot');                // KeiPilot drives in the browser (src/pilot.js)
 const PILOT_MC = params.get('pilot') === 'mc';     // ... with the multi-camera model (two cameras, src/rig.js)
@@ -58,7 +59,7 @@ if (PILOT) {                                      // the intro board describes t
   set('#loadlabel', '読み込み中…');
 }
 const TDIR = (params.get('tdir') || 'towns').replace(/[^\w.-]/g, '');
-const TOWN_LABELS = { hills: 'KeiView Hills', hills2: 'KeiView Hills 2', osm_sapporo: '札幌', osm_nishioi: '西大井' };
+const TOWN_LABELS = { neon: '宵街', hills: 'KeiView Hills', hills2: 'KeiView Hills 2', osm_sapporo: '札幌', osm_nishioi: '西大井' };
 const $ = (id) => document.getElementById(id);
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -67,8 +68,11 @@ const QUALITY = {
   medium: { name: 'medium', pixelRatio: Math.min(devicePixelRatio, 1.0), msaa: 4, shadowMap: 2048, shadowSize: 60, petals: 0.6 },
   low: { name: 'low', pixelRatio: Math.min(devicePixelRatio, 0.75), msaa: 0, shadowMap: 2048, shadowSize: 45, petals: 0.35 },
 };
+if (NEON && !PILOT && !EGO) {
+  QUALITY.ultra = { ...QUALITY.high, name:'ultra', pixelRatio:Math.max(1.5,Math.min(devicePixelRatio,2)) };
+}
 let qName = params.get('q') || (PILOT ? 'medium' : null) || (() => { try { return localStorage.getItem('keiview.q'); } catch (e) { return null; } })() || (isTouch ? 'medium' : 'high');
-if (!QUALITY[qName]) qName = 'high';
+if (!Object.hasOwn(QUALITY, qName)) qName = 'high';
 const quality = { ...QUALITY[qName] };
 if (SHOT) quality.pixelRatio = 1;
 
@@ -95,6 +99,21 @@ ctx.carDetail = PILOT ? params.get('cardetail') !== '0' : params.get('cardetail'
                                                  // (src/world/cars.js): pilot by default, ego mode only on request (tests)
 if (params.get('cardetail') === '2') ctx.carDetail = 2;   // the lofted cars of the redesign (src/world/cars2.js): on request
 ctx.pedDetail = params.get('peddetail') === '1';          // the detailed pedestrians near the camera (src/world/people.js): on request
+if (NEON) {
+  const walk = !PILOT && !EGO;
+  ctx.neon = { wet: WET, walk, traffic: walk && params.get('traffic') !== '0', pipeline };
+  document.body.classList.add('neon');
+  if (walk) {
+    document.title = '宵街 － 五つの夜景 · KeiView';
+    document.querySelector('#intro .kana').textContent = 'YOIMACHI';
+    document.querySelector('#intro .no').textContent = 'KeiView';
+    document.querySelector('#help .desk').innerHTML = '<kbd>WASD</kbd> 移動　<kbd>Shift</kbd> 加速　<kbd>F</kbd> 飛行　<kbd>1–9 / 0</kbd> 視点　<kbd>G</kbd> 巡回　<kbd>M</kbd> 地図　<kbd>P</kbd> 停止　<kbd>H</kbd> 表示　<kbd>Esc</kbd> 解放';
+    document.querySelector('#help .touch').textContent = '左をドラッグで移動　右をドラッグで見回す';
+    ctx.mergeActors = true;
+    if (!params.has('cardetail')) ctx.carDetail = 2;
+    if (!params.has('peddetail')) ctx.pedDetail = true;
+  }
+}
 ctx.carShine = params.get('carshine') !== '0';            // the highlight band on their paint, unless ?carshine=0 (src/world/actors.js)
 ctx.carGlass = params.get('carglass') || 'clear';         // their glass: see-through 'clear' (default) or 'tint', or 'solid' as cars.js (src/world/carglass.js)
 window.__ctx = ctx; window.THREE = THREE;
@@ -117,10 +136,18 @@ function resize() {
     const k = Math.max(minBuffer.w / w, minBuffer.h / h);
     bw = Math.ceil(w * k); bh = Math.ceil(h * k);
   }
+  // Keep the 4x MSAA colour buffer within 4K on a Retina desktop.
+  let ratio = quality.pixelRatio;
+  if (qName === 'ultra' && !SHOT) {
+    const cap = Math.min(renderer.capabilities.maxTextureSize, 4096);
+    const scale = Math.min(ratio, Math.sqrt(3840 * 2160 / (bw * bh)), cap / bw, cap / bh);
+    bw = Math.floor(bw * scale); bh = Math.floor(bh * scale);
+    ratio = 1;
+  }
   renderer.setSize(bw, bh, !SHOT);
   if (bw !== w || bh !== h) { canvas.style.width = `${w}px`; canvas.style.height = `${h}px`; }
   camera.aspect = w / h; camera.updateProjectionMatrix();
-  pipeline.setSize(bw, bh, quality.pixelRatio);
+  pipeline.setSize(bw, bh, ratio);
   ctx.wires.setResolution(pipeline.size.x, pipeline.size.y);
 }
 addEventListener('resize', resize);
@@ -144,12 +171,13 @@ function setProgress(frac, label) {
   const lab = $('loadlabel'); if (lab && label) lab.textContent = label;
 }
 const LABELS = { ground: '地面', roads: '道路と歩道', hills: '坂の住宅街', homes: '庭と家並み', houses: '家並み', trees: '桜並木', signals: '信号機', poles: '電柱と電線',
-  roaddeco: '路面標示と道路の付属物', wetroad: '濡れた路面', pavement: '舗装', guardrails: 'ガードレール' };
+  neon: '宵街の五つの夜景', roaddeco: '路面標示と道路の付属物', wetroad: '濡れた路面', pavement: '舗装', guardrails: 'ガードレール' };
 
 let town = null;
 async function build() {
   setProgress(0.02, `town ${SEED} を読み込み中…`);
-  town = await loadTown(`./${TDIR}/town_${SEED}.json`);
+  const townID = NEON ? NEON_TOWN : SEED;
+  town = await loadTown(`./${TDIR}/town_${townID}.json`);
   ctx.town = town; window.__town = town;
   L.configureWorld({ play: town.play, heightAt: town.heightAt, farTown: town.farTown, farSkip: town.farSkip });
   // the curve test courses (keisim/curve_course.py): a short title, the menu's label (after ' · ') as what it is
@@ -210,6 +238,7 @@ async function build() {
   const sum = $('townsum');
   if (sum && !PILOT) sum.textContent = curve ? `${variant} · 交差点のない 1 本道 ${courseKm} km`
     : `${town.junctions.length} junctions · ${town.buildings.length} lots · ${town.trees.length} trees`;
+  if (NEON && !PILOT && sum) sum.textContent = '中央交差点　·　一番街　·　西口　·　南口　·　灯り横丁';
   if (real) {                                                                // ODbL: the map's source stays visible
     const credit = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> (ODbL)';
     if (sum) sum.insertAdjacentHTML('beforeend', `<p>地図データ: ${credit}</p>`);
@@ -217,8 +246,9 @@ async function build() {
   }
   await loadFonts();
   const looks = { plain: [], pave: ['pavement'], detail: ['roaddeco', 'pavement'] }[ROADS];
-  const base = HILLS ? HILLS_MODULES : MODULES.concat(looks, WET ? ['wetroad'] : []);
-  const mods = EGO || PILOT ? base.concat(['actors']) : base;            // pilot: the surrounding traffic
+  const base = NEON ? NEON_MODULES
+    : HILLS ? HILLS_MODULES : MODULES.concat(looks, WET ? ['wetroad'] : []);
+  const mods = EGO || PILOT || ctx.neon?.traffic ? base.concat(['actors']) : base;
   if (town.data.hills?.homes) mods.push('homes');
   const list = ONLY ? mods.filter(m => ONLY.includes(m)).concat(ONLY.filter(m => !mods.includes(m))) : mods;
   let i = 0;
@@ -245,7 +275,7 @@ async function build() {
   await new Promise(r => setTimeout(r, 0));
   const wm = ctx.wires.build(); if (wm) { wm.userData.labelSkip = true; scene.add(wm); ctx.wires.setResolution(pipeline.size.x, pipeline.size.y); }
   if (EGO) tagSemantics(ctx);
-  stats.batch = batchStatic(ctx.staticRoot, { mat: ctx.mat });
+  stats.batch = batchStatic(ctx.staticRoot, { mat: ctx.mat, ...(NEON ? {farCell:80} : {}) });
   try { renderer.compile(scene, camera); } catch (e) { console.warn(e); }
   setProgress(1, '');
 }
@@ -254,8 +284,26 @@ async function build() {
 const player = new Player(camera, canvas, ctx.physics, L.WORLD.play);
 ctx.playerObj = player;
 function applyView(v) {
+  if (NEON) {
+    stopTour();
+    player.vel.set(0,0,0);
+    player.look.dx = player.look.dy = 0;
+  }
   player.fly = !!v.fly;
   player.setPose(v.x, v.z, v.yaw, v.pitch, v.y ?? null);
+}
+function stopTour() {
+  const tour = ctx.neon?.tour;
+  if (!tour) return;
+  tour.active = false;
+  player.look.dx = player.look.dy = 0;
+  if ($('nightTour')) {
+    const views = $('nightView');
+    if (views.value === 'tour') views.selectedIndex = 0;
+    views.querySelector('[value="tour"]')?.remove();
+    $('nightTour').textContent = '街を巡る';
+    $('nightTour').setAttribute('aria-pressed','false');
+  }
 }
 function parseCam(s) {
   const v = s.split(',').map(Number);
@@ -263,10 +311,17 @@ function parseCam(s) {
   else if (v.length >= 5) player.setPose(v[0], v[2], v[3], v[4], v[1]);
 }
 window.__setCam = (x, y, z, yaw, pitch) => { if (y === null || y === undefined) player.setPose(x, z, yaw, pitch); else player.setPose(x, z, yaw, pitch, y); };
-window.__view = (i) => { const v = town.views[i]; if (v) applyView(v); return v; };
+window.__view = (i) => {
+  const v = town.views[i];
+  if (v) {
+    applyView(v);
+    if ($('nightView')) $('nightView').value = i;
+  }
+  return v;
+};
 
 // ------------------------------------------------------------------ simulation
-let simT = params.has('t') ? Number(params.get('t')) : 0;
+let simT = params.has('t') ? Number(params.get('t')) : NEON && !PILOT && !EGO ? 36 : 0;
 function stepUpdates(dt, t) {
   ctx.time = t; ctx.shared.uTime.value = t;
   ctx.shared.uGust.value = 0.5 + 0.28 * Math.sin(t * 0.37) + 0.14 * Math.sin(t * 1.13 + 1.7) + 0.08 * Math.sin(t * 2.9 + 0.4);
@@ -288,31 +343,43 @@ window.__sim = (target) => { simT = target; stepUpdates(0, simT); };
 // ------------------------------------------------------------------ HUD
 function hudTick(t) {
   const clock = $('clock');
-  if (clock) { const m = 2 + Math.floor(t / 60); clock.textContent = `16:${String(Math.min(59, m)).padStart(2, '0')}`; }
+  if (clock) { const m = 2 + Math.floor(t / 60); clock.textContent = `${NEON ? '21' : '16'}:${String(Math.min(59, m)).padStart(2, '0')}`; }
 }
 
 // ------------------------------------------------------------------ main loop
 let started = false, last = performance.now(), fpsAcc = 0, fpsN = 0, fps = 0;
-let pilot = null, manual = false;
+let pilot = null, manual = false, paused = false;
 function frame(now) {
   requestAnimationFrame(frame);
-  const real = Math.min(0.1, (now - last) / 1000); last = now;
+  const elapsed = (now - last) / 1000; last = now;
+  const real = Math.min(0.1, elapsed);
   if (manual) return;
   let dt = SHOT ? 0 : real;
   if (pilot) dt = pilot.pace(dt);                 // the town waits for a slow model (src/pilot.js)
-  simT += dt;
+  if (!paused) simT += dt;
   if (pilot) pilot.update(dt, simT);
-  else if (!SHOT) player.update(dt);
+  else if (ctx.neon?.tour?.active) {
+    const tour=ctx.neon.tour;
+    if (!paused) tour.elapsed=(tour.elapsed+dt)%tour.duration;
+    player.setPose(...tour.pose(tour.elapsed));
+  } else if (!SHOT) player.update(dt);
   ctx.physics.refreshDynamic();
-  stepUpdates(dt, simT);
+  stepUpdates(paused ? 0 : dt, simT);
   sky.update(simT, camera);
   renderer.info.reset();
   if (pilot) pilot.capture(simT, dt);             // the model's own 320x160 frame, before the main view
   pipeline.render(scene, camera, sunDir, simT);
   if (pilot) pilot.after(dt);
   if (!SHOT) hudTick(simT);
-  fpsAcc += SHOT ? 0 : real; fpsN++;
-  if (fpsAcc > 0.5) { fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; const s = $('stats'); if (s && !s.hidden) s.textContent = `${fps.toFixed(0)} fps · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1e6).toFixed(2)}M tris`; }
+  // A slow machine can drop below 10 fps. The simulation step is capped, elapsed wall time isn't.
+  fpsAcc += SHOT ? 0 : elapsed; fpsN++;
+  if (fpsAcc > 0.5) {
+    fps = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0;
+    const s = $('stats');
+    if (s && !s.hidden) s.textContent = NEON
+      ? `${fps.toFixed(1)} fps · ${pipeline.size.x} × ${pipeline.size.y} · ${(renderer.info.render.triangles / 1e6).toFixed(2)}M tris`
+      : `${fps.toFixed(0)} fps · ${renderer.info.render.calls} calls · ${(renderer.info.render.triangles / 1e6).toFixed(2)}M tris`;
+  }
   stats.fps = fps; stats.calls = renderer.info.render.calls; stats.triangles = renderer.info.render.triangles;
 }
 
@@ -337,10 +404,14 @@ async function main() {
     const lab = $('loadlabel'); if (lab) lab.textContent = String(e.message || e);
     window.__ready = true; return;
   }
+  const extraPipeline = quality => {
+    const p = createRenderPipeline(renderer, quality);
+    return ctx.neon?.configurePipeline ? ctx.neon.configurePipeline(p) : p;
+  };
   if (EGO) {
     const W = Number(params.get('w') || 320), H = Number(params.get('h') || 160);
     installEgo({ ctx, renderer, scene, camera, pipeline, sky, sunDir, W, H,
-      makePipeline: () => createRenderPipeline(renderer, quality) });   // the cameras of a rig (q.cams), one per image size
+      makePipeline: () => extraPipeline(quality) });   // the cameras of a rig (q.cams), one per image size
     try { window.__egoWarmup(); } catch (e) { console.error(e); errors.push({ module: 'ego', message: String(e && e.stack || e) }); }
     document.body.classList.add('shot');
     window.__ready = true;
@@ -352,7 +423,7 @@ async function main() {
     try {
       const { installPilot } = await import('./pilot.js');
       // the model frame gets its own pipeline at KeiSim's medium quality, like ego mode (keisim keiview_quality)
-      const modelPipeline = () => createRenderPipeline(renderer, QUALITY.medium);
+      const modelPipeline = () => extraPipeline(QUALITY.medium);
       setProgress.model = true;
       const progress = (f) => setProgress(0.45 + 0.55 * Math.min(1, f));
       pilot = await installPilot({ ctx, scene, renderer, camera, sunDir, modelPipeline, mainSize: () => pipeline.size, params, status, progress,
@@ -388,7 +459,7 @@ async function main() {
     return;
   }
   if (params.get('cam')) parseCam(params.get('cam'));
-  else if (params.get('view')) window.__view(Number(params.get('view')) - 1);
+  else if (params.get('view') && town.views[Number(params.get('view')) - 1]) window.__view(Number(params.get('view')) - 1);
   else applyView(town.views[0]);
   if (params.has('fly')) player.fly = true;
   window.__sim(simT);
@@ -400,14 +471,25 @@ async function main() {
     return;
   }
   document.body.classList.add('loaded');
-  const go = $('go'); if (go) { go.disabled = false; go.focus(); go.addEventListener('click', start); }
+  if (NEON) {
+    started = player.enabled = true;
+    document.body.classList.add('playing');
+  } else {
+    const go = $('go'); if (go) { go.disabled = false; go.focus(); go.addEventListener('click', start); }
+  }
   canvas.addEventListener('click', () => { if (started) player.requestLock(); });
   document.addEventListener('pointerlockchange', () => { document.body.classList.toggle('locked', document.pointerLockElement === canvas); });
   addEventListener('keydown', (e) => {
     if (e.code === 'Enter' && !started) start();
+    if (NEON && e.target.tagName === 'SELECT') return;
     if (!started) return;
     if (e.code === 'KeyH') document.body.classList.toggle('noui');
-    if (e.code === 'KeyR') applyView(town.views[0]);
+    if (NEON && e.code === 'KeyP' && !e.repeat) $('nightPause').click();
+    if (NEON && e.code === 'KeyG' && !e.repeat) $('nightTour')?.click();
+    if (NEON && e.code === 'KeyM' && !e.repeat) $('nightMap')?.click();
+    if (NEON && e.code === 'Digit0') window.__view(9);
+    if (ctx.neon?.tour?.active && /^(Key[WASDFEQ]|Arrow\w+|Space)$/.test(e.code)) stopTour();
+    if (e.code === 'KeyR') window.__view(0);
     if (e.code === 'Backquote') { const s = $('stats'); if (s) s.hidden = !s.hidden; }
     const m = /^Digit([1-9])$/.exec(e.code); if (m) window.__view(Number(m[1]) - 1);
   });
@@ -417,11 +499,74 @@ async function main() {
 }
 
 function wireMenus() {
+  function neonSurface(sel) {
+    sel.innerHTML = '<option value="1">路面 · 雨上がり</option><option value="0">路面 · ドライ</option>';
+    sel.value = WET ? '1' : '0';
+    sel.addEventListener('change', () => {
+      const u = new URL(location.href);
+      u.searchParams.set('wet', sel.value);
+      ctx.neon.setWet(sel.value === '1');
+      history.replaceState(null, '', u);
+      canvas.focus();
+    });
+  }
+  if (NEON && !PILOT) {
+    const views = document.createElement('select');
+    views.id = 'nightView';
+    views.setAttribute('aria-label', 'カメラの視点');
+    town.views.forEach((v,i) => views.add(new Option(((i+1)%10) + ' · ' + v.label, i)));
+    const initial = Number(params.get('view')) - 1;
+    views.selectedIndex = town.views[initial] ? initial : 0;
+    views.onchange = () => { window.__view(views.selectedIndex); canvas.focus(); };
+    const pause = document.createElement('button');
+    pause.id = 'nightPause'; pause.className = 'chip'; pause.textContent = '一時停止';
+    pause.onclick = () => {
+      paused = !paused;
+      pause.textContent = paused ? '再生' : '一時停止';
+      canvas.focus();
+    };
+    $('roadsel').before(views);
+    const tour = ctx.neon.tour;
+    if (tour) {
+      const ride = document.createElement('button');
+      ride.id='nightTour'; ride.className='chip'; ride.textContent='街を巡る';
+      ride.setAttribute('aria-pressed','false');
+      ride.onclick=()=>{
+        if (tour.active) stopTour();
+        else {
+          tour.active=true; tour.elapsed=0;
+          const option = new Option('巡回中', 'tour', false, true);
+          option.disabled = true;
+          views.add(option);
+          if (paused) pause.click();
+          player.vel.set(0,0,0); player.look.dx=player.look.dy=0;
+          ride.textContent='巡回を終了'; ride.setAttribute('aria-pressed','true');
+        }
+        canvas.focus();
+      };
+      tour.installMap($('corner'), window.__view);
+      $('corner').append(ride);
+      if (params.get('tour')==='1') ride.click();
+    }
+    $('corner').append(pause);
+    for (const [i, label] of ['高','中','低'].entries()) $('quality').options[i].text = '画質 · ' + label;
+    $('quality').add(new Option('画質 · 極', 'ultra'), 0);
+  }
   const q = $('quality');
   if (q) {
     q.value = qName;
     q.addEventListener('change', () => {
-      if (PILOT) { const u = new URL(location.href); u.searchParams.set('q', q.value); location.href = u.toString(); return; }
+      if (PILOT || NEON) {
+        const u = new URL(location.href);
+        u.searchParams.set('q', q.value);
+        if (NEON && !PILOT) {
+          const ride = ctx.neon.tour.active;
+          u.searchParams.set('tour', ride ? '1' : '0');
+          if (!ride) u.searchParams.set('view', Number($('nightView').value) + 1);
+        }
+        location.href = u.toString();
+        return;
+      }
       try { localStorage.setItem('keiview.q', q.value); } catch (e) {}
       location.reload();
     });
@@ -453,12 +598,15 @@ function wireMenus() {
     lsel.innerHTML = Object.entries(looks).map(([v, [t]]) => `<option value="${v}">見た目: ${t}</option>`).join('');
     lsel.value = Object.keys(looks).find((k) => looks[k][1] === ROADS && looks[k][2] === WET);
     if (!HILLS) rsel.after(lsel);
-    lsel.addEventListener('change', () => {
+    if (NEON) neonSurface(lsel);
+    else lsel.addEventListener('change', () => {
       const u = new URL(location.href), [, look, wet] = looks[lsel.value];
       if (look === 'plain') u.searchParams.delete('roads'); else u.searchParams.set('roads', look);
       if (wet) u.searchParams.set('wet', '1'); else u.searchParams.delete('wet');
       location.href = u.toString();
     });
+  } else if (rsel && NEON) {
+    neonSurface(rsel);
   } else if (rsel) {
     rsel.value = ROADS + (WET ? '-wet' : '');               // the road look, and the wet roads after the rain
     rsel.addEventListener('change', () => {
@@ -481,6 +629,9 @@ function wireMenus() {
     tsel.addEventListener('change', () => {
       const u = new URL(location.href);
       u.searchParams.set('town', tsel.value);
+      if (NEON || tsel.value === 'neon') {
+        for (const key of ['roads', 'wet', 'view', 'cam', 't']) u.searchParams.delete(key);
+      }
       if (PILOT_MC) u.searchParams.set('pilot', 'mc');
       if (HILLS && isHills(tsel.value)) {
         // Both streetscapes share the graph. Carry over the actual map pick,
