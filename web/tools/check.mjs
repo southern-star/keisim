@@ -55,7 +55,7 @@ const THREE = await import('three');
 const L = await imp('vendor/sakuragaoka/world/layout.js');
 const { createContext } = await imp('vendor/sakuragaoka/core/ctx.js');
 const { batchStatic } = await imp('vendor/sakuragaoka/core/batch2.js');
-const { HILLS_MODULES, prepareTown } = await imp('src/town.js');
+const { HILLS_MODULES, STATION_MODULES, prepareTown } = await imp('src/town.js');
 // module order as in src/main.js (not imported: main.js needs a real browser)
 const MODULES = JSON.parse(/export const MODULES = (\[[^\]]*\])/.exec(fs.readFileSync(path.join(root, 'src/main.js'), 'utf8'))[1].replace(/'/g, '"'));
 
@@ -102,6 +102,31 @@ if (town.data.hills) {
   }
 }
 log(`town ${seed}: ${town.data.summary}  (surface grid ${town.grid.ok ? 'rasterised' : 'stubbed: no canvas in node'})`);
+if (town.data.station) {
+  const { default: assert } = await import('node:assert/strict');
+  const { createNavigator, buildLanes } = await imp('src/nav.js');
+  const lanes = buildLanes(town.data), nav = createNavigator(town.data, lanes);
+  const { entry, goal, busy } = town.data.station;
+  const { createTraffic } = await imp('src/traffic.js');
+  const west = nav.start();
+  const westLane = nav.planner.snap([west.x, west.y])[0].lane;
+  assert.equal(nav.setGoal(goal).lane, westLane.id);
+  assert(Math.abs(nav.goalInfo().left - 64.76) < .01);
+  const south = lanes.find(lane => lane.id === entry.lane);
+  const southStart = nav.reset(south, entry.s);
+  nav.setGoal(goal);
+  const decision = nav.nextDecision();
+  assert.equal(decision.lane.id, south.id);
+  assert.equal(decision.turn, 'left');
+  assert.equal(decision.junction, 3);
+  assert(town.stopSigns.some(sign => sign.lane === south.id));
+  assert(Math.abs(nav.goalInfo().left - 184.51) < .01);
+  for (const [start, count, expected] of [[west, busy.westCars, 19], [southStart, busy.cars, 21]]) {
+    const traffic = createTraffic(town.data, lanes, {count, seed:7, walkerCount:busy.walkers, bikes:busy.bikes});
+    traffic.reset({...start, v:0});
+    assert.deepEqual([traffic.n, traffic.peds, traffic.bikes], [expected, 40, 16]);
+  }
+}
 if (town.data.scenic) {
   const { default: assert } = await import('node:assert/strict');
   const { createNavigator, buildLanes } = await imp('src/nav.js');
@@ -121,7 +146,7 @@ if (town.data.scenic) {
     assert(Math.abs(Math.tan(town.gradeAngle(z))) < .10, 'grade over 10%');
   }
 }
-const modules = town.data.scenic ? ['scenic'] : town.data.hills?.homes ? [...HILLS_MODULES, 'actors', 'homes'] : town.data.hills ? HILLS_MODULES : MODULES;
+const modules = town.data.station ? [...STATION_MODULES, 'actors'] : town.data.scenic ? ['scenic'] : town.data.hills?.homes ? [...HILLS_MODULES, 'actors', 'homes'] : town.data.hills ? HILLS_MODULES : MODULES;
 for (const name of names.length ? names : modules) {
   const before = new Set(); scene.traverse(o => before.add(o));
   const upd0 = ctx._updates.length, t0 = Date.now();

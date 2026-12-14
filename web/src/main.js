@@ -8,7 +8,7 @@ import { createRenderPipeline } from '../vendor/sakuragaoka/core/renderer.js';
 import { createSky } from '../vendor/sakuragaoka/core/sky.js';
 import { Player } from '../vendor/sakuragaoka/core/player.js';
 import { batchStatic } from '../vendor/sakuragaoka/core/batch2.js';
-import { HILLS_MODULES, loadTown } from './town.js';
+import { HILLS_MODULES, STATION_MODULES, loadTown } from './town.js';
 import { installEgo, tagSemantics } from './ego.js';
 
 export const MODULES = ['ground', 'roads', 'houses', 'trees', 'signals', 'poles', 'guardrails'];
@@ -25,7 +25,8 @@ const EGO = params.has('ego');                    // KeiSim ego-camera mode (src
 const ROADS = ['detail', 'pave'].includes(params.get('roads')) ? params.get('roads') : 'plain';
 // wet roads after the rain (src/world/wetroad.js): opt-in with ?wet=1, works with either road look
 const WET = params.get('wet') === '1';
-if (HILLS && !EGO) params.set('pilot', 'mc');   // old links can still carry ?pilot=1
+const STATION = SEED === 'station';
+if ((HILLS || STATION) && !EGO) params.set('pilot', 'mc');
 const PILOT = params.has('pilot');                // KeiPilot drives in the browser (src/pilot.js)
 const PILOT_MC = params.get('pilot') === 'mc';     // ... with the multi-camera model (two cameras, src/rig.js)
 const GALLERY = params.get('gallery');            // ?gallery=cars|people: models on a flat ground (src/gallery.js)
@@ -95,6 +96,7 @@ ctx.carDetail = PILOT ? params.get('cardetail') !== '0' : params.get('cardetail'
                                                  // (src/world/cars.js): pilot by default, ego mode only on request (tests)
 if (params.get('cardetail') === '2') ctx.carDetail = 2;   // the lofted cars of the redesign (src/world/cars2.js): on request
 ctx.pedDetail = params.get('peddetail') === '1';          // the detailed pedestrians near the camera (src/world/people.js): on request
+ctx.batchCrowd = STATION && PILOT && !params.has('recon') && params.get('crowdBatch') !== '0' && renderer.extensions.has('WEBGL_multi_draw');
 ctx.carShine = params.get('carshine') !== '0';            // the highlight band on their paint, unless ?carshine=0 (src/world/actors.js)
 ctx.carGlass = params.get('carglass') || 'clear';         // their glass: see-through 'clear' (default) or 'tint', or 'solid' as cars.js (src/world/carglass.js)
 window.__ctx = ctx; window.THREE = THREE;
@@ -160,7 +162,12 @@ async function build() {
   const name = $('townname');
   if (name) name.textContent = town.data.scenic ? variant : TOWN_LABELS[SEED] || (curve ? (SEED.startsWith('curve_weak') ? '弱点のカーブ' : 'カーブ') : SEED.split('-')[0]);   // '1015-98782ab7': settings hash
   const real = !!(town.data && town.data.attribution);                      // a real town (keisim/realworld.py)
-  if (PILOT && town.data.scenic) {
+  if (PILOT && STATION) {
+    if (name) name.textContent = '汐見駅前ロータリー';
+    $('townsum').textContent = params.get('stationRoute') === 'entry'
+      ? '南側の一時停止標識からロータリーへ左折し、駅前の乗降場前を通るルートです。'
+      : '西側のカーブから乗降場前を通る64.76 mの描画比較区間です。';
+  } else if (PILOT && town.data.scenic) {
     $('townsum').textContent = `海岸や山道を走る試験コースです。交差点のない片側1車線の道を ${courseKm} km 走ります。`;
   } else if (PILOT && HILLS) {
     $('townsum').innerHTML = '<p>一方通行の坂道から出発します。地図をクリックすると、KeiPilot が目的地までのルートを選んで走ります。</p>';
@@ -226,7 +233,8 @@ async function build() {
   }
   if (!town.data.scenic) await loadFonts();
   const looks = { plain: [], pave: ['pavement'], detail: ['roaddeco', 'pavement'] }[ROADS];
-  const base = town.data.scenic ? ['scenic'] : HILLS ? HILLS_MODULES : MODULES.concat(looks, WET ? ['wetroad'] : []);
+  const base = STATION ? STATION_MODULES :
+    town.data.scenic ? ['scenic'] : HILLS ? HILLS_MODULES : MODULES.concat(looks, WET ? ['wetroad'] : []);
   const mods = EGO || PILOT ? base.concat(['actors']) : base;            // pilot: the surrounding traffic
   if (town.data.hills?.homes) mods.push('homes');
   const list = ONLY ? mods.filter(m => ONLY.includes(m)).concat(ONLY.filter(m => !mods.includes(m))) : mods;
@@ -437,7 +445,31 @@ function wireMenus() {
   }
   const rsel = $('roadsel');
   if (rsel && town.data.scenic) rsel.hidden = true;
-  else if (rsel && PILOT) {
+  else if (rsel && PILOT && STATION) {
+    rsel.replaceChildren(new Option('交通量：閑散', 'quiet'), new Option('交通量：混雑', 'busy'));
+    rsel.setAttribute('aria-label', '駅前の交通量');
+    rsel.value = params.get('crowd') === 'busy' ? 'busy' : 'quiet';
+    const route = document.createElement('select');
+    route.setAttribute('aria-label', '駅前の走行ルート');
+    route.add(new Option('描画比較（西側）', 'short'));
+    route.add(new Option('進入検証（南側）', 'entry'));
+    route.value = params.get('stationRoute') === 'entry' ? 'entry' : 'short';
+    rsel.after(route);
+    rsel.onchange = () => {
+      const u = new URL(location.href);
+      u.searchParams.set('crowd', rsel.value);
+      for (const k of ['goal', 'cars', 'bikes', 'peds']) u.searchParams.delete(k);
+      u.searchParams.set('traffic', '1');
+      location.href = u.toString();
+    };
+    route.onchange = () => {
+      const u = new URL(location.href);
+      if (route.value === 'entry') u.searchParams.set('stationRoute', 'entry');
+      else u.searchParams.delete('stationRoute');
+      u.searchParams.delete('goal');
+      location.href = u.toString();
+    };
+  } else if (rsel && PILOT) {
     // pilot: not the detailed roads (the model knows the plain ones), but what stands or rides on them: parked cars
     // (?parked=N, src/parked.js) and bicycles (?bikes=N, src/bicycles.js). A count already in the URL is kept.
     const on = (k) => Number(params.get(k)) > 0;
@@ -491,6 +523,10 @@ function wireMenus() {
     tsel.addEventListener('change', () => {
       const u = new URL(location.href);
       u.searchParams.set('town', tsel.value);
+      if (STATION || tsel.value === 'station') u.searchParams.delete('stationRoute');
+      if (tsel.value === 'station') {
+        for (const k of ['cars', 'bikes', 'peds', 'parked']) u.searchParams.delete(k);
+      }
       if (PILOT_MC) u.searchParams.set('pilot', 'mc');
       if (HILLS && isHills(tsel.value)) {
         // Both streetscapes share the graph. Carry over the actual map pick,
@@ -499,7 +535,7 @@ function wireMenus() {
         const xy = pilot?.picked();
         if (xy) u.searchParams.set('goal', xy.join(','));
         else u.searchParams.delete('goal');
-      } else if (HILLS || isHills(tsel.value)) u.searchParams.delete('goal');
+      } else if (HILLS || isHills(tsel.value) || STATION || tsel.value === 'station') u.searchParams.delete('goal');
       location.href = u.toString();
     });
   }

@@ -27,9 +27,11 @@ export function createRenderPipeline(renderer, quality) {
     uniforms: { uFar: { value: 2000 } },
     vertexShader: /* glsl */`
       #include <common>
+      #include <batching_pars_vertex>
       #include <skinning_pars_vertex>
       varying vec3 vN; varying float vD;
       void main(){
+        #include <batching_vertex>
         #include <beginnormal_vertex>
         #include <skinbase_vertex>
         #include <skinnormal_vertex>

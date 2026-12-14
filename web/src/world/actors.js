@@ -11,6 +11,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildCar, carGlass } from './cars.js';
 import { buildCar2 } from './cars2.js';
 import { carGlass2, CAR_GLASS } from './carglass.js';
+import { crowdBatch } from './crowd_batch.js';
 
 const PARKED_FROM = 100000;                   // src/parked.js PARKED_ID: the ids of the parked cars start here
 import { makeBike, BIKE_FINE_DIST } from './bikes.js';
@@ -30,6 +31,7 @@ export function build(ctx) {
   const pedRoot = new THREE.Group(); pedRoot.name = 'pedestrians'; pedRoot.userData.sem = SEM_PED;
   const bikeRoot = new THREE.Group(); bikeRoot.name = 'bicycles';       // classes inside: the bike a vehicle, its rider a pedestrian
   root.add(carRoot, pedRoot, bikeRoot);
+  const crowd = ctx.batchCrowd ? crowdBatch(root, M) : null;
 
   const mGlass = M.toon('#4b5a76', { paint: 0.02 });
   const mTire = M.toon('#2d2d34', { paint: 0.02 });
@@ -211,6 +213,7 @@ export function build(ctx) {
    * Actors not listed this frame are hidden (callers may send only the ones near the camera).
    */
   function update(veh, ped, bike = []) {
+    let rigsChanged = false;
     for (const s of cars.values()) s.g.visible = false;
     for (const s of peds.values()) s.g.visible = false;
     for (const s of bikes.values()) s.g.visible = false;
@@ -256,6 +259,7 @@ export function build(ctx) {
         }
         peds.set(id, s);
         pedRoot.add(s.g);
+        if (!ctx.pedDetail) rigsChanged = true;
       }
       const [X, Z] = T.P([x, y]);
       s.g.position.set(X, T.heightAt(X, Z), Z);
@@ -284,6 +288,7 @@ export function build(ctx) {
         s = { ...makeBike(ctx, mBike, kind, h, cols, id), sig };
         bikes.set(id, s);
         bikeRoot.add(s.g);
+        rigsChanged = true;
       }
       const [X, Z] = T.P([x, y]);
       s.g.position.set(X, T.elevation(Z), Z);
@@ -293,6 +298,10 @@ export function build(ctx) {
       s.pose(b.slice(18, 25));
       const near = s.g.position.distanceTo(camPos) < BIKE_FINE_DIST;
       for (const m of s.fine) m.visible = near;
+    }
+    if (crowd) {
+      if (rigsChanged) crowd.rebuild(ctx.pedDetail ? [] : peds.values(), bikes.values());
+      crowd.update();
     }
   }
 
@@ -326,6 +335,7 @@ export function build(ctx) {
 
   /** Forget every actor (new episode). */
   function reset() {
+    crowd?.clear();
     for (const s of cars.values()) drop(s, carRoot);
     for (const s of peds.values()) drop(s, pedRoot);
     for (const s of bikes.values()) drop(s, bikeRoot);

@@ -238,6 +238,17 @@ def test_procedural_export_unchanged():
     assert export(1000) == ref
 
 
+def test_bundled_station_export_and_entry_stop():
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.join(root, "scripts"))
+    from export_station import station_town
+    with open(os.path.join(root, "web", "towns", "town_station.json"), encoding="utf-8") as f:
+        data = json.load(f)
+    assert data == json.loads(json.dumps(station_town()))
+    assert data["station"]["entry"]["lane"] in {sign["lane"] for sign in data["stop_signs"]}
+    assert {head["junction"] for head in data["signals"]} == {5, 8}
+
+
 def test_bundled_hills_export_unchanged():
     """The bundled web/towns/town_hills.json (KeiView Hills, ?town=hills) must equal scripts/export_hills.py's export
     (regenerate with `uv run scripts/export_hills.py`), and no two of its plots may overlap: neither the house boxes
