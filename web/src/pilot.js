@@ -22,7 +22,7 @@
 // the target lower (?overlay=swept: also the ground the car's body passes over in those 3 s; ?overlay=line: the
 // path as a line, as before the band). The geometry is src/overlay.js.
 // At the right edge, above the model's views: the controls the car is given, a steering wheel (virtual: turned as a
-// small car's would be for that steer) and bars for the throttle and the brake.
+// small car's would be for that steer), bars for the throttle and the brake, and the brake's last 20 s as a graph.
 // ?recon=oracle (multi-camera only; src/recon.js, loaded only then): a second view at the lower left, the town put
 // together in 3D from the model's two input images and their depth, drawn from behind and above the car (ReconView).
 // ?recon=model: the same from the model's own depth output (then the default model is models/keipilot_mc_depth.onnx).
@@ -82,6 +82,7 @@ const maxAccel = (v) => VEH.A_MAX * Math.max(0.25, 1 - v / 25);
 const resistance = (v) => (v > 0.05 ? 0.12 : 0) + 0.02 * v + 0.0015 * v * v;
 // the HUD's steering wheel (not KeiSim's): full steer turns it this far, 2.5 turns lock to lock as in a small car
 const WHEEL_LOCK = 450;
+const LOG_S = 20, LOG_N = Math.round(LOG_S / CONTROL_DT);     // the HUD's brake graph: the last 20 s of control steps
 
 /** keisim EgoVehicle.step: kinematic bicycle with steering lag and a simple powertrain. */
 function stepVehicle(car, [steer, throttle, brake], dt) {
@@ -425,7 +426,9 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   // steering wheel turned as a car's would be and two bars for the pedals
   const ctl = document.createElement('div');
   ctl.id = 'pilot-ctl';
-  ctl.innerHTML = `<figure class="steer" title="ステアの指示（左右とも最大 ${(VEH.MAX_STEER * 180 / Math.PI).toFixed(0)}° のタイヤ角に対する割合）。ハンドルは仮想で、最大で ${WHEEL_LOCK}° 回します">
+  ctl.innerHTML = `<figure class="graph" title="ブレーキの指示の推移（0.1 秒ごと、町の時間で直近 ${LOG_S} 秒、縦の線は 5 秒ごと）。右端が今です">
+      <canvas data-c="graph"></canvas><figcaption>ブレーキの推移 ${LOG_S} 秒<span>最大 <b data-c="brkMax">0%</b></span></figcaption></figure>
+    <div class="ctls"><figure class="steer" title="ステアの指示（左右とも最大 ${(VEH.MAX_STEER * 180 / Math.PI).toFixed(0)}° のタイヤ角に対する割合）。ハンドルは仮想で、最大で ${WHEEL_LOCK}° 回します">
       <svg viewBox="-50 -50 100 100" aria-hidden="true"><g data-c="wheel">
         <circle r="41" fill="none" stroke="#e8e9f2" stroke-width="8"/>
         <path d="M-37 4 L-11 1 M11 1 L37 4 M0 10 V37" stroke="#c9cbe0" stroke-width="8" stroke-linecap="round"/>
@@ -433,10 +436,18 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
         <rect x="-3.5" y="-46" width="7" height="10" rx="1.5" fill="#ff4fd8"/></g></svg>
       <figcaption>ステア <b data-c="steer">0%</b></figcaption></figure>
     <figure class="pedal thr" title="アクセルの指示（0〜100%）"><div class="track"><div class="fill" data-c="thrBar"></div></div><figcaption>アクセル<br><b data-c="thr">0%</b></figcaption></figure>
-    <figure class="pedal brk" title="ブレーキの指示（0〜100%、100% で ${VEH.B_MAX} m/s² の減速）"><div class="track"><div class="fill" data-c="brkBar"></div></div><figcaption>ブレーキ<br><b data-c="brk">0%</b></figcaption></figure>`;
+    <figure class="pedal brk" title="ブレーキの指示（0〜100%、100% で ${VEH.B_MAX} m/s² の減速）"><div class="track"><div class="fill" data-c="brkBar"></div></div><figcaption>ブレーキ<br><b data-c="brk">0%</b></figcaption></figure></div>`;
   document.body.appendChild(ctl);
   const ce = {};
   for (const e of ctl.querySelectorAll('[data-c]')) ce[e.dataset.c] = e;
+  // the brake command of every control step (town time), the last LOG_S s, for the panel's graph
+  const brakeLog = new Float32Array(LOG_N);
+  let logN = 0, logHead = 0, logDirty = true;
+  function logCtl() {
+    brakeLog[logHead] = action[2];
+    logHead = (logHead + 1) % LOG_N; logN = Math.min(logN + 1, LOG_N); logDirty = true;
+  }
+  const loggedBrake = () => Array.from({ length: logN }, (_, j) => brakeLog[(logHead - logN + j + LOG_N) % LOG_N]);   // oldest first
   // just above the model's views, however high the window's layout makes them
   const placeCtl = () => { ctl.style.bottom = `${Math.max(12, innerHeight - side.getBoundingClientRect().top + 10)}px`; };
   new ResizeObserver(placeCtl).observe(side);
@@ -457,6 +468,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     const p = entryLane ? nav.reset(entryLane, entry.s) : nav.start(rampStart);
     Object.assign(car, { x: p.x, y: p.y, yaw: p.yaw, v: 0, steer: 0 });
     plan = null; action = [0, 0, 1]; tick = 0; acc = 0; stillT = 0; gen++; standM = STAND_CAP;
+    logN = 0; logHead = 0; logDirty = true;
     speedCtl.reset(); safety.reset();
     if (yieldHold) yieldHold.reset();
     if (trafficOn) traffic.reset(car);
@@ -559,7 +571,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   }
 
   function physicsStep() {
-    if (tick++ % CONTROL_EVERY === 0) controlStep();
+    if (tick++ % CONTROL_EVERY === 0) { controlStep(); logCtl(); }
     stepVehicle(car, action, DT);
     if (trafficOn) traffic.step(DT, worldT, car, { s: nav.s, decision: nav.nextDecision() });
     const dev = nav.track(car.x, car.y, car.v);
@@ -1078,6 +1090,39 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     ce.steer.textContent = Math.round(100 * st) === 0 ? '0%' : `${st > 0 ? '左' : '右'} ${pct(Math.abs(st))}`;
     ce.thrBar.style.height = pct(th); ce.thr.textContent = pct(th);
     ce.brkBar.style.height = pct(br); ce.brk.textContent = pct(br);
+    drawBrakeGraph();
+  }
+
+  /** The brake command's last LOG_S s as a graph, now at the right; drawn again only after a new control step. */
+  const graph = ce.graph.getContext('2d');
+  function drawBrakeGraph() {
+    const c = ce.graph, dpr = devicePixelRatio || 1, w = Math.round(c.clientWidth * dpr), h = Math.round(c.clientHeight * dpr);
+    if (!w || !h) return;
+    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; logDirty = true; }
+    if (!logDirty) return;
+    logDirty = false;
+    const g = graph, top = 2 * dpr, bot = h - 2 * dpr, ys = (b) => bot - b * (bot - top);
+    const xs = (i) => w * (LOG_N - logN + i + 1) / LOG_N;   // the right end of step i (0: the oldest logged; the newest ends at w)
+    g.clearRect(0, 0, w, h);
+    g.lineWidth = dpr; g.strokeStyle = 'rgba(255, 255, 255, .16)';
+    g.beginPath();
+    for (const b of [0.5, 1]) { g.moveTo(0, Math.round(ys(b)) + 0.5); g.lineTo(w, Math.round(ys(b)) + 0.5); }
+    for (let k = 5; k < LOG_S; k += 5) { const x = Math.round(w * (1 - k / LOG_S)) + 0.5; g.moveTo(x, top); g.lineTo(x, bot); }
+    g.stroke();
+    g.fillStyle = 'rgba(255, 255, 255, .45)'; g.font = `${9 * dpr}px sans-serif`; g.textBaseline = 'top';
+    g.fillText('100%', 3 * dpr, ys(1) + 2 * dpr); g.fillText('50%', 3 * dpr, ys(0.5) + 2 * dpr);
+    const vals = loggedBrake();
+    ce.brkMax.textContent = `${Math.round(100 * Math.max(0, ...vals))}%`;
+    if (!vals.length) return;
+    g.beginPath();                                          // each command holds for its control step: steps, not slopes
+    g.moveTo(xs(0) - w / LOG_N, ys(0));
+    vals.forEach((b, i) => { g.lineTo(xs(i) - w / LOG_N, ys(b)); g.lineTo(xs(i), ys(b)); });
+    g.lineTo(xs(vals.length - 1), ys(0));
+    g.closePath();
+    g.fillStyle = 'rgba(255, 90, 78, .3)'; g.fill();
+    g.beginPath();
+    vals.forEach((b, i) => { if (i) g.lineTo(xs(i) - w / LOG_N, ys(b)); else g.moveTo(xs(i) - w / LOG_N, ys(b)); g.lineTo(xs(i), ys(b)); });
+    g.lineWidth = 1.5 * dpr; g.strokeStyle = '#ff5a4e'; g.lineJoin = 'round'; g.stroke();
   }
 
   /** After the main view is drawn. */
@@ -1109,6 +1154,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     overlay: (mode) => { if (OVERLAYS.includes(mode)) { overlayMode = mode; el.legend.innerHTML = LEGEND[mode]; } return overlayMode; },
     goTo,                                                   // a destination, as a click on the map (tests)
     picked: () => picked,                                   // the last destination chosen, or null once cleared
+    brakeLog: loggedBrake,                                  // the brake graph's commands, oldest first (every control step, the last 20 s)
     state: () => ({ car: { ...car }, plan, action: [...action], s: nav.s, inputs: nav.inputs(), goal: nav.goalInfo(), inferMs, nInfer, captureMs, readMs, captured, deviation, resets, t: ctx.time, standM, useStand,
       useRoute, routeIn,
       cams: K, yieldHold: !!yieldHold, holding: !!yieldHold && yieldHold.holding(), slow, pacing,
