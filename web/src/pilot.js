@@ -21,6 +21,8 @@
 // 3 s with that plan, cyan while the car drives by the model's own target speed and red while a safety layer holds
 // the target lower (?overlay=swept: also the ground the car's body passes over in those 3 s; ?overlay=line: the
 // path as a line, as before the band). The geometry is src/overlay.js.
+// At the right edge, above the model's views: the controls the car is given, a steering wheel (virtual: turned as a
+// small car's would be for that steer) and bars for the throttle and the brake.
 // ?recon=oracle (multi-camera only; src/recon.js, loaded only then): a second view at the lower left, the town put
 // together in 3D from the model's two input images and their depth, drawn from behind and above the car (ReconView).
 // ?recon=model: the same from the model's own depth output (then the default model is models/keipilot_mc_depth.onnx).
@@ -78,6 +80,8 @@ function standFeatures(m) {
 const VEH = { L: 2.7, LF: 1.35, LR: 1.35, MAX_STEER: 0.6, STEER_TAU: 0.12, A_MAX: 3.5, B_MAX: 8.0, LENGTH: 4.5, WIDTH: 1.85 };
 const maxAccel = (v) => VEH.A_MAX * Math.max(0.25, 1 - v / 25);
 const resistance = (v) => (v > 0.05 ? 0.12 : 0) + 0.02 * v + 0.0015 * v * v;
+// the HUD's steering wheel (not KeiSim's): full steer turns it this far, 2.5 turns lock to lock as in a small car
+const WHEEL_LOCK = 450;
 
 /** keisim EgoVehicle.step: kinematic bicycle with steering lag and a simple powertrain. */
 function stepVehicle(car, [steer, throttle, brake], dt) {
@@ -417,6 +421,26 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     for (const c of [...side.children].slice(K)) c.classList.add('segmentation');
   }
   document.body.appendChild(side);
+  // the controls the car is given (action: steer, throttle, brake) at the right edge, above the model's views: a
+  // steering wheel turned as a car's would be and two bars for the pedals
+  const ctl = document.createElement('div');
+  ctl.id = 'pilot-ctl';
+  ctl.innerHTML = `<figure class="steer" title="ステアの指示（左右とも最大 ${(VEH.MAX_STEER * 180 / Math.PI).toFixed(0)}° のタイヤ角に対する割合）。ハンドルは仮想で、最大で ${WHEEL_LOCK}° 回します">
+      <svg viewBox="-50 -50 100 100" aria-hidden="true"><g data-c="wheel">
+        <circle r="41" fill="none" stroke="#e8e9f2" stroke-width="8"/>
+        <path d="M-37 4 L-11 1 M11 1 L37 4 M0 10 V37" stroke="#c9cbe0" stroke-width="8" stroke-linecap="round"/>
+        <circle r="12" fill="#c9cbe0"/><circle r="5" fill="#2a2d3e"/>
+        <rect x="-3.5" y="-46" width="7" height="10" rx="1.5" fill="#ff4fd8"/></g></svg>
+      <figcaption>ステア <b data-c="steer">0%</b></figcaption></figure>
+    <figure class="pedal thr" title="アクセルの指示（0〜100%）"><div class="track"><div class="fill" data-c="thrBar"></div></div><figcaption>アクセル<br><b data-c="thr">0%</b></figcaption></figure>
+    <figure class="pedal brk" title="ブレーキの指示（0〜100%、100% で ${VEH.B_MAX} m/s² の減速）"><div class="track"><div class="fill" data-c="brkBar"></div></div><figcaption>ブレーキ<br><b data-c="brk">0%</b></figcaption></figure>`;
+  document.body.appendChild(ctl);
+  const ce = {};
+  for (const e of ctl.querySelectorAll('[data-c]')) ce[e.dataset.c] = e;
+  // just above the model's views, however high the window's layout makes them
+  const placeCtl = () => { ctl.style.bottom = `${Math.max(12, innerHeight - side.getBoundingClientRect().top + 10)}px`; };
+  new ResizeObserver(placeCtl).observe(side);
+  addEventListener('resize', placeCtl);
   const canvases = [...side.querySelectorAll('canvas')];
   const ins = canvases.slice(0, K).map((c) => { const g = c.getContext('2d'); return { g, img: g.createImageData(CAM.W, CAM.H) }; });
   const segs = canvases.slice(K).map((c) => { const g = c.getContext('2d'); return { g, img: g.createImageData(80, 40) }; });
@@ -1044,6 +1068,16 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     el.traffic.textContent = trafficOn ? `周りの車 ${traffic.n} 台${traffic.bikes ? ` · 自転車 ${traffic.bikes} 台` : ''}${traffic.peds ? ` · 歩行者 ${traffic.peds} 人` : ''}` +
       `${traffic.parked ? ` · 駐車 ${traffic.parked} 台` : ''}${hits ? ` · 接触 ${hits} 回` : ''}` +
       `${traffic.pedContacts ? ` · 人との接触 ${traffic.pedContacts} 回` : ''}` : '周りの車なし';
+    drawCtl();
+  }
+
+  /** The controls the car was last given: the wheel turned (left: anticlockwise), the pedals' bars. */
+  function drawCtl() {
+    const [st, th, br] = action, pct = (x) => `${Math.round(100 * x)}%`;
+    ce.wheel.setAttribute('transform', `rotate(${(-st * WHEEL_LOCK).toFixed(1)})`);
+    ce.steer.textContent = Math.round(100 * st) === 0 ? '0%' : `${st > 0 ? '左' : '右'} ${pct(Math.abs(st))}`;
+    ce.thrBar.style.height = pct(th); ce.thr.textContent = pct(th);
+    ce.brkBar.style.height = pct(br); ce.brk.textContent = pct(br);
   }
 
   /** After the main view is drawn. */
@@ -1075,7 +1109,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     overlay: (mode) => { if (OVERLAYS.includes(mode)) { overlayMode = mode; el.legend.innerHTML = LEGEND[mode]; } return overlayMode; },
     goTo,                                                   // a destination, as a click on the map (tests)
     picked: () => picked,                                   // the last destination chosen, or null once cleared
-    state: () => ({ car: { ...car }, plan, s: nav.s, inputs: nav.inputs(), goal: nav.goalInfo(), inferMs, nInfer, captureMs, readMs, captured, deviation, resets, t: ctx.time, standM, useStand,
+    state: () => ({ car: { ...car }, plan, action: [...action], s: nav.s, inputs: nav.inputs(), goal: nav.goalInfo(), inferMs, nInfer, captureMs, readMs, captured, deviation, resets, t: ctx.time, standM, useStand,
       useRoute, routeIn,
       cams: K, yieldHold: !!yieldHold, holding: !!yieldHold && yieldHold.holding(), slow, pacing,
       overlay: { mode: overlayMode, ...drawn },             // band: how far the car gets in 3 s (m), held by a safety layer, ms to draw
