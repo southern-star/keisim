@@ -1,7 +1,7 @@
 """keipilot/onnx_agent.py and keipilot/safety.py: KeiPilot without torch (docs/raspi.md, M1).
 
 The closed-loop parity tests need the released weights in runs/ (gh release download v0.10.0 -p keipilot.pt
--p keipilot.onnx; v0.13.0 -p keipilot_mc.pt -p keipilot_mc.onnx; or the paths in KEIPILOT_PT / KEIPILOT_ONNX /
+-p keipilot.onnx; v0.14.0 -p keipilot_mc.pt -p keipilot_mc.onnx; or the paths in KEIPILOT_PT / KEIPILOT_ONNX /
 KEIPILOT_MC_PT / KEIPILOT_MC_ONNX) and onnxruntime (uv sync --extra pi), else they skip.
 """
 import os
