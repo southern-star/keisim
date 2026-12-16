@@ -162,6 +162,9 @@ class AgentServer:
         self.episode = None
         self.seq = None                  # the seq the next act must have
         self.steps = []                  # this episode's ms.total
+        # for a display on the Pi (keipilot/telemetry.py): the act the last request was (None: another or a refused
+        # request), and a function called with the server after each reading of the temperatures
+        self.last_act, self.on_health = None, None
         self._health_t = -1e9
         # vcgencmd takes ~3 ms a call (a process each): a thread reads it every second, act only copies the latest
         self._health = self._read_health()
@@ -182,10 +185,17 @@ class AgentServer:
         while True:
             time.sleep(self.HEALTH_EVERY)
             self._health = self._read_health()
+            if self.on_health is not None:
+                self.on_health(self)
+
+    @property
+    def latest_health(self):
+        return self._health
 
     def handle(self, frames):
         t_recv = time.perf_counter()
         extra = []
+        self.last_act = None
         try:
             try:
                 head = json.loads(bytes(frames[0]))
@@ -268,6 +278,7 @@ class AgentServer:
             reply["seg"] = {"h": int(seg.shape[0]), "w": int(seg.shape[1])}
             extra = [seg.data]
         self.steps.append(ms)
+        self.last_act = {"head": head, "action": action, "p": p, "stand_m": self.agent.stand_m, "ms": ms}
         return reply, extra
 
     def op_bye(self, head, frames):
@@ -283,8 +294,10 @@ class AgentServer:
         self.steps = []
 
 
-def serve(server, bind, stop=None, poll_ms=200, ctx=None):
-    """The REP loop: server.handle on every request until stop() (or Ctrl-C). ctx: a zmq.Context (tests: inproc)."""
+def serve(server, bind, stop=None, poll_ms=200, ctx=None, after_reply=None):
+    """The REP loop: server.handle on every request until stop() (or Ctrl-C). ctx: a zmq.Context (tests: inproc).
+    after_reply(server): called once each reply has been sent, so its time is in neither ms.total nor the PC's rtt
+    (telemetry.Publisher.step; it must not raise)."""
     import zmq
     ctx = ctx or zmq.Context.instance()
     sock = ctx.socket(zmq.REP)
@@ -298,6 +311,8 @@ def serve(server, bind, stop=None, poll_ms=200, ctx=None):
             reply = server.handle([f.buffer for f in frames])
             # handle() timed ms.total up to here; the send itself is the link's
             sock.send_multipart(reply, copy=False)
+            if after_reply is not None:
+                after_reply(server)
     finally:
         sock.close()
 

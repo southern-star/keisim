@@ -589,6 +589,87 @@ Mc（drive、Pi、実時間、KeiView）の 1000:9000 で比べた（どれも�
 uv run scripts/evaluate.py --agent remote --remote tcp://192.168.50.2:5555 --rig wide_narrow --brake_hold --red_hold --start_hold --yield_hold 4 1 3.5 4 0.5 0.5 10 --renderer keiview --realtime --view --only 1000:9000
 ```
 
+## Pi の画面で見る（KeiDash）
+
+Pi につないだ画面に、KeiPilot が今どう操作しているかを全画面で出す。ハンドル、アクセルとブレーキ、速度と目標、信号の読み、ナビ、経路、安全層、処理時間。
+PC がつながっていないときは待機画面（「PC 待ち」）、サーバーが止まっているときはその旨を出す。カメラの画像は出さない。
+
+![](raspi/dash_drive.png)
+
+```
+pi_server.py --telemetry ──PUB tcp://127.0.0.1:5556──→ pi_dash.py ──http://127.0.0.1:8090/（SSE）──→ Chromium（全画面）
+  推論と PC への返事          返事を送ったあとに 1 通        最新の 1 通だけ持つ                          keipilot/dash/index.html
+```
+
+- **運転を待たせない**: テレメトリは PC に返事を送ったあとに出し、送信は待たない。受け手がいなければ捨てる。`pi_dash.py` と Chromium は別のプロセスで、
+  どちらも `SCHED_IDLE`（ほかに仕事のないコアでだけ動く）。PC との `act` の通信は変わらない。
+- どちらのポートも 127.0.0.1 だけ。LAN の機械からは見えない。
+
+### 入れる、見る、戻す
+
+`keipilot-server`（`pi_server.py` のユーザーユニット）が動いている Pi で。sudo は要らない。サーバーを再起動するので、走行中にはしない。
+
+```bash
+# Pi（keisim）
+bash deploy/pi/dash.sh on          # 今から、次の起動からも自動で
+bash deploy/pi/dash.sh status
+bash deploy/pi/dash.sh off         # 入れる前とまったく同じ設定に戻す
+systemctl --user stop keidash-kiosk        # デスクトップを使うあいだだけ画面を閉じる（start で戻る）
+journalctl --user-unit keidash --user-unit keidash-kiosk --user-unit keipilot-server -f     # この Pi では journalctl --user だと何も出ない
+```
+
+`on` がすること:
+
+| ファイル | 役目 |
+|---|---|
+| `~/.config/systemd/user/keipilot-server.service.d/10-telemetry.conf` | サーバーの起動コマンドに `--telemetry` を足す（元のユニットは書き換えない） |
+| `~/.config/systemd/user/keidash.service` | `pi_dash.py`。起動時から動く |
+| `~/.config/systemd/user/keidash-kiosk.service` | 全画面の Chromium。落ちたら開き直す |
+| `~/.config/autostart/keidash.desktop` | デスクトップが出たら上の画面を始める |
+| `~/.config/autostart-off/ai-hat-drive.desktop` | `ai-hat-drive` の全画面表示の自動起動を、中身を変えずに移したもの（画面を取り合うため）。`ai-hat-drive` のコードと設定は触らない |
+
+再起動でも確かめた: Pi の電源が入ってから触らずに待機画面が出て、PC から走らせると「走行中」に切り替わり、終わると前回の結果つきの待機画面に戻る（D5）。
+
+### PC だけで見る、記録と再生
+
+```powershell
+uv run scripts/pi_dash.py --demo                       # 見本の走行。http://127.0.0.1:8090/ を開く
+uv run scripts/pi_dash.py --replay drive.jsonl         # 記録を元の間隔で（終わると最初から）
+```
+
+```bash
+# Pi: 走行を記録する（自動起動の pi_dash.py を止めて、手で動かす）。1 分で約 0.6 MB
+systemctl --user stop keidash
+.venv-hailo/bin/python scripts/pi_dash.py --record drive.jsonl       # Ctrl+C で終わり。あとで systemctl --user start keidash
+```
+
+`?tween=0` を URL に付けると、ステップのあいだの動きの補間をやめる（描画が減る）。サーバーが CPU だけの構成なら、付けなくてもそうなる。
+
+### テレメトリの項目（`keipilot/telemetry.py`、1 通が 1 つの JSON）
+
+| 種類 | 項目 |
+|---|---|
+| どちらも | `v`（1）、`type`、`t`（Pi の時刻 [s]）、`episode` |
+| `step`（`act` に答えるたび） | `seq`、`t_sim`、`dt`、`speed` [m/s]、`command`（0 左、1 直進、2 右）、`target_point`、`steer`（−1〜1、正が左）、`throttle`、`brake`（0〜1）、`target_speed`（安全層のあと）、`target_speed_raw`（モデルのまま）、`held`（`brake` `red` `yield`: 目標を下げている安全層）、`tl`、`tl_probs`（赤、黄、青、なし、あれば赤と右矢印）、`yield_tta`、`stand_m`、`path`（10 点、前と左が正 [m]）、`ms`（`pre`、`infer`、`post`、`total`、Hailo は `head` と `tail` も） |
+| `status`（1 秒に 1 回） | `state`（`idle`、`episode`）、`model`、`backend`（`hailo`、`onnx`）、`n_cams`、`safety`、`code`、`health`（温度、`throttled`、クロック） |
+
+画面のハンドルは、操舵いっぱいで 450°（KeiView の表示と同じ）。出しているのは指令値で、車の操舵の遅れ 0.12 秒は含まない。
+
+### 影響の計測（1000:9000、実時間、KeiView、README 5 章の安全層）
+
+| 構成 | ダッシュボード | 本数 | 遅れ | Pi の `ms.total`（中央値 / p95） | 描かれるまで（中央値 / p95） |
+|---|---|---:|---|---:|---:|
+| Hailo | なし | 2 | 1 ティック 100 % | 16.1〜17.4 / 17.9〜18.0 ms | — |
+| Hailo | **あり** | 2 | 1 ティック 100 % | 16.5〜16.6 / **18.5〜18.8 ms** | 5.3〜5.6 / 19 ms |
+| CPU だけ | なし | 2 | 3 ティック 37.5〜39.0 %（残りは 2） | 132.4〜132.6 / 134.5〜134.9 ms | — |
+| CPU だけ | あり（補間あり） | 2 | 3 ティック 45.3〜45.5 % | 138.6〜138.7 / 142.7〜142.9 ms | 44 / 54〜56 ms |
+| CPU だけ | **あり（補間なし、既定）** | 2 | 3 ティック 41.8〜42.5 % | 135.6〜136.9 / 138.9〜140.4 ms | 43 / 52〜54 ms |
+| CPU だけ | あり（補間なし、毎秒 3 回） | 2 | 3 ティック 41.2〜41.7 % | 134.7〜134.9 / 138.3〜138.7 ms | 71〜72 / 187 ms |
+
+- どの走行も完走、違反なし。Hailo の構成では運転への影響は出ていない。
+- **CPU だけの構成では、少し影響が残る**（1 ステップ 3〜4 ms、3 ティックの割合が 4 ポイントほど増える）。推論が 4 コアのうち 3 コア以上を使い続けるため。成績を比べる走行では `dash.sh off` にする。
+- `SCHED_IDLE` にしないと、Hailo の構成でも p95 が 21.0〜23.2 ms に延びた（D3）。
+
 ## 分かったこと
 
 - **Pi 5 の出力は PC と同じ**: 固定観測で `path` の差 0.0002 mm（M2）。閉ループでも全ステップで 0.011 mm 以内（M3 のシャドー、約 7.5 万ステップ）。
@@ -899,3 +980,4 @@ test スイート 20 ルート（Pi、KeiView の描画、実時間、README 5 �
 - 実時間で完走しなかった 1 本は、どちらも expert も進めなかった打ち切り（CPU は 1002:9001 の歩行者、Hailo は 1004:9001 の前の車）。
 - H6（`ai-hat-drive` と同時に動かす）はやっていない（本人の判断）。共用には、両方が HailoRT のマルチプロセスのサービス経由で開く必要がある。
 - Pi を再起動すると `ai-hat-drive.service` が立ち上がり（enabled）、Hailo を取り合う。Hailo 版の `pi_server.py` は自動では立ち上がらない。
+  （その後、`ai-hat-drive.service` は無効にし、Hailo 版の `pi_server.py` はユーザーユニット `keipilot-server` として起動時に立ち上がるようにした。）

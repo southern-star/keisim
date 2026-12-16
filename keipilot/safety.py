@@ -116,14 +116,21 @@ class YieldHold:
 
 def apply_safety(p, speed, dt, command, stand_m, hold=None, red_hold=None, yield_hold=None):
     """The safety layers on a plan p (KeiPilotAgent.plan's dict), in KeiPilotAgent.act's order; p["target_speed"]
-    becomes the held target and, with any layer on, p["target_speed_raw"] keeps the model's own."""
+    becomes the held target and, with any layer on, p["target_speed_raw"] keeps the model's own. p["held"]: which
+    layers asked for less than the model did at this step (for a display; nothing here reads it)."""
+    raw = p["target_speed"]
+    held = p["held"] = {"brake": False, "red": False, "yield": False}
     if hold or red_hold or yield_hold:
-        p["target_speed_raw"] = p["target_speed"]
+        p["target_speed_raw"] = raw
     if hold:
-        p["target_speed"] = hold(p["target_speed"], speed, dt)
+        p["target_speed"] = hold(raw, speed, dt)
+        held["brake"] = bool(p["target_speed"] < raw)
     if red_hold:     # judged on the model's own target, before the brake hold capped it
-        p["target_speed"] = min(p["target_speed"], red_hold(p["target_speed_raw"], speed, p["tl_probs"], int(command)))
+        t = red_hold(raw, speed, p["tl_probs"], int(command))
+        p["target_speed"] = min(p["target_speed"], t)
+        held["red"] = bool(t < raw)
     if yield_hold:
-        p["target_speed"] = min(p["target_speed"], yield_hold(p["target_speed_raw"], speed, p["yield_tta"], dt,
-                                                              p["tl_probs"], stand_m))
+        t = yield_hold(raw, speed, p["yield_tta"], dt, p["tl_probs"], stand_m)
+        p["target_speed"] = min(p["target_speed"], t)
+        held["yield"] = bool(t < raw)
     return p
