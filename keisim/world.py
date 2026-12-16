@@ -226,7 +226,7 @@ class World:
             lat = np.abs(d[:, 0] * u[1] - d[:, 1] * u[0])
             near = (along > 20.0) & (along < 45.0) & (lat < 11.0)
             trigger = near & (self.rng.random(pd.n) < self.cfg.traffic.ego_cross_rate * dt)
-        pd.step(dt, veh_xy, veh_v, veh_yaw, trigger, t=self.t)
+        pd.step(dt, veh_xy, veh_v, veh_yaw, trigger, t=self.t, ego_i=tr.n)
         self.t += dt
 
     def _ego_left_signal(self):

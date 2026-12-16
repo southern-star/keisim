@@ -2183,6 +2183,11 @@ class Pedestrians:
         self._cw_t = None                      # crosswalk_people's cache (the time it is for)
         self._cw_lanes = None                  # zebra -> [(lane poly, s0, s1)] (_too_close; zebras without signals)
         self.riders = None                     # the sidewalk riders (World; keisim/sidewalk_bikes.py), on the zebras too
+        # crossing in the middle of a road: where they set off (walkway, s, lat) and the s they have been held up by a
+        # vehicle in front of them (CW_STALL: TrafficConfig.ped_turn_back; held_log: [t, person, by the ego])
+        self.mid_from = np.zeros((n, 3))
+        self.mid_stall = np.zeros(n)
+        self.held_log = []
         self.dart = np.zeros(n, bool)          # the children who hide and run out (add_hidden, start_dart)
         self.parked = None                     # the ParkedCars (set_parked)
         self.ww_block = None                   # 路側帯 walkway -> [(s0, s1)] beside parked cars (set_parked)
@@ -2279,7 +2284,7 @@ class Pedestrians:
     # ------------------------------------------------------------ parked cars (keisim/parked.py)
     PER_PERSON = ("w", "s", "dir", "speed", "lat", "mode", "c0", "c1", "height", "colors", "phase", "xy", "yaw",
                   "vel", "cooldown", "cw", "cw_from", "cw_wait", "cw_late", "cw_react", "corner", "cw_back",
-                  "cw_stall", "cw_retreat", "cw_skip", "cw_held", "dart")
+                  "cw_stall", "cw_retreat", "cw_skip", "cw_held", "mid_from", "mid_stall", "dart")
 
     def set_parked(self, pk):
         """Parked cars stand in the 路側帯: the people walking in it turn back where one stands (ww_block), and
@@ -2311,7 +2316,8 @@ class Pedestrians:
                "c1": to, "height": height, "colors": np.stack([shirt, PANTS[0], SKIN[1]]), "phase": 0.0, "xy": xy,
                "yaw": math.atan2(to[1] - xy[1], to[0] - xy[0]), "vel": 0.0, "cooldown": 30.0, "cw": -1,
                "cw_from": 0, "cw_wait": 0.0, "cw_late": False, "cw_react": 0.0, "corner": False, "cw_back": np.nan,
-               "cw_stall": 0.0, "cw_retreat": False, "cw_skip": False, "cw_held": False, "dart": True}
+               "cw_stall": 0.0, "cw_retreat": False, "cw_skip": False, "cw_held": False, "mid_from": np.zeros(3),
+               "mid_stall": 0.0, "dart": True}
         for name in self.PER_PERSON:
             a = getattr(self, name)
             v = np.asarray(new[name], dtype=a.dtype)
@@ -2362,9 +2368,9 @@ class Pedestrians:
         tta = along[near] / np.maximum(veh_v[near], 0.5)
         return not np.any((along[near] < 18.0) | (tta < 3.5))
 
-    def step(self, dt, veh_xy, veh_v, veh_yaw, trigger=None, t=None):
+    def step(self, dt, veh_xy, veh_v, veh_yaw, trigger=None, t=None, ego_i=None):
         """trigger: optional boolean mask of pedestrians that should try to cross now. t: the time (the pedestrian
-        lights at the zebras, TrafficConfig.crosswalks)."""
+        lights at the zebras, TrafficConfig.crosswalks). ego_i: the ego's index among the vehicles (held_log)."""
         ww = self.town.walkways
         rng = self.rng
         self.cooldown -= dt
@@ -2412,6 +2418,7 @@ class Pedestrians:
                         lat2 = rng.uniform(-0.5, 0.5) * self.lat_scale[j]
                         p2 = p2 + np.array([-math.sin(h2), math.cos(h2)]) * lat2
                         self.mode[i] = self.CROSS
+                        self.mid_from[i], self.mid_stall[i] = (self.w[i], self.s[i], self.lat[i]), 0.0
                         self.c0[i] = self.xy[i]
                         self.c1[i] = p2
                         self.w[i] = j
@@ -2436,12 +2443,20 @@ class Pedestrians:
                     rel = veh_xy - self.xy[i]
                     fwd = (rel @ d) / L
                     side = np.abs(rel[:, 0] * d[1] - rel[:, 1] * d[0]) / L
-                    if np.any((fwd > 0.0) & (fwd < 3.2) & (side < 2.6)):
+                    hit = (fwd > 0.0) & (fwd < 3.2) & (side < 2.6)
+                    if np.any(hit):
                         self.vel[i] = 0.0
                         if self.cw[i] >= 0 and not self.cw_retreat[i]:
                             self.cw_stall[i] += dt
                             if self.cw_stall[i] > CW_STALL:
                                 self._retreat(i)
+                        elif self.cw[i] < 0 and not self.dart[i]:
+                            before = self.mid_stall[i]
+                            self.mid_stall[i] += dt
+                            if before <= CW_STALL < self.mid_stall[i]:
+                                self.held_log.append([t, i, ego_i is not None and bool(hit[ego_i])])
+                                if self.cfg.ped_turn_back:
+                                    self._turn_back(i)
                         continue
                 stepl = min(L, self.speed[i] * dt)
                 self.xy[i] = self.xy[i] + d / L * stepl
@@ -2516,6 +2531,16 @@ class Pedestrians:
         self.c1[i] = start
         self.cw_from[i] = 1 - self.cw_from[i]           # now walking towards that kerb (Pedestrians.crosswalk_people)
         self.cw_retreat[i] = True
+
+    def _turn_back(self, i):
+        """Person i, held up in the middle of a road (TrafficConfig.ped_turn_back), walks back to the side they set off
+        from and on along it; held up on the way back too, they turn round again."""
+        w, s, lat = self.mid_from[i]
+        self.mid_from[i], self.mid_stall[i] = (self.w[i], self.s[i], self.lat[i]), 0.0
+        start = self.c0[i].copy()
+        self.c0[i] = self.xy[i]
+        self.c1[i] = start
+        self.w[i], self.s[i], self.lat[i] = int(w), s, lat
 
     def _back_at_kerb(self, i):
         """Person i walked back off a zebra (_retreat): they wait at that kerb again."""

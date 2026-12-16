@@ -261,6 +261,13 @@ class TrafficConfig:
     # middle of the road (Traffic._beside_waits lets one of them go). The cars' check for riders (Traffic._bike_gaps),
     # the riders' and the expert's checks are as before. Off by default: the old evaluations stay reproducible.
     corridor_mid: bool = False
+    # ped_turn_back: someone crossing in the middle of a road who is held up for traffic.CW_STALL s by a vehicle
+    # standing in front of them walks back to the side they came from, as the people on the zebras do and as the
+    # browser demo has it (web/src/pedestrians.js). Without it the two can stand for good: the person waits for the
+    # car, the car for the person (16 of mc21p's 1484 routes). Not for the children who run out (dart_out). It draws
+    # nothing random: an episode is as before until the first one turns back. Off by default: the old evaluations stay
+    # reproducible; either way Pedestrians.held_log has who was held up that long.
+    ped_turn_back: bool = False
     # Crosswalks at signals (Town.ped_crossings: the zebras at the ends of the roads of two-phase signalised junctions).
     # crosswalks: the chance that a person walking up to such an end crosses there: they wait at the kerb for the
     # pedestrian green (the green of the cars crossing that road's flow, minus ped_flash s of flashing) and walk over

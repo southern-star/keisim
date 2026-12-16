@@ -87,6 +87,8 @@ class Lane:
         self.stop_sign_s = None           # arc length of a 止まれ stop line (minor road before a priority crossing)
         self.signal = None                # (junction id, phase index)
         self.arrow = False                # a right-turn lane under a right arrow (TownConfig.right_arrow)
+        self.mirrored = frozenset()       # connectors: the ones in `yields` that it passes without crossing (the
+        #                                   oncoming left turns round the same corner: Town.mirrored_turn_yield)
 
     def __repr__(self):
         return f"Lane({self.id},{self.kind},L={self.length:.1f},turn={self.turn})"
@@ -1445,7 +1447,7 @@ class Town:
         expert stops there once, then goes on to its connector's wait point and gives way from there."""
         rank = {"right": 0, "left": 1, "straight": 2}
         for lane in self.lanes:
-            lane.yields, lane.wait_s, lane.stop_sign_s = [], None, None
+            lane.yields, lane.wait_s, lane.stop_sign_s, lane.mirrored = [], None, None, frozenset()
         for J in self.junctions:
             narrow = not J.signalized and self.cfg.road_types == "mixed" and len(J.arms) < 3
             prio = not J.signalized and len(J.arms) >= 3
@@ -1507,6 +1509,7 @@ class Town:
                         d = np.hypot(*(a.poly.pts[:, None, :] - b.poly.pts[None, :, :]).transpose(2, 0, 1))
                         if d.min() < MIRROR_PASS:            # wait at the entry until the left turn has cleared
                             a.yields.append((b.id, 0.0, float(b.length)))
+                            a.mirrored |= {b.id}
             for a in conns:
                 if not a.yields:
                     continue

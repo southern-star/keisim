@@ -1723,6 +1723,59 @@ def test_crosswalk_step_back():
     assert pd.mode[0] == pd.WAIT and pd.cw[0] == 0 and pd.cw_from[0] == 0 and np.hypot(*(pd.xy[0] - start)) < 0.2
 
 
+def _held_mid_road(turn_back, ego_i=0):
+    """Someone crossing in the middle of a road for 1 s, then a car standing 2 m in front of them for 10 s, then gone."""
+    from keisim.config import TrafficConfig, town_config
+    from keisim.traffic import Pedestrians
+    town = Town(1010, town_config("twophase"))
+    cfg = TrafficConfig()
+    cfg.cross_rate, cfg.ped_turn_back = 0.0, turn_back
+    pd = Pedestrians(town, cfg, np.random.default_rng(0), 1)
+    none = np.zeros((0, 2)), np.zeros(0), np.zeros(0)
+    pd.s[0], pd.cooldown[0] = town.walkways[pd.w[0]]["poly"].length / 2, 0.0
+    pd._update_pose()
+    pd.step(0.05, *none, trigger=np.array([True]), t=0.0)
+    assert pd.mode[0] == pd.CROSS
+    start, far, w0, w1 = pd.c0[0].copy(), pd.c1[0].copy(), int(pd.mid_from[0, 0]), int(pd.w[0])
+    assert w0 != w1 and np.hypot(*(far - start)) > 5.0
+    t = 0.05
+    for _ in range(20):
+        pd.step(0.05, *none, t=t)
+        t += 0.05
+    at = pd.xy[0].copy()
+    d = (far - start) / np.hypot(*(far - start))
+    car = (at + 2.0 * d)[None]
+    for _ in range(200):
+        pd.step(0.05, car, np.zeros(1), np.zeros(1), t=t, ego_i=ego_i)
+        t += 0.05
+    mid = int(pd.mode[0]), int(pd.w[0]), pd.xy[0].copy()
+    for _ in range(400):
+        pd.step(0.05, *none, t=t)
+        t += 0.05
+    return pd, start, at, (w0, w1), mid
+
+
+def test_ped_turn_back():
+    """TrafficConfig.ped_turn_back: someone held up in the middle of a road by a car standing in front of them walks
+    back after CW_STALL s and on along their own side; off (the default) they stand as long as the car does, then
+    cross. Either way held_log has them once, and whether the ego held them up."""
+    from keisim.config import TrafficConfig
+    from keisim.traffic import CW_STALL
+    assert TrafficConfig().ped_turn_back is False
+    off, start, at, (w0, w1), mid = _held_mid_road(False)
+    assert mid[0] == off.CROSS and np.allclose(mid[2], at)          # still there after 10 s
+    assert off.mode[0] == off.WALK and off.w[0] == w1                # the car gone: over the road
+    on, start2, at2, _, mid = _held_mid_road(True)
+    assert np.allclose(start, start2) and np.allclose(at, at2)
+    assert mid[0] == on.WALK and mid[1] == w0                        # back on their side while the car still stands
+    assert on.w[0] == w0
+    for pd in (off, on):
+        assert len(pd.held_log) == 1
+        t, i, ego = pd.held_log[0]
+        assert i == 0 and ego is True and abs(t - 1.05 - CW_STALL) < 0.15
+    assert _held_mid_road(True, ego_i=None)[0].held_log[0][2] is False
+
+
 def test_scramble_crossings():
     """TownConfig.scramble: a third phase with every car light red, in which people cross on the four zebras and the
     two diagonals (Town.ped_crossings, painted inside the junction); the zebras are red in the cars' phases. With
