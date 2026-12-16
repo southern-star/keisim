@@ -48,10 +48,16 @@
 > routes against 3 of 994 (p = 0.013), each time by moving off from the stop line before the light turns green, mostly
 > to turn right. A safety layer added since (`--start_hold`: no start while the model itself reads red or yellow)
 > cuts the KeiSim routes with a red light from 13 to 4 of 1287 (p = 0.004) at no significant cost in completions.
+> **v0.14.0, KeiPilot Mc (mc21p),** adds five more rounds (16p to 20): one-way roads without edge lines, parked cars and
+> big junctions, right turns, waiting at and leaving a red light, and give-way points in real towns. Over the same 1484
+> routes as v0.13 it completes 1330 (v0.13: 1308, p = 0.12), with a collision on 44 (50) and a red light on 6 (9). It is
+> better in the two-lane towns (111 vs 102 of 120) and on one-way roads without edge lines (0.16 m off centre, from 1.08).
+> **Known weaknesses:** the basic procedural towns drop from 311 to 299 of 320, mostly standing in front of people; it
+> follows a truck that hides the light over the stop line; it often does not stop at give-way points.
 > Both drive in the browser too, with no install and with surrounding traffic:
 > <https://southern-star.github.io/keisim/?pilot=mc> (KeiPilot Mc) and <https://southern-star.github.io/keisim/?pilot=1>
 > (v0.10), with onnxruntime-web on WebGPU, or WASM.
-> Quick start: `bash setup.sh`, download `keipilot_mc.pt` from Release v0.13.0, then
+> Quick start: `bash setup.sh`, download `keipilot_mc.pt` from Release v0.14.0, then
 > `uv run scripts/demo.py --agent model --ckpt runs/keipilot_mc.pt --show`.
 
 ![gallery](docs/gallery.jpg)
@@ -89,6 +95,45 @@ KeiPilot がブラウザの中で KeiView の街を運転します。インス�
 手続き生成なので「学習に使っていない街」で汎化を測れます（学習: town 0–399、評価: town 1000–1009）。
 
 ## 2. 結果 (すべて `runs/eval/*.json`)
+
+### KeiPilot Mc (v0.14.0): 一方通行の左寄り・右折・赤信号の待ち・札幌の譲れ
+
+KeiPilot Mc v0.14.0 (mc21p) は、v0.13.0 (mc16) と同じ 2 台のカメラ、同じ大きさのモデルで、入力も出力も同じです。v0.13.0 から、学習の回を 5 回重ねました。Mac mini (M6) が KeiSim の収集と評価、RTX 3060 機が学習と KeiView を受け持っています。手順は [docs/multicam/rounds/](docs/multicam/rounds/README.md) の `round16p.sh` 〜 `round20.sh` です。
+* 16p (mc17p): 外側線のない一方通行での左寄り。
+* 17 回目 (mc18p): 路上駐車と大きな交差点。
+* 18 回目 (mc19p): 右折と、赤からの発進。
+* 19 回目 (mc20p): 右折待ちの信号の読み。
+* 20 回目 (mc21p): 札幌の止まれ・譲れと、赤で待ったあと曲がった先の横断歩道。
+
+v0.13.0 と、同じコード・同じルートで比べました (安全層はどちらも `--brake_hold --red_hold --start_hold --yield_hold 4 1 3.5 4 0.5 0.5 10`)。`--start_hold` が入ったので、v0.13.0 の数は下の v0.13.0 の節とは違います。
+
+| 完走 / 衝突 / 赤信号 のあったルート | ルート | v0.13 (mc16) | **v0.14 (mc21p)** |
+|---|---|---|---|
+| KeiSim: 手続き型の街 (test、train、long*) | 320 | **311** / 2 / 0 | 299 / 2 / 0 |
+| KeiSim: 片側 2 車線の街とランプ | 120 | 102 / 9 / 0 | **111 / 3 / 0** |
+| KeiSim: 札幌 | 330 | 325 / 3 / 0 | 323 / 4 / 0 |
+| KeiSim: 横断歩道と大きな交差点 | 220 | 184 / 11 / 3 | 189 / 11 / 1 |
+| KeiSim: 信号のない優先の交差点 | 80 | 60 / 1 / 0 | 64 / 3 / 0 |
+| KeiSim: 見えにくい右折 | 60 | 48 / 1 / 0 | **55 / 0 / 0** |
+| KeiSim: 右折矢印 | 27 | 22 / 0 / 1 | 23 / 0 / 1 |
+| KeiSim: 路上駐車 | 40 | 23 / 7 / 0 | 22 / 5 / 0 |
+| KeiView: 路上駐車 | 20 | 2 / 4 / 0 | 3 / 7 / 0 |
+| KeiView: ほかのスイート | 267 | 231 / 12 / 5 | 241 / 9 / 4 |
+| **合計** | 1484 | 1308 / 50 / 9 | **1330 / 44 / 6** |
+| 西大井、外側線のない一方通行の横ずれ | 9 | +1.08 m | **+0.16 m** |
+| カーブの試験コース | 46 | 道から外れない | 道から外れない |
+
+* 片方だけが完走したルートは v0.13 が 82 本、v0.14 が 104 本です (符号検定で p = 0.12)。違反なしの完走は 1272 → 1298 本 (p = 0.09) です。衝突 (p = 0.53) と赤信号 (p = 0.55) の差は有意ではありません。横断歩道の違反は 29 → 31 件です。
+* 片側 2 車線の街とランプでは、片方だけが完走したルートが v0.13 2 本、v0.14 11 本です (p = 0.02)。ramps と suburban の 8 本は同じルートなので、重なりがあります。
+* **分かっている弱点**:
+  - **手続き型の街の完走が減りました** (311 → 299 / 320、片方だけが完走したルートは 19 本と 7 本、p = 0.03)。グループをいくつも比べた中の 1 つです。止まったままと時間切れが 7 → 19 本で、増えた分の多くは、手本も歩行者で止まっている場面です。走らせ直した 2 本では、車と、道の途中で立ち止まった歩行者が、お互いを待っていました。
+  - **信号が前のトラックに隠れたまま、後ろについて停止線を越えます。** 赤信号のあった 6 本のうち 5 本がこれです。v0.13 にもある弱点です。RedHold は、赤か黄と読めたときしか働きません。
+  - **譲れの位置で止まらないことがあります。** 札幌の 300 ルートで、走っているあいだに手本が譲れで止まろうとした 98 回のうち、3 秒以内に止まったのは 33 回です。
+  - **青でも先が詰まっている交差点へ、手本より先に出ます** (118 回のうち 32 回)。
+  - 駐車車両をよけきれません。KeiView の 20 ルートでは、完走 3 本、衝突 7 本です。
+  - 信号機の絵を消した診断の 40 ルートの完走は 10 → 3 本です (上の合計には入れていません)。
+* ブラウザ版: ヘッドレスの Chrome の `?pilot=mc` (WebGPU、Mac mini M6) で、11 の街を合わせて 33 分走らせました。自車の接触は 0、推論は 10〜35 ms です。やり直しは街 3008 の交差点 21 の 1 回で、青と正しく読んでいるのに動き出さず、90 秒で出発点へ戻りました。v0.13 も同じ場所で止まります ([docs/browser_peds.md](docs/browser_peds.md) の B5)。ONNX と PyTorch の差は経路で 2 mm 以下です。
+* 詳しくは [docs/roadmap.md](docs/roadmap.md) の 2h〜2m です。
 
 ### KeiPilot Mc (v0.13.0): 自転車の新しい動き・右折矢印・見えている信号・信号のない交差点
 
@@ -244,6 +289,7 @@ DS = Route Completion × 違反ペナルティ（車両 ×0.60、歩行者 ×0.5
 | **KeiPilot Mc (v0.11)** (+ 前向きの 2 台のカメラ、安全層つき) | **1.000** | 0.985 | **1.000** | **1.000** |
 | **KeiPilot Mc (v0.12)** (+ 横断歩道・大きな交差点・自転車・路上駐車、安全層つき) | **1.000** | **1.000** | **1.000** | **1.000** |
 | **KeiPilot Mc (v0.13)** (+ 自転車の新しい動き・右折矢印・見えている信号・信号のない交差点、安全層つき) | **1.000** | 0.985 | **1.000** | **1.000** |
+| **KeiPilot Mc (v0.14)** (+ 一方通行の左寄り・右折・赤信号の待ち・札幌の譲れ、発進も止める安全層つき) | **1.000** | **1.000** | 0.973 | 0.989 |
 
 * **KeiPilot v0.2**: 未見の街 80 ルート (48.7 km) で、**完走率 100%、違反 0 件**。
   - 内訳は、上の KeiSim の 40 ルートと、KeiView (6 章) の 40 ルートです。
@@ -272,6 +318,7 @@ DS = Route Completion × 違反ペナルティ（車両 ×0.60、歩行者 ×0.5
   - 黄信号のあいだ、前の車について交差点へ進みました。エキスパートが止まると決めてから 0.7 秒遅れてブレーキをかけたため止まりきれず、赤になって 1.2 秒後に、時速 12 km で停止線を越えました。
 * **KeiPilot Mc (v0.12)**: KeiSim の 4 スイート 80 ルートをすべて完走し、違反は 0 件です。
 * **KeiPilot Mc (v0.13)**: 80 ルートをすべて完走しました。減点は、未見の街 B の 1 本 (街 1005、エピソード 9101) の信号無視 1 件です。右折の列で停止線に止まったあと、青になる前に発進しました (v0.13 の弱点、2 章)。
+* **KeiPilot Mc (v0.14)**: 80 ルートのうち 78 本を完走し、違反は 0 件です。完走しなかった 2 本 (既知の街 333、高密度交通の街 1004) は、止まったまま動けなくなったものです。街 1004 の 1 本は、同じ条件で走らせた v0.13 も同じです。
 * KeiPilot v0.1 (DAgger) は、未見の街 40 ルートで完走率 100%、衝突 0 件でした。
   - 減点は信号無視 5 件 (0.21/km) です。
   - 高密度交通では 20 本中 19 本を完走しました (歩行者との接触 1 件)。
@@ -897,7 +944,7 @@ docs/                    ギャラリー画像, 上面図, ハイライト動画
                          multicam.md: KeiPilot Mc の説明、multicam/rounds/: その学習の各回のスクリプト
                          roadmap.md: 今後の方針と残タスク
 runs/eval/               評価結果 JSON (README の数値の出所)。学習済みモデルは GitHub Releases の
-                         keipilot_mc.pt / keipilot_mc.onnx (v0.13.0、KeiPilot Mc) と keipilot.pt / keipilot.onnx (v0.10.0)
+                         keipilot_mc.pt / keipilot_mc.onnx (v0.14.0、KeiPilot Mc) と keipilot.pt / keipilot.onnx (v0.10.0)
 data/                    収集データ (リポジトリ外, 約 3 GB。scripts/collect.py で再生成できる)
 ```
 
@@ -1778,12 +1825,12 @@ nav command + target point + 自車速度 ─→ 条件埋め込み ┤
 ```bash
 git clone https://github.com/southern-star/keisim.git && cd keisim
 bash setup.sh
-gh release download v0.13.0 -R southern-star/keisim -p keipilot_mc.pt -D runs   # KeiPilot Mc (30 MB)
+gh release download v0.14.0 -R southern-star/keisim -p keipilot_mc.pt -D runs   # KeiPilot Mc (30 MB)
 gh release download v0.10.0 -R southern-star/keisim -p keipilot.pt -D runs      # v0.10、1 台のカメラ (30 MB)
 ```
 
-`gh` がない場合は `curl -L --create-dirs -o runs/keipilot_mc.pt https://github.com/southern-star/keisim/releases/download/v0.13.0/keipilot_mc.pt` でも取得できます (v0.10 は `v0.10.0/keipilot.pt`)。
-Release v0.13.0 にはブラウザ版用の `keipilot_mc.onnx` が、Release v0.10.0 には `keipilot.onnx` があります。KeiPilot Mc の前の版は、v0.12 が Release v0.12.0 に、v0.11 が Release v0.11.0 にあります。
+`gh` がない場合は `curl -L --create-dirs -o runs/keipilot_mc.pt https://github.com/southern-star/keisim/releases/download/v0.14.0/keipilot_mc.pt` でも取得できます (v0.10 は `v0.10.0/keipilot.pt`)。
+Release v0.14.0 にはブラウザ版用の `keipilot_mc.onnx` が、Release v0.10.0 には `keipilot.onnx` があります。KeiPilot Mc の前の版は、v0.13 が Release v0.13.0 に、v0.12 が Release v0.12.0 に、v0.11 が Release v0.11.0 にあります。
 以前のモデルは、v0.9 が Release v0.9.0 に、v0.8 が Release v0.8.0 に、v0.7 が Release v0.7.0 に、v0.6 が Release v0.6.0 に、v0.5 が Release v0.5.0 に、v0.2 が Release v0.2.0 に、v0.1 のカメラのみのモデル (`keipilot.pt`, `keipilot_kv.pt`) が Release v0.1.0 にあります。どれも今のコードでそのまま読み込めます。
 
 `nvidia-smi` を見て PyTorch のビルドを自動で選び、`.venv` を作ります（このPCでは約 1.5 分）。
@@ -2047,6 +2094,9 @@ uv run --with onnx --with onnxruntime scripts/export_onnx.py runs/keipilot_mc14/
 #        round15.sh: 見えている信号のラベルと赤＋右矢印のクラス、信号のない優先交差点 → mc16。信号の出力は 5 クラス)
 uv run scripts/export_weights.py runs/keipilot_mc16/last.pt runs/keipilot_mc.pt   # Release v0.13.0 の keipilot_mc.pt
 uv run --with onnx --with onnxruntime scripts/export_onnx.py runs/keipilot_mc16/last.pt web/models/keipilot_mc.onnx   # Release v0.13.0 の keipilot_mc.onnx (tl_probs (1,5))
+# v0.14 (KeiPilot Mc): v0.13 から 5 回 (round16p.sh・round17.sh 〜 round20.sh → mc17p 〜 mc21p。Mac と RTX 3060 機の 2 台)
+uv run scripts/export_weights.py runs/keipilot_mc21p/last.pt runs/keipilot_mc.pt   # Release v0.14.0 の keipilot_mc.pt
+uv run --with onnx --with onnxruntime scripts/export_onnx.py runs/keipilot_mc21p/last.pt web/models/keipilot_mc.onnx   # Release v0.14.0 の keipilot_mc.onnx
 
 # 実在の町の評価 (安全層つき、20 ルートずつ。README はエピソード 100〜 / 200〜 / 300〜 の 60 ルート)
 E="uv run scripts/evaluate.py --agent model --ckpt runs/keipilot.pt --brake_hold --red_hold --osm_town osm_sapporo --routes 20"
@@ -2170,13 +2220,13 @@ uv run scripts/demo.py --agent model --ckpt runs/keipilot_kv_dagger/last.pt --re
 ```
 
 学習済みの重み（fp16, 30 MB）は Release にあります。
-v0.13 の `keipilot_mc.pt` (KeiPilot Mc) と v0.10 の `keipilot.pt` は、どちらも KeiSim と KeiView の両方で使えます。
+v0.14 の `keipilot_mc.pt` (KeiPilot Mc) と v0.10 の `keipilot.pt` は、どちらも KeiSim と KeiView の両方で使えます。
 この節の手順で作ったカメラのみのモデルは、v0.1.0 の `keipilot_kv.pt` です。
 
 ```bash
 gh release download v0.10.0 -R southern-star/keisim -p keipilot.pt -D runs
 uv run scripts/demo.py --agent model --ckpt runs/keipilot.pt --renderer keiview --town 1001 --episode 3 --out runs/demo_kv.mp4
-gh release download v0.13.0 -R southern-star/keisim -p keipilot_mc.pt -D runs
+gh release download v0.14.0 -R southern-star/keisim -p keipilot_mc.pt -D runs
 uv run scripts/demo.py --agent model --ckpt runs/keipilot_mc.pt --renderer keiview --town 1001 --episode 3 --out runs/demo_kv_mc.mp4
 ```
 

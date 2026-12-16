@@ -369,12 +369,12 @@ Linux では Vulkan を使い、GPU の WebGPU で推論します。フラグな
 
 ### KeiPilot Mc（`?pilot=mc`）
 
-`?pilot=mc` を付けると、前向きの 2 台のカメラで運転する KeiPilot Mc（v0.13.0、[../docs/multicam.md](../docs/multicam.md)）が走ります。
+`?pilot=mc` を付けると、前向きの 2 台のカメラで運転する KeiPilot Mc（v0.14.0、[../docs/multicam.md](../docs/multicam.md)）が走ります。
 公開版: <https://southern-star.github.io/keisim/?pilot=mc>
 
 ```bash
-uv run --with onnx --with onnxruntime scripts/export_onnx.py runs/keipilot_mc16/last.pt web/models/keipilot_mc.onnx
-#   （または Release v0.13.0 の keipilot_mc.onnx を web/models/ に置く。v0.12.0 は keipilot_mc14、v0.11.0 は keipilot_mc12）
+uv run --with onnx --with onnxruntime scripts/export_onnx.py runs/keipilot_mc21p/last.pt web/models/keipilot_mc.onnx
+#   （または Release v0.14.0 の keipilot_mc.onnx を web/models/ に置く。v0.13.0 は keipilot_mc16、v0.12.0 は keipilot_mc14、v0.11.0 は keipilot_mc12）
 cd web && node tools/serve.mjs                    # → http://localhost:5174/?pilot=mc&town=1000
 node tools/pilot_check.mjs --pilot mc --town curve_weak_w1 --sec 90   # headless Chrome で（--images DIR でモデルへの入力画像も）
 ```
