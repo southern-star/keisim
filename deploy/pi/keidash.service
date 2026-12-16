@@ -1,0 +1,17 @@
+# The Pi's display (docs/raspi.md): the page of what keipilot-server publishes, at http://127.0.0.1:8090/
+# Put in place by deploy/pi/dash.sh on (@ROOT@ and @PYTHON@ are filled in there).
+[Unit]
+Description=KeiDash: the page of what KeiPilot is doing (127.0.0.1:8090)
+
+[Service]
+Type=exec
+WorkingDirectory=@ROOT@
+ExecStart=@PYTHON@ scripts/pi_dash.py
+Environment=PYTHONUNBUFFERED=1
+# only when a core has nothing else to do: the inference never waits for the display
+CPUSchedulingPolicy=idle
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target

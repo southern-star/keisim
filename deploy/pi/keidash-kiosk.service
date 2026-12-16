@@ -1,0 +1,16 @@
+# The Pi's display: the full-screen browser on keidash.service's page. It needs the desktop, so the desktop's autostart
+# starts it (keidash.desktop, kiosk.sh), not the boot.  systemctl --user stop keidash-kiosk  gives the desktop back.
+[Unit]
+Description=KeiDash on the Pi's screen (Chromium, full screen)
+Wants=keidash.service
+After=keidash.service
+StartLimitIntervalSec=120
+StartLimitBurst=10
+
+[Service]
+Type=exec
+ExecStartPre=/usr/bin/curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8090/
+ExecStart=/usr/bin/chromium --kiosk --no-first-run --no-default-browser-check --noerrdialogs --disable-session-crashed-bubble --lang=ja --password-store=basic --incognito --disable-sync --user-data-dir=%t/keidash-chromium --app=http://127.0.0.1:8090/
+CPUSchedulingPolicy=idle
+Restart=on-failure
+RestartSec=3

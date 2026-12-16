@@ -1,0 +1,316 @@
+<!doctype html>
+<!-- The Raspberry Pi's display (scripts/pi_dash.py): the controls KeiPilot gives the car, and what it goes by. One file, nothing loaded from
+elsewhere. It shares the Pi with the inference, so it is kept light: only transform and opacity move (the compositor's
+work), CSS fills in between the 10 messages a second, and a frame is drawn only for a new message, the latest one. -->
+<html lang="ja" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KeiPilot</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  --bg: #0c0f14; --panel: #151a22; --line: #2a313d; --text: #eef1f6; --dim: #98a2b3;
+  --thr: #3ecf7a; --brk: #ff5a52; --mark: #ffb938; --warn: #ffb938; --path: #5cb8ff;
+  --u: min(1vh, .5859vw);                     /* 1 % of the height, less on a screen narrower than 1024 x 600 */
+  --move: 100ms;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); cursor: none; }
+body {
+  font-family: "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
+  font-size: calc(3.4 * var(--u)); line-height: 1.3; font-variant-numeric: tabular-nums;
+  display: grid; grid-template-rows: auto 1fr auto; padding: calc(3 * var(--u)) calc(4 * var(--u));
+}
+header, footer { display: flex; align-items: center; justify-content: space-between; gap: calc(4 * var(--u)); white-space: nowrap; }
+.state { display: flex; align-items: center; gap: calc(2 * var(--u)); font-size: calc(5 * var(--u)); font-weight: 700; }
+.state i { width: calc(2.6 * var(--u)); height: calc(2.6 * var(--u)); border-radius: 50%; background: var(--dim); }
+.state small { font-size: calc(3.4 * var(--u)); font-weight: 400; color: var(--dim); }
+.model, footer { color: var(--dim); }
+footer b { color: var(--text); font-weight: 600; font-size: calc(4.2 * var(--u)); margin-left: calc(1 * var(--u)); }
+footer .temps { display: flex; gap: calc(5 * var(--u)); align-items: baseline; }
+#throttled { color: var(--warn); font-weight: 600; }
+.note { font-size: calc(2.7 * var(--u)); }
+
+main { position: relative; display: grid; grid-template-columns: auto 1fr auto auto; align-content: center; justify-items: center; gap: calc(3 * var(--u)) calc(4 * var(--u)); }
+main > section { height: calc(62 * var(--u)); }
+.dim { color: var(--dim); }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: calc(1.4 * var(--u)); }
+
+.steer { width: calc(48 * var(--u)); display: grid; grid-template-columns: 100%; justify-items: center; align-content: space-between; }
+#wheel { width: calc(43 * var(--u)); height: calc(43 * var(--u)); transition: transform var(--move) linear; will-change: transform; }
+#wheel svg { display: block; width: 100%; height: 100%; }
+.angle { width: 100%; display: flex; align-items: baseline; justify-content: space-between; white-space: nowrap; }
+.angle b { font-size: calc(6.5 * var(--u)); font-weight: 700; line-height: 1.1; }
+.angle span { font-size: calc(2.9 * var(--u)); }
+.angle span b { font-size: calc(3.8 * var(--u)); font-weight: 600; margin-left: calc(.8 * var(--u)); color: var(--text); }
+/* how far it is turned of what it can: 346 deg to the left looks like a little to the right on the wheel alone */
+.lock { position: relative; width: 100%; height: calc(2.4 * var(--u)); border-radius: calc(.6 * var(--u)); background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.lock .fill { position: absolute; left: 50%; top: 0; width: 50%; height: 100%; background: var(--mark); transform-origin: 0 50%; transform: scaleX(0); transition: transform var(--move) linear; will-change: transform; }
+.lock::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px solid var(--text); }
+.ends { display: flex; justify-content: space-between; width: 100%; font-size: calc(2.7 * var(--u)); color: var(--dim); line-height: 1.2; }
+
+.go { width: calc(42 * var(--u)); display: grid; align-content: space-between; }
+.speed { display: flex; align-items: baseline; justify-content: center; gap: calc(1.6 * var(--u)); }
+.speed b { font-size: calc(19 * var(--u)); font-weight: 700; line-height: 1; min-width: 2ch; text-align: right; }
+.speed span { font-size: calc(4.4 * var(--u)); color: var(--dim); }
+.target { text-align: center; white-space: nowrap; font-size: calc(4.4 * var(--u)); }
+.target b { font-weight: 700; font-size: calc(5.6 * var(--u)); }
+.target p + p { font-size: calc(3.4 * var(--u)); color: var(--mark); min-height: 1.3em; }
+.sees { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(2 * var(--u)); }
+.sees .tile { height: calc(26 * var(--u)); display: grid; justify-items: center; align-content: space-evenly; text-align: center; white-space: nowrap; }
+.sees svg { height: calc(13 * var(--u)); width: 90%; }
+.sees b { font-weight: 700; font-size: calc(3.7 * var(--u)); line-height: 1.1; }
+.sees small { font-size: calc(3.2 * var(--u)); line-height: 1.1; color: var(--dim); }
+.turn { opacity: 0; } .turn.on { opacity: 1; }
+.lamp { opacity: .13; } .lamp.on { opacity: 1; }
+
+.ahead { width: calc(29 * var(--u)); display: grid; grid-template-columns: 100%; align-content: space-between; }
+.ahead .tile { width: 100%; }
+.ahead .map { height: calc(37 * var(--u)); overflow: hidden; }
+.ahead .map svg { display: block; width: 100%; height: 100%; }
+.ms { height: calc(23.5 * var(--u)); padding: calc(1 * var(--u)) calc(2 * var(--u)); font-size: calc(2.9 * var(--u)); display: grid; align-content: space-between; }
+.ms div { display: flex; justify-content: space-between; align-items: baseline; color: var(--dim); line-height: 1.25; white-space: nowrap; }
+.ms b { color: var(--text); font-weight: 600; }
+.ms .all { font-size: calc(3.2 * var(--u)); } .ms .all b { font-size: calc(4.4 * var(--u)); font-weight: 700; }
+
+.pedals { display: flex; gap: calc(2 * var(--u)); }
+.pedal { width: calc(14 * var(--u)); text-align: center; display: grid; align-content: space-between; justify-items: center; }
+.pedal .track { position: relative; height: calc(49 * var(--u)); width: calc(10.5 * var(--u)); border-radius: calc(1.4 * var(--u)); background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.pedal .fill { position: absolute; inset: 0; transform-origin: 50% 100%; transform: scaleY(0); transition: transform var(--move) linear; will-change: transform; }
+.thr .fill { background: var(--thr); } .brk .fill { background: var(--brk); }
+.pedal .track::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid rgba(255, 255, 255, .22); }
+.pedal b { font-size: calc(5 * var(--u)); font-weight: 700; line-height: 1.1; }
+
+/* the safety layers: not used, watching, or holding the target below the model's own */
+main > .layers { grid-column: 1 / -1; width: 100%; height: calc(10 * var(--u)); display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(2 * var(--u)); }
+.layer { position: relative; display: flex; align-items: center; justify-content: space-between; padding: 0 calc(2.4 * var(--u)); overflow: hidden; white-space: nowrap; }
+.layer::before { content: ""; position: absolute; inset: 0; background: var(--mark); opacity: 0; }
+.layer.on::before { opacity: 1; }
+.layer > * { position: relative; }
+.layer b { font-weight: 700; font-size: calc(3.9 * var(--u)); } .layer span { color: var(--dim); }
+.layer.on b, .layer.on span { color: #1a1200; } .layer.on span { font-weight: 700; }
+.layer.unused b { color: var(--dim); font-weight: 400; }
+
+/* the screens without a drive: the controls at rest, dimmed, and what is being waited for in front */
+main > section { transition: opacity .3s; }
+body:not([data-screen=run]) main > section { opacity: .16; }
+body:not([data-screen=run]) :is(.angle, .ends, .go, .ahead, .layers, .note) { visibility: hidden; }
+.card { display: none; position: absolute; inset: 0; align-content: center; justify-items: center; text-align: center; gap: calc(1.6 * var(--u)); }
+body:not([data-screen=run]) .card { display: grid; }
+.card h1 { font-size: calc(11 * var(--u)); font-weight: 700; line-height: 1.2; }
+.card p { font-size: calc(4 * var(--u)); color: var(--dim); }
+.card #last { color: var(--text); margin-top: calc(2 * var(--u)); }
+[data-screen=run] .state i { background: var(--thr); }
+[data-screen=wait] .state i { background: var(--mark); }
+[data-screen=down] .state i, [data-screen=lost] .state i { background: var(--brk); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body data-screen="lost">
+<header>
+  <div class="state"><i></i><span id="state">接続中</span><small id="episode"></small></div>
+  <div class="model" id="model"></div>
+</header>
+<main>
+  <section class="steer" aria-label="ステア">
+    <div id="wheel"><svg viewBox="-50 -50 100 100" aria-hidden="true">
+      <circle r="43" fill="none" stroke="#39424f" stroke-width="9"/>
+      <circle r="47.5" fill="none" stroke="#566274" stroke-width="1"/><circle r="38.5" fill="none" stroke="#566274" stroke-width="1"/>
+      <path d="M-39 5 C-28 5 -20 2 -12 -3 L12 -3 C20 2 28 5 39 5 L38 12 C27 13 17 14 11 17 L5 39 L-5 39 L-11 17 C-17 14 -27 13 -38 12 Z" fill="#39424f" stroke="#566274" stroke-width="1"/>
+      <circle cy="5" r="10" fill="#1d232d" stroke="#566274" stroke-width="1"/>
+      <rect x="-4" y="-48" width="8" height="10" rx="1.5" fill="#ffb938"/>
+    </svg></div>
+    <div class="angle"><b id="wheelDeg">0°</b><span class="dim">タイヤ<b id="tyreDeg">0.0°</b></span></div>
+    <div class="lock"><div class="fill" id="lockBar"></div></div>
+    <div class="ends"><span>左いっぱい</span><span>右いっぱい</span></div>
+  </section>
+  <section class="go">
+    <div class="speed"><b id="speed">0</b><span>km/h</span></div>
+    <div class="target"><p><span class="dim">目標</span> <b id="target">–</b> <span class="dim">km/h</span></p><p id="raw"></p></div>
+    <div class="sees">
+      <div class="tile"><svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="#eef1f6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+        <g id="cmd0" class="turn"><path d="M27 37 V21 Q27 14 20 14 H7 M14 6 L6 14 L14 22"/></g>
+        <g id="cmd1" class="turn"><path d="M20 37 V5 M11 14 L20 5 L29 14"/></g>
+        <g id="cmd2" class="turn"><path d="M13 37 V21 Q13 14 20 14 H33 M26 6 L34 14 L26 22"/></g>
+      </svg><b id="cmd">–</b><small>ナビ</small></div>
+      <div class="tile"><svg viewBox="0 0 60 40" aria-hidden="true">
+        <rect x="1" y="1" width="58" height="22" rx="11" fill="#0c0f14" stroke="#566274"/>
+        <circle id="tl2" class="lamp" cx="13" cy="12" r="7.5" fill="#3ecf7a"/><circle id="tl1" class="lamp" cx="30" cy="12" r="7.5" fill="#ffd23e"/><circle id="tl0" class="lamp" cx="47" cy="12" r="7.5" fill="#ff5a52"/>
+        <g id="tl4" class="lamp"><path d="M38 33 H54 M49 28 L54.5 33 L49 38" fill="none" stroke="#3ecf7a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></g>
+      </svg><b id="tl">–</b><small id="tlP"></small></div>
+    </div>
+  </section>
+  <section class="ahead">
+    <!-- from above, 1 unit = 1 m, forward up: the ten points the model gives, 2 to 20 m ahead -->
+    <div class="tile map"><svg viewBox="-9 -21.5 18 24" aria-hidden="true">
+      <g stroke="#2a313d" stroke-width=".15"><path d="M-9 -10 H9 M-9 -20 H9 M0 0 V-21.5"/></g>
+      <g fill="#98a2b3" font-size="1.7"><text x="-8.6" y="-10.4">10 m</text><text x="-8.6" y="-18.2">20 m</text></g>
+      <polyline id="path" points="" fill="none" stroke="#5cb8ff" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M-.85 1.9 V-1.2 Q-.85 -2.1 0 -2.1 Q.85 -2.1 .85 -1.2 V1.9 Z" fill="#eef1f6"/>
+    </svg></div>
+    <div class="tile ms"><div class="all"><span>処理</span><b id="msTotal">–</b></div><div><span id="msHeadName">Hailo</span><b id="msHead">–</b></div><div id="msTailRow"><span>CPU</span><b id="msTail">–</b></div><div><span>前後の処理</span><b id="msRest">–</b></div><div><span>更新</span><b id="hz">–</b></div></div>
+  </section>
+  <section class="pedals">
+    <div class="pedal thr"><span>アクセル</span><div class="track"><div class="fill" id="thrBar"></div></div><b id="thr">0%</b></div>
+    <div class="pedal brk"><span>ブレーキ</span><div class="track"><div class="fill" id="brkBar"></div></div><b id="brk">0%</b></div>
+  </section>
+  <section class="layers" aria-label="安全層">
+    <div class="tile layer" id="brakeHold"><b>ブレーキ保持</b><span>–</span></div>
+    <div class="tile layer" id="redHold"><b>赤信号保持</b><span>–</span></div>
+    <div class="tile layer" id="yieldHold"><b>譲り保持</b><span>–</span></div>
+  </section>
+  <div class="card"><h1 id="title">接続中</h1><p id="why"></p><p id="last" hidden></p></div>
+</main>
+<footer>
+  <div class="temps"><span>Pi<b id="temp">–</b></span><span id="hailoBox" hidden>Hailo<b id="hailo"></b></span><span id="throttled" hidden></span></div>
+  <div class="note">表示は指令値です（車の操舵の遅れ 0.12 秒は含みません）</div>
+</footer>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+// the motion between the steps makes the browser draw the screen's 60 frames a second. A CPU-only server keeps the cores
+// busy, and that drawing then costs it 5 ms a step: without the motion half of it. ?tween=0 | 1: whatever the server is
+const ASKED = new URLSearchParams(location.search).get('tween');
+let tween = ASKED !== '0';
+const BACKENDS = { hailo: 'Hailo', onnx: 'CPU' };
+const text = (id, s) => { const e = $(id); if (e.textContent !== s) e.textContent = s; };
+const side = (deg, digits) => {                     // deg: left positive
+  const a = Math.abs(deg).toFixed(digits);
+  return Number(a) === 0 ? `${a}°` : `${deg > 0 ? '左' : '右'} ${a}°`;
+};
+
+const TURNS = ['左折', '直進', '右折'];
+const LIGHTS = ['赤', '黄', '青', '信号なし', '赤と右矢印'];
+const LAYERS = { brakeHold: 'brake', redHold: 'red', yieldHold: 'yield' };
+const LIT_MS = 300;                                 // a layer that held for one step is still seen; a longer hold's lamp goes out with it
+const kmh = (v) => String(Math.round(3.6 * v));
+const one = (prefix, n, k) => { for (let i = 0; i < n; i++) { const e = $(prefix + i); if (e) e.classList.toggle('on', i === k); } };
+
+let next = null, asked = false, screen = 'lost', heard = 0, lastStep = 0, lastText = 0;
+let used = {}, litAt = {};                          // litAt[k]: when the layer's lamp came on
+
+function draw() {                                   // the latest step, once a frame at most
+  asked = false;
+  const m = next;
+  next = null;
+  if (!m || screen !== 'run') return;
+  const now = performance.now(), words = now - lastText >= 70;         // ten a second are read, not twenty
+  if (words) lastText = now;
+  controls(m.wheel_deg, m.tyre_deg, m.steer, m.throttle, m.brake, words);
+  for (const k in LAYERS) {
+    if (m.held[LAYERS[k]]) litAt[k] = litAt[k] || now;
+    else if (now - litAt[k] >= LIT_MS) delete litAt[k];
+  }
+  layers();
+  if (!words) return;
+  text('speed', kmh(m.speed));
+  text('target', kmh(m.target_speed));
+  const held = m.target_speed < m.target_speed_raw - .05;
+  text('raw', held ? `モデルは ${kmh(m.target_speed_raw)} km/h` : '');
+  one('cmd', 3, m.command);
+  text('cmd', TURNS[m.command] || '–');
+  one('tl', 5, m.tl);
+  text('tl', LIGHTS[m.tl] || '?');
+  text('tlP', `確率 ${Math.round(100 * m.tl_probs[m.tl])}%`);
+  $('path').setAttribute('points', '0,0 ' + m.path.map(([x, y]) => `${(-y).toFixed(2)},${(-x).toFixed(2)}`).join(' '));
+}
+
+function layers() {
+  for (const k in LAYERS) {
+    const e = $(k), on = k in litAt;
+    e.classList.toggle('on', on);
+    e.classList.toggle('unused', !used[k]);
+    const s = on ? '作動中' : used[k] ? '待機' : 'なし';
+    if (e.lastElementChild.textContent !== s) e.lastElementChild.textContent = s;
+  }
+}
+
+function controls(wheel, tyre, steer, thr, brk, words) {
+  $('wheel').style.transform = `rotate(${wheel}deg)`;       // the absolute angle: past a full turn it goes on
+  $('lockBar').style.transform = `scaleX(${(-steer).toFixed(3)})`;      // negative: it grows to the left
+  $('thrBar').style.transform = `scaleY(${thr.toFixed(3)})`;
+  $('brkBar').style.transform = `scaleY(${brk.toFixed(3)})`;
+  if (!words) return;
+  text('wheelDeg', side(-wheel, 0));
+  text('tyreDeg', side(tyre, 1));
+  text('thr', `${Math.round(100 * thr)}%`);
+  text('brk', `${Math.round(100 * brk)}%`);
+}
+
+function onStep(m) {
+  heard = performance.now();
+  // in between, as long as the steps are apart (lockstep's are uneven): never slower than 150 ms
+  const gap = tween ? Math.min(150, Math.max(40, heard - lastStep)) : 0;
+  lastStep = heard;
+  if (Math.abs(gap - onStep.gap) > 15) document.documentElement.style.setProperty('--move', `${Math.round(onStep.gap = gap)}ms`);
+  next = m;
+  if (!asked) { asked = true; requestAnimationFrame(draw); }
+}
+onStep.gap = 100;
+
+function show(name) {
+  if (name === screen) return;
+  screen = name;
+  document.body.dataset.screen = name;
+  if (name !== 'run') { next = null; litAt = {}; controls(0, 0, 0, 0, 0, true); }
+}
+
+function onStatus(s) {
+  heard = performance.now();
+  show(s.screen);
+  const words = { run: ['走行中', ''],
+    wait: { idle: ['PC 待ち', 'サーバーは動いています。PC から走らせると始まります'], ready: ['まもなく開始', 'PC が走行の準備をしています'],
+      quiet: ['PC 待ち', 'PC からの入力が止まっています'] }[s.why],
+    down: ['pi_server 停止', '推論サーバーから応答がありません'] }[s.screen];
+  text('state', s.screen === 'run' ? words[0] : s.screen === 'wait' ? '待機中' : 'サーバー停止');
+  text('title', words[0]);
+  text('why', words[1]);
+  text('episode', s.screen === 'run' ? s.episode || '' : '');
+  text('model', s.model ? `${s.model} / ${BACKENDS[s.backend] || s.backend}` : '');
+  $('last').hidden = !(s.screen === 'wait' && s.last);
+  if (s.last) text('last', `前回 ${s.last.episode}: ${s.last.steps.toLocaleString()} ステップ、処理 ${s.last.act_ms.toFixed(1)} ms（中央値）`);
+  if (ASKED === null && s.backend) tween = s.backend === 'hailo';
+  const g = s.safety || {};
+  used = { brakeHold: g.brake_hold, redHold: g.red_hold || g.start_hold, yieldHold: g.yield_hold };
+  layers();
+  times(s.rate, s.backend);
+  const h = s.health || {}, deg = (x) => x == null ? '–' : `${x.toFixed(1)}℃`;
+  text('temp', deg(h.temp_c));
+  $('hailoBox').hidden = h.hailo_c == null;
+  text('hailo', deg(h.hailo_c));
+  // get_throttled: the low four bits are now, the rest since the Pi started
+  const t = parseInt(h.throttled || '0', 16);
+  $('throttled').hidden = !t;
+  if (t) text('throttled', `${t & 15 ? '電圧か温度で制限中' : '起動後に制限あり'}（${h.throttled}）`);
+}
+
+function times(r, backend) {                         // the medians of the last two seconds
+  const t = r && r.ms, ms = (x) => t && x != null ? `${x.toFixed(1)} ms` : '–', split = !!t && t.tail != null;
+  text('msTotal', ms(t && t.total));
+  text('msHeadName', split || backend === 'hailo' ? 'Hailo' : 'CPU');
+  text('msHead', ms(t && (split ? t.head : t.infer)));
+  $('msTailRow').hidden = !split && backend !== 'hailo';
+  text('msTail', ms(t && t.tail));
+  text('msRest', ms(t && (t.pre || 0) + (t.post || 0)));
+  text('hz', r ? `${r.hz.toFixed(1)} Hz` : '–');
+}
+
+function lost() {
+  show('lost');
+  text('state', '表示の接続切れ');
+  text('title', '表示サーバーに接続できません');
+  text('why', '自動でつなぎ直します');
+  text('episode', '');
+  $('last').hidden = true;
+}
+
+const es = new EventSource('/events');
+es.addEventListener('step', (e) => onStep(JSON.parse(e.data)));
+es.addEventListener('status', (e) => onStatus(JSON.parse(e.data)));
+es.onerror = lost;                                  // it connects again by itself
+setInterval(() => { if (heard && performance.now() - heard > 4000) lost(); }, 1000);
+</script>
+</body>
+</html>
