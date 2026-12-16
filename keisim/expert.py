@@ -40,12 +40,15 @@ def _seg_frac(c, d, a, b):
 
 RIDER_SIDE = 0.5                         # m beside the body: Expert.rider_crossings gives way where a rider's line comes
 PATH_S = np.arange(1, 11) * 2.0          # label waypoints every 2 m up to 20 m
-LABEL_VERSION = 7                        # 3: yellow per traffic law; 4: at yellow, stop whenever the ego still can;
+LABEL_VERSION = 8                        # 3: yellow per traffic law; 4: at yellow, stop whenever the ego still can;
                                          # 5: and always when creeping (< 1 m/s) with the bumper at the line;
                                          # 6: 止まれ: 徐行 (CROSSING_V) from the stop line to the wait point;
                                          # 7: past a turn's wait point every crossing ahead counts (not only the
                                          # first); a slow car that cannot stop at the line for a full exit or a busy
-                                         # box stops short of the junction's entry
+                                         # box stops short of the junction's entry;
+                                         # 8: priority crossings too: past the wait point each real crossing ahead
+                                         # counts, up to LATE_COMMIT before the first one (in towns from a graph the
+                                         # check ended at a right turn's entry, 5-9 m before it)
 YELLOW_VERSION = 5                       # the last label version that changed the yellow rule
 TL_MARGIN = 2.5                          # stop this far before the stop line (keeps it in view)
 BOX_V = 3.0                              # m/s: slower than this, a car past the point where it can stop at the line
@@ -809,7 +812,8 @@ class Expert:
         # stops short of the oncoming lane when a moving car with priority would arrive before the ego has cleared
         # the crossing (plus LATE_MARGIN): earlier labels said "go on" there, which taught models to keep rolling
         # into the oncoming lane after an overshoot. This late check uses the ego speed (rare, on-policy frames).
-        # At signals it looks at each crossing still ahead (label version 7), at priority crossings at the first.
+        # It looks at each crossing still ahead: at signals up to the last one (label version 7), at priority
+        # crossings until the ego is at the first (label version 8).
         # Unsignalised crossings with 3+ arms (Town.from_graph: priority crossings) where the ego gives way: 徐行
         # (CROSSING_V) at the wait point, whether a car is coming or not (道路交通法 36 / 42 条: the minor road's
         # approach to a crossing with poor visibility). The cars with priority come from the sides, mostly outside
@@ -851,7 +855,6 @@ class Expert:
                     # connector's start). Between the two the give-way rule still holds and stops the car at once.
                     d_old = jn["s_in"] + conn.wait_s - s_front
                     d_wait = jn["s_in"] + wait_back(conn.wait_s, env.cfg.expert_wait_back) - s_front
-                    d_cross = jn["s_in"] + conn.yields[0][1] - s_front
                     if d_old >= -0.5:
                         if not jn["signalized"] and len(w.town.junctions[jn["junction"]].arms) >= 3:
                             v_x = math.sqrt(CROSSING_V ** 2 + 2 * CROSSING_B * max(d_wait, 0.0))
@@ -873,23 +876,23 @@ class Expert:
                             v_y = stop_profile(max(d_wait, 0.0), self.B_COMF)
                             if v_y < target:
                                 target, reason, hidden = v_y, "yield", seen_clear
-                    elif not jn["signalized"]:
-                        # priority crossings: the first crossing only (past the near lane, a stop for the far one
-                        # would leave the car standing across the near one)
-                        if d_cross > LATE_COMMIT:
-                            tta = tr.min_arrival(conn, w.t, tables(), moving_only=True)
-                            yield_tta = min(tta, YIELD_TTA_MAX)
-                            if tta < clear_time(d_cross, v, ego.LENGTH) + LATE_MARGIN:
-                                target, reason = 0.0, "yield"
                     else:
-                        # signalised (label version 7): every crossing still ahead, each against the time the ego
-                        # needs to clear it. With the first one only, a right turn that had passed the oncoming lane
-                        # went on into the oncoming left turn merging into the same exit: mc10 rolled through the
-                        # wait point and the labels said "go" from there (5 of its 9 grid collisions, e.g. long3e
-                        # 1013/9601, long3f 1011/9700)
+                        # Every crossing still ahead, each against the time the ego needs to clear it. With the first
+                        # one only, a right turn at signals that had passed the oncoming lane went on into the
+                        # oncoming left turn merging into the same exit: mc10 rolled through the wait point and the
+                        # labels said "go" from there (5 of its 9 grid collisions, e.g. long3e 1013/9601, long3f
+                        # 1011/9700; label version 7).
+                        # The oncoming left turns round the same corner (Lane.mirrored) are not crossed: the ego gives
+                        # way to them at its entry only. They stand in Lane.yields at s = 0, so in towns from a graph
+                        # the check at priority crossings ended as a right turn entered (label version 8: mc21p in
+                        # Sapporo rolled past the wait point and the labels said "go" in front of the cars coming).
+                        # Priority crossings: nothing once the ego is at the first crossing (past the near lane, a
+                        # stop for the far one would leave the car standing across the near one).
+                        ahead = [(jn["s_in"] + y[1] - s_front, y) for y in conn.yields if y[0] not in conn.mirrored]
+                        if not jn["signalized"] and any(d_y <= LATE_COMMIT for d_y, _ in ahead):
+                            ahead = []
                         on = None
-                        for y in conn.yields:
-                            d_y = jn["s_in"] + y[1] - s_front
+                        for d_y, y in ahead:
                             if d_y <= LATE_COMMIT:
                                 continue
                             on = tables() if on is None else on

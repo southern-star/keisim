@@ -251,6 +251,7 @@ def run_route(job):
     cfg.traffic.bike_hook = bool(args.get("bike_hook", False))
     cfg.traffic.bike_ego_sides = bool(args.get("bike_ego_sides", False))
     cfg.traffic.corridor_mid = bool(args.get("corridor_mid", False))
+    cfg.traffic.ped_turn_back = bool(args.get("ped_turn_back", False))
     cfg.traffic.crosswalks = float(args.get("crosswalks", 0.0))
     cfg.traffic.bicycles = float(args.get("bicycles", 0.0))
     cfg.traffic.sidewalk_bikes = float(args.get("sidewalk_bikes", 0.0))
@@ -459,6 +460,10 @@ def run_route(job):
                       "tp_err_max": round(float(g[:, 0].max()), 2),
                       "angle_p95": round(float(np.percentile(g[:, 1], 95)), 2),
                       "cmd_wrong": round(float(g[:, 2].mean()), 4)}
+    # people crossing in the middle of a road held up by a car for CW_STALL s: [t (as the infractions' t), by the ego]
+    # each, with or without --ped_turn_back (the first one is where the two settings part; by the ego: it stopped too
+    # close to them)
+    m["peds_held"] = [[round(float(t) - env.t0, 1), bool(ego)] for t, _, ego in env.world.peds.held_log]
     if env.world.peds.cw_on:      # crosswalks at signals: s the expert's plan gave way at a zebra (whoever drove)
         m["crosswalk_yield_s"] = round(sum(1 for x in log if x[3] == "crosswalk") * dt, 1)
     pk = env.world.parked
@@ -687,6 +692,11 @@ def summarize(results):
             "darts": int(sum(r.get("darts", 0) for r in results))}
            if any("parked_passed" in r for r in results) else {}),
     }
+    if any("peds_held" in r for r in results):    # people held up in the middle of a road (run_route)
+        held = [r.get("peds_held", ()) for r in results]
+        s["peds_held"] = {"people": int(sum(len(h) for h in held)), "by_ego": int(sum(e for h in held for _, e in h)),
+                          "routes": int(sum(bool(h) for h in held)),
+                          "routes_by_ego": int(sum(any(e for _, e in h) for h in held))}
     nav = [r["nav"] for r in results if "nav" in r]
     if nav:                       # routes to a destination: how many got there, the map's mismatches, the reroutes
         lr = [x["length_ratio"] for x in nav if "length_ratio" in x]
@@ -886,6 +896,9 @@ def main():
                     help="1: the NPCs' corridor check narrows the obstacles round the middle of the part of the path "
                          "it checks, so a slow NPC does not lose a car beside the start of its turn "
                          "(TrafficConfig.corridor_mid); suffix _cmid")
+    ap.add_argument("--ped_turn_back", type=int, default=0, choices=[0, 1],
+                    help="1: someone crossing in the middle of a road who is held up for 3 s by a car standing in front "
+                         "of them walks back (TrafficConfig.ped_turn_back); suffix _ptb")
     ap.add_argument("--crosswalks", type=float, default=None,
                     help="crosswalks at signals: the chance that a person at a two-phase signal's road end crosses on "
                          "the zebra with the pedestrian light; turning cars give way (TrafficConfig.crosswalks; "
@@ -1088,6 +1101,7 @@ def main():
         ("" if int(args.bike_defer) == suite_bdf else ("_bdf" if args.bike_defer else "_nobdf")) + \
         ("" if int(args.bike_hook) == suite_hook else ("_hook" if args.bike_hook else "_nohook")) + \
         ("_egs" if args.bike_ego_sides else "") + ("_cmid" if args.corridor_mid else "") + \
+        ("_ptb" if args.ped_turn_back else "") + \
         ("" if args.crosswalks == suite_cw else f"_cw{args.crosswalks:g}") + \
         ("" if args.bicycles == suite_bk else f"_bk{args.bicycles:g}") + \
         ("" if args.sidewalk_bikes == suite_sw else f"_sw{args.sidewalk_bikes:g}") + \
@@ -1148,6 +1162,7 @@ def main():
          "box_fix": bool(args.box_fix), "bike_defer": bool(args.bike_defer), "bike_hook": bool(args.bike_hook),
          **({"bike_ego_sides": True} if args.bike_ego_sides else {}),
          **({"corridor_mid": True} if args.corridor_mid else {}),
+         **({"ped_turn_back": True} if args.ped_turn_back else {}),
          "crosswalks": args.crosswalks,
          "bicycles": args.bicycles,
          **({"sidewalk_bikes": args.sidewalk_bikes} if args.sidewalk_bikes else {}),

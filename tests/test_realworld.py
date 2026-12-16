@@ -205,6 +205,51 @@ def test_graph_carriageways_fold():
     assert len(G.edges) == 5 and len(G.adj) == 6
 
 
+def test_late_yield_past_the_mirrored_entry():
+    """Label version 8: a right turn at a priority crossing of a town from a graph also has the oncoming left turn
+    round the same corner in Lane.yields, at its entry (Lane.mirrored). Past the wait point the expert still stops for
+    a car that reaches a real crossing before the ego has cleared it, until it is LATE_COMMIT before the first one;
+    the mirrored left turn and standing cars do not count there."""
+    from keisim.config import EnvConfig
+    from keisim.env import KeiEnv
+    from keisim.expert import LATE_COMMIT
+    town = osm_town(BBOX, osm=mini_osm(), name="mini")
+    cfg = EnvConfig(town=town.cfg, render_rgb=False, render_seg=False)
+    cfg.traffic.max_vehicles = cfg.traffic.max_peds = 0
+    env = KeiEnv(cfg)
+    env.reset(town, episode_seed=6, route_length=300, render=False)
+    jn = next(j for j in env.route.junctions if town.lanes[j["lane"]].mirrored)
+    conn = town.lanes[jn["lane"]]
+    real = [y for y in conn.yields if y[0] not in conn.mirrored]
+    assert conn.turn == "right" and not jn["signalized"] and conn.wait_s == 0.0 and conn.yields[0][1] == 0.0
+    assert len(real) >= 2 and real[0][1] > 5.0
+    tr, ego, hl = env.world.traffic, env.world.ego, env.world.ego.LENGTH / 2
+    asked = []
+
+    def plan_at(x, first=float("inf"), later=float("inf"), mirrored=float("inf"), v=1.0):
+        # the front bumper x m into the connector; the arrivals at its first real crossing, the later ones, the entry
+        def min_arrival(c, t, on_lane, moving_only=False, yields=None):
+            asked.append(moving_only)
+            return min(mirrored if y[0] in c.mirrored else first if y == real[0] else later
+                       for y in (c.yields if yields is None else yields))
+        tr.min_arrival = min_arrival
+        ego.v = v
+        s = jn["s_in"] + x - hl
+        p0, p1 = env.route.poly.interp(np.array([s, s + 0.5]))
+        ego.x, ego.y, ego.yaw = float(p0[0]), float(p0[1]), float(np.arctan2(p1[1] - p0[1], p1[0] - p0[0]))
+        return env.expert.plan(pose=(ego.x, ego.y, ego.yaw), s=s)
+
+    def stops(p):
+        return p["reason"] == "yield" and p["target_speed"] == 0.0
+    assert stops(plan_at(-0.1, mirrored=3.0)) and asked[-1] is False           # at the entry: all of them, 5 s
+    for x in (0.6, 2.5, real[0][1] - LATE_COMMIT - 0.2):
+        assert stops(plan_at(x, first=1.5)) and asked[-1] is True
+        assert stops(plan_at(x, later=1.5))
+        assert not stops(plan_at(x, first=9.0, later=9.0))
+        assert not stops(plan_at(x, mirrored=0.0))
+    assert not stops(plan_at(real[0][1] - LATE_COMMIT + 0.2, first=0.5, later=0.5))     # at the first one: clear it
+
+
 def test_graph_junction_radius_follows_road_width():
     """Town.from_graph sizes its 3+-arm junctions from the arms' cross-sections (residential 8 m, streets 8.25 m, a
     skew raises the floor) and every turn through them stays drivable at the car's minimum turning radius; the
