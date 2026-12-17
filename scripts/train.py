@@ -272,6 +272,10 @@ def main():
     # frames recorded before label version 6 that may lie between a 止まれ stop and the wait point (load_shards)
     w[data["stale_creep"]] = 0.0
     print(f"dropped {int(data['stale_creep'].sum())} frames after a stop, recorded before the 徐行 rule", flush=True)
+    # directories recorded with the wait point further up than the others' --expert_wait_back (load_shards)
+    if data["wait_back_relabelled"].any():
+        print(f"relabelled {int(data['wait_back_relabelled'].sum())} frames before a crossing that gives way to the "
+              f"wait point further back (--expert_wait_back)", flush=True)
     w = w[tr_idx]
     if future:
         print(f"expected share of the samples with a future label: {w[fut_ok[tr_idx]].sum() / w.sum():.1%}", flush=True)

@@ -13,8 +13,9 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from keisim.config import ROUTE_PTS, SEM, EnvConfig
-from keisim.expert import CROSSING_V, STOP_SIGN_MARGIN, STOP_SIGN_V, STOP_SIGN_ZONE, target_for_speed
+from keisim.config import CMD_RIGHT, ROUTE_PTS, SEM, EnvConfig
+from keisim.expert import (CROSSING_B, CROSSING_V, STOP_SIGN_MARGIN, STOP_SIGN_V, STOP_SIGN_ZONE, YIELD_GAP, Expert,
+                           stop_profile, target_for_speed)
 
 LABEL_KEYS = ("cmd", "tp", "path", "speed", "tl", "v", "reason", "town", "episode", "step", "weather", "virtual")
 # inputs of the expert's traffic-light decision (keisim.expert.target_for_speed); shards recorded before
@@ -173,6 +174,9 @@ def _stop_profile(x, b=2.5):
     return 0.0 if x <= 0.25 else min(math.sqrt(2 * b * x), 0.8 * x + 0.2)
 
 
+_YIELD, _CROSSING, _CROSSWALK = 6, 7, 9          # reasons (scripts/collect.py REASONS)
+
+
 def relabel_v1(speed, reason):
     """Map label-version-1 target speeds (pure sqrt stopping profile, 2.0 m stop-line
     margin) onto the version-2 profile (sqrt + linear creep, 2.5 m margin).
@@ -183,6 +187,33 @@ def relabel_v1(speed, reason):
         if reason[i] == 4:
             x -= 0.5
         out[i] = _stop_profile(x) if speed[i] > 0 else 0.0
+    return out
+
+
+def relabel_wait_back(target, reason, yield_tta, back):
+    """Target speeds recorded with the give-way rule's wait point at Lane.wait_s, as the expert gives them when it
+    waits `back` m short of it (EnvConfig.expert_wait_back, collect.py --expert_wait_back). Where the wait point is
+    what binds, the speed gives the distance to it, so the new target is exact: the reasons "yield", "crossing" (its
+    徐行) and, with a crossing that gives way ahead (yield_tta), "crosswalk" (waiting there for the people on the
+    exit's zebra). It is never higher than the old one, so no other rule takes over. Standing at the old wait point
+    stays 0: the expert that waits further back does not set off from there either. Not covered, as the distance is
+    not recorded: frames where another rule binds now and the nearer wait point would (a car ahead, a curve, the
+    constant 徐行 after a 止まれ)."""
+    out = np.asarray(target, np.float32).copy()
+    stop = ((reason == _YIELD) | ((reason == _CROSSWALK) & np.isfinite(yield_tta))) & (out > 0)
+    creep = (reason == _CROSSING) & (out > CROSSING_V)
+    for i in np.nonzero(stop | creep)[0]:
+        x = float(out[i])
+        if stop[i]:         # the inverse of stop_profile (the smaller of a root and a line: the longer distance)
+            left = max(x * x / (2 * Expert.B_COMF), (x - 0.2) / 0.8)
+        else:               # of the 徐行 envelope
+            left = (x * x - CROSSING_V ** 2) / (2 * CROSSING_B)
+        left = max(left - back, 0.0)
+        v = stop_profile(left, Expert.B_COMF)
+        if creep[i]:
+            v_x = math.sqrt(CROSSING_V ** 2 + 2 * CROSSING_B * left)
+            v = min(v, v_x) if yield_tta[i] < YIELD_GAP else v_x
+        out[i] = 0.0 if v < 0.3 else v
     return out
 
 
@@ -312,7 +343,7 @@ def load_shards(dirs, with_prev=True, mmap=False):
     Shards with depth images (collect.py --depth: dep, dep_c1, ...): data["depth"] is True and the buffers are
     loaded when every shard has them; otherwise the data is what it is without them."""
     files = []
-    dir_version, dir_renderer = {}, {}
+    dir_version, dir_renderer, dir_back, dir_osm = {}, {}, {}, {}
     for d in dirs if isinstance(dirs, (list, tuple)) else [dirs]:
         fs = sorted(glob.glob(os.path.join(d, "*.npz")))
         files += fs
@@ -321,6 +352,8 @@ def load_shards(dirs, with_prev=True, mmap=False):
         for f in fs:
             dir_version[f] = m.get("label_version", 1)
             dir_renderer[f] = m.get("renderer", "keisim")
+            dir_back[f] = float(m.get("expert_wait_back", 0.0))
+            dir_osm[f] = bool(m.get("osm_towns"))
     if not files:
         raise FileNotFoundError(f"no shards in {dirs}")
     sizes, cams, where = [], [], []
@@ -443,6 +476,22 @@ def load_shards(dirs, with_prev=True, mmap=False):
     in_stop_dir = np.isin(data["src"], [i for i, d in enumerate(file_dir) if d in stop_dirs])
     data["stale_creep"] = (old & in_stop_dir & np.isnan(data["ss_d"]) & np.isfinite(data["yield_tta"]) &
                            (data["stand_m"] < STAND_CAP))
+    # the wait point of the give-way rule (EnvConfig.expert_wait_back, collect.py --expert_wait_back): when directories
+    # recorded with different ones are loaded together, all of them get the labels of the one furthest back. Without
+    # that the same approach to a right turn says "on to the wait point" in one directory and "stop 2 m before it" in
+    # another. Not in real towns' right turns: they wait at the junction's entry or before it, which the option leaves
+    # as it is (theirs to the left and straight on, out of a minor road, do move)
+    back = np.array([dir_back[f] for f in files])
+    short = (back.max() - back)[data["src"]]
+    real_right = np.array([dir_osm[f] for f in files])[data["src"]] & (data["cmd"] == CMD_RIGHT)
+    data["wait_back_relabelled"] = np.zeros(len(short), bool)
+    for b in np.unique(short[short > 0]):
+        sel = np.nonzero((short == b) & ~real_right)[0]
+        speed = data["speed"][sel]
+        for k in ("speed", "target_nolight", "ss_go"):
+            data[k] = data[k].astype(np.float32)
+            data[k][sel] = relabel_wait_back(data[k][sel], data["reason"][sel], data["yield_tta"][sel], float(b))
+        data["wait_back_relabelled"][sel] = data["speed"][sel] != speed
     data["keiview"] =np.array([dir_renderer[f] == "keiview" for f in files])[data["src"]]
     data["on_policy"] = np.array([os.path.basename(files[i]).startswith("dagger") for i in range(len(files))])[data["src"]]
     return data, files
