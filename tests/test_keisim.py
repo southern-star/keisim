@@ -2380,6 +2380,82 @@ def test_expert_wait_back():
     assert -0.5 < at0[9] <= 0.1 and -2.5 < at2[9] < -1.5
 
 
+def test_relabel_wait_back_matches_the_expert():
+    """keipilot.data.relabel_wait_back: from the labels of the expert waiting at Lane.wait_s to those of the one
+    waiting 2 m short of it, in the same states (suburban town 2002, episode 9800: the approach to junction 9's right
+    turn). Exact where the wait point binds; at 0 m nothing changes."""
+    from keipilot.data import relabel_wait_back
+    from keisim.config import town_config
+    from scripts.collect import REASONS
+    cfg = EnvConfig()
+    cfg.town = town_config("suburban")
+    cfg.render_rgb = cfg.render_seg = False
+    cfg.traffic.box_rule = cfg.traffic.release_hidden = True
+    env = KeiEnv(cfg)
+    env.reset(town_seed=2002, episode_seed=9800, route_length=600.0)
+    rows = []
+    for _ in range(1500):
+        at = []
+        for back in (0.0, 2.0):
+            cfg.expert_wait_back = back
+            at.append(env.expert.plan(pose=tuple(env.world.ego.pose), s=env.s_ego))
+        cfg.expert_wait_back = 0.0
+        rows.append((at[0]["target_speed"], REASONS.get(at[0]["reason"], 0), at[0]["yield_tta"], at[1]["target_speed"]))
+        if env.step(env.expert_action())[2]:
+            break
+    old, reason, tta, want = (np.array(x) for x in zip(*rows))
+    new = relabel_wait_back(old, reason, tta, 2.0)
+    yld = reason == REASONS["yield"]
+    assert (yld & (np.abs(old - want) > 0.3)).sum() >= 10 and (yld & (old == 0)).any()
+    assert np.abs(new - want)[yld].max() < 1e-3
+    assert np.array_equal(new[~yld], old[~yld].astype(np.float32))
+    assert np.allclose(relabel_wait_back(old, reason, tta, 0.0), old, atol=1e-5)
+
+
+def test_wait_back_relabels_older_shards(tmp_path):
+    """load_shards: loaded with a directory recorded at --expert_wait_back 2, older ones get its labels (speed,
+    target_nolight and ss_go) where the wait point binds, except at right turns in real towns, which wait at the
+    junction's entry either way. Without such a directory, and in it, every label stays."""
+    from keipilot.data import LABEL_KEYS, ShardWriter, load_shards, write_meta
+    from keisim.config import CMD_LEFT, CMD_RIGHT
+    from keisim.expert import CROSSING_B, CROSSING_V, stop_profile
+
+    nan = np.float32(np.nan)
+    v8, v6 = stop_profile(8.0), stop_profile(6.0)
+    x8, x6 = ((CROSSING_V ** 2 + 2 * CROSSING_B * d) ** 0.5 for d in (8.0, 6.0))
+    # (reason, cmd, yield_tta, target, the target 2 m further back): giving way 8 m and 1.5 m before the wait point and
+    # standing at it, 徐行 with nobody and with a car coming, at the wait point, for a zebra at the exit, for a zebra
+    # with no crossing that gives way, behind a car, giving way on the way to the left
+    frames = [(6, CMD_RIGHT, 2.0, v8, v6), (6, CMD_RIGHT, 2.0, stop_profile(1.5), 0.0), (6, CMD_RIGHT, 2.0, 0.0, 0.0),
+              (7, CMD_RIGHT, 8.0, x8, x6), (7, CMD_RIGHT, 2.0, (CROSSING_V ** 2 + 2 * CROSSING_B * 3.0) ** 0.5,
+                                            stop_profile(1.0)), (7, CMD_RIGHT, 8.0, CROSSING_V, CROSSING_V),
+              (9, CMD_RIGHT, 8.0, v8, v6), (9, CMD_RIGHT, nan, v8, v8), (2, CMD_RIGHT, 2.0, v8, v8),
+              (6, CMD_LEFT, 2.0, v8, v6)]
+    for d, meta in (("grid", {}), ("osm", {"osm_towns": ["osm_sapporo_n"]}), ("back2", {"expert_wait_back": 2.0})):
+        w = ShardWriter(str(tmp_path / d), "dagger", frames_per_shard=len(frames))
+        for i, (reason, cmd, tta, target, _) in enumerate(frames):
+            lab = {k: (np.zeros(2, np.float32) if k == "tp" else np.zeros((10, 2), np.float32) if k == "path" else 0)
+                   for k in LABEL_KEYS}
+            lab.update(v=np.float32(3.0), reason=np.int8(reason), cmd=np.int8(cmd), episode=0, step=i, tl=np.int8(3),
+                       speed=np.float32(target), yield_tta=np.float32(tta), target_nolight=np.float32(target),
+                       ss_go=np.float32(target), ss_d=nan, stand_m=np.float32(5.0), lt_over=False, lt_d=nan,
+                       lt_st=np.int8(3), lt_trem=nan, lt_blocked=False)
+            w.add(np.zeros((16, 32, 3), np.uint8), np.zeros((16, 32), np.uint8), **lab)
+        w.flush()
+        write_meta(str(tmp_path / d), label_version=8, **meta)
+    old = np.array([f[3] for f in frames], np.float32)
+    new = np.array([f[4] for f in frames], np.float32)
+    data, _ = load_shards([str(tmp_path / d) for d in ("grid", "osm")])
+    assert np.array_equal(data["speed"], np.r_[old, old]) and not data["wait_back_relabelled"].any()
+    data, _ = load_shards([str(tmp_path / d) for d in ("grid", "osm", "back2")])
+    n = len(frames)
+    for k in ("speed", "target_nolight", "ss_go"):
+        assert np.allclose(data[k][:n], new, atol=1e-5), k
+        assert np.array_equal(data[k][n:2 * n - 1], old[:-1]) and np.isclose(data[k][2 * n - 1], v6), k
+        assert np.array_equal(data[k][2 * n:], old), k
+    assert data["wait_back_relabelled"].tolist() == (old != new).tolist() + [False] * (n - 1) + [True] + [False] * n
+
+
 def test_action_delay():
     """evaluate.py --expert_delay: the decisions reach the car n control steps late, `fill` until the first arrives;
     n = 0 passes each one through."""
