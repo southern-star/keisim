@@ -614,7 +614,7 @@ pi_server.py --telemetry ──PUB tcp://127.0.0.1:5556──→ pi_dash.py ─�
 bash deploy/pi/dash.sh on          # 今から、次の起動からも自動で
 bash deploy/pi/dash.sh status
 bash deploy/pi/dash.sh off         # 入れる前とまったく同じ設定に戻す
-systemctl --user stop keidash-kiosk        # デスクトップを使うあいだだけ画面を閉じる（start で戻る）
+systemctl --user stop keidash-kiosk        # 画面を閉じる（画面の × と同じ。start で戻る）
 journalctl --user-unit keidash --user-unit keidash-kiosk --user-unit keipilot-server -f     # この Pi では journalctl --user だと何も出ない
 ```
 
@@ -626,9 +626,22 @@ journalctl --user-unit keidash --user-unit keidash-kiosk --user-unit keipilot-se
 | `~/.config/systemd/user/keidash.service` | `pi_dash.py`。起動時から動く |
 | `~/.config/systemd/user/keidash-kiosk.service` | 全画面の Chromium。落ちたら開き直す |
 | `~/.config/autostart/keidash.desktop` | デスクトップが出たら上の画面を始める |
+| デスクトップとメニューの `keidash.desktop` | 「KeiDash」のアイコン。閉じた画面を開き直す |
 | `~/.config/autostart-off/ai-hat-drive.desktop` | `ai-hat-drive` の全画面表示の自動起動を、中身を変えずに移したもの（画面を取り合うため）。`ai-hat-drive` のコードと設定は触らない |
 
 再起動でも確かめた: Pi の電源が入ってから触らずに待機画面が出て、PC から走らせると「走行中」に切り替わり、終わると前回の結果つきの待機画面に戻る（D5）。
+
+### 閉じる、電源を切る
+
+画面の右上に 2 つのボタンがある（`pi_dash.py --buttons`。ユニットには入っている。付けなければボタンは出ない）。
+
+- **×**: 画面を閉じてデスクトップに戻る。サーバーは動いたままで、走行中に閉じても運転は続く。デスクトップかメニュー（アクセサリ）の「KeiDash」で開き直せる。Pi を起動し直したときも出る。
+- **電源**: 確かめてから Pi の電源を切る。何も押さなければ 20 秒で元の画面に戻る。走行中に切ると、PC 側の走行は途中で止まる。次に使うときは Pi 本体の電源ボタンを押す。
+
+![](raspi/dash_power.png)
+
+どちらも Pi の中の、この画面からの要求だけを受ける（ほかのサイトのページや LAN の機械からは押せない）。電源を切るのに sudo や設定の変更は要らない:
+デスクトップにログインしているユーザーのサービスには、Raspberry Pi OS の既定で許されている。`--demo` ではボタンは出るが、押しても何も起きない。
 
 ### PC だけで見る、記録と再生
 

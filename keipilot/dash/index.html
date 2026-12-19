@@ -18,6 +18,7 @@ work), CSS fills in between the 10 messages a second, and a frame is drawn only 
 }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); cursor: none; }
+html.mouse, html.mouse body { cursor: default; }        /* for a few seconds after the mouse moved */
 body {
   font-family: "Noto Sans CJK JP", "Noto Sans JP", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif;
   font-size: calc(3.4 * var(--u)); line-height: 1.3; font-variant-numeric: tabular-nums;
@@ -105,13 +106,34 @@ body:not([data-screen=run]) .card { display: grid; }
 [data-screen=run] .state i { background: var(--thr); }
 [data-screen=wait] .state i { background: var(--mark); }
 [data-screen=down] .state i, [data-screen=lost] .state i { background: var(--brk); }
+
+/* close and power off (--buttons): quiet in the corner, but a finger's width */
+button { font: inherit; color: inherit; border: 0; background: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: inherit; }
+.right { display: flex; align-items: center; }
+#buttons { display: flex; margin: calc(-2.5 * var(--u)) calc(-3 * var(--u)) calc(-2 * var(--u)) calc(2 * var(--u)); }
+#buttons button { width: calc(11 * var(--u)); height: calc(9 * var(--u)); display: grid; place-items: center; color: var(--dim); border-radius: calc(1.4 * var(--u)); }
+#buttons svg { width: calc(5 * var(--u)); height: calc(5 * var(--u)); fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+#buttons button:active { background: var(--line); color: var(--text); }
+#ask { position: fixed; inset: 0; z-index: 1; display: grid; place-items: center; background: rgba(6, 8, 11, .82); }
+#ask .tile { width: calc(96 * var(--u)); padding: calc(5 * var(--u)); display: grid; gap: calc(2.4 * var(--u)); text-align: center; }
+#ask h2 { font-size: calc(6.4 * var(--u)); font-weight: 700; }
+#ask p { font-size: calc(3.8 * var(--u)); color: var(--dim); word-break: auto-phrase; text-wrap: balance; }
+#ask #askRun { color: var(--warn); font-weight: 600; }
+#ask .choice { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: calc(3 * var(--u)); margin-top: calc(1.6 * var(--u)); }
+#ask button { height: calc(13 * var(--u)); border-radius: calc(1.4 * var(--u)); font-size: calc(4.4 * var(--u)); font-weight: 700; background: var(--line); }
+#ask #askYes { background: var(--brk); color: #1c0302; }
+#ask button:active { filter: brightness(1.3); }
 [hidden] { display: none !important; }
 </style>
 </head>
 <body data-screen="lost">
 <header>
   <div class="state"><i></i><span id="state">接続中</span><small id="episode"></small></div>
-  <div class="model" id="model"></div>
+  <div class="right"><div class="model" id="model"></div>
+    <div id="buttons" hidden>
+      <button id="power" aria-label="電源を切る"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 V11 M7 6.2 A8 8 0 1 0 17 6.2"/></svg></button>
+      <button id="close" aria-label="画面を閉じる"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5 L19 19 M19 5 L5 19"/></svg></button>
+    </div></div>
 </header>
 <main>
   <section class="steer" aria-label="ステア">
@@ -167,6 +189,10 @@ body:not([data-screen=run]) .card { display: grid; }
   <div class="temps"><span>Pi<b id="temp">–</b></span><span id="hailoBox" hidden>Hailo<b id="hailo"></b></span><span id="throttled" hidden></span></div>
   <div class="note">表示は指令値です（車の操舵の遅れ 0.12 秒は含みません）</div>
 </footer>
+<div id="ask" role="dialog" aria-modal="true" aria-labelledby="askTitle" hidden><div class="tile">
+  <h2 id="askTitle"></h2><p id="askRun" hidden>走行中です。PC 側の走行は途中で止まります</p><p id="askText"></p>
+  <div class="choice"><button id="askNo"></button><button id="askYes">電源を切る</button></div>
+</div></div>
 <script>
 'use strict';
 const $ = (id) => document.getElementById(id);
@@ -276,6 +302,8 @@ function onStatus(s) {
   used = { brakeHold: g.brake_hold, redHold: g.red_hold || g.start_hold, yieldHold: g.yield_hold };
   layers();
   times(s.rate, s.backend);
+  $('buttons').hidden = !s.buttons;
+  $('askRun').hidden = !(asking && s.screen === 'run');
   const h = s.health || {}, deg = (x) => x == null ? '–' : `${x.toFixed(1)}℃`;
   text('temp', deg(h.temp_c));
   $('hailoBox').hidden = h.hailo_c == null;
@@ -305,6 +333,48 @@ function lost() {
   text('episode', '');
   $('last').hidden = true;
 }
+
+// the buttons. Closing needs no question: the KeiDash icon on the desktop opens the page again
+let asking = false, askTimer = 0;
+function ask(title, why, no, yes) {                 // no, yes: whether the buttons are there, no: its name
+  text('askTitle', title);
+  text('askText', why);
+  text('askNo', no || '');
+  $('askNo').hidden = !no;
+  $('askYes').hidden = !yes;
+  asking = !!yes;
+  $('askRun').hidden = !(yes && screen === 'run');
+  $('ask').hidden = false;
+  clearTimeout(askTimer);
+}
+function unask() { clearTimeout(askTimer); asking = false; $('ask').hidden = true; }
+async function press(name, failed) {
+  let why;
+  try {
+    const r = await fetch('/' + name, { method: 'POST', headers: { 'X-KeiDash': '1' } });
+    why = (await r.json()).error;
+  } catch (e) { why = '表示サーバーに接続できません'; }
+  if (why) ask(failed, why, '戻る', false);
+  return !why;
+}
+$('close').onclick = () => press('close', '閉じられませんでした');
+$('power').onclick = () => {
+  ask('Pi の電源を切りますか？', '次に使うときは、Pi 本体の電源ボタンを押します', 'やめる', true);
+  askTimer = setTimeout(unask, 20000);              // left alone, it does not cover the drive
+};
+$('askNo').onclick = unask;
+$('askYes').onclick = async () => {
+  ask('電源を切っています', '画面が消えて、本体のランプが赤になるまで、電源ケーブルを抜かないでください', '', false);
+  if (await press('poweroff', '電源を切れませんでした'))
+    askTimer = setTimeout(() => ask('電源が切れていません', '30 秒たっても Pi が動いています', '戻る', false), 30000);
+};
+let mouseTimer = 0;
+addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' || !(e.movementX || e.movementY)) return;
+  document.documentElement.classList.add('mouse');
+  clearTimeout(mouseTimer);
+  mouseTimer = setTimeout(() => document.documentElement.classList.remove('mouse'), 3000);
+});
 
 const es = new EventSource('/events');
 es.addEventListener('step', (e) => onStep(JSON.parse(e.data)));

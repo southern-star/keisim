@@ -9,6 +9,7 @@
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../.." && pwd)
 UNITS=$HOME/.config/systemd/user; AUTO=$HOME/.config/autostart; KEPT=$HOME/.config/autostart-off
+ICONS="$HOME/.local/share/applications $(xdg-user-dir DESKTOP)"          # the menu and the desktop: opens it again
 SERVER=keipilot-server.service; DROP=$UNITS/$SERVER.d/10-telemetry.conf; OLD=ai-hat-drive.desktop
 
 on() {
@@ -23,6 +24,7 @@ on() {
     [ ! -e "$AUTO/$OLD" ] || mv "$AUTO/$OLD" "$KEPT/$OLD"
     chmod +x "$HERE/kiosk.sh"
     sed "s|@ROOT@|$ROOT|g" "$HERE/keidash.desktop" > "$AUTO/keidash.desktop"
+    for d in $ICONS; do mkdir -p "$d"; cp "$AUTO/keidash.desktop" "$d/"; done
     systemctl --user daemon-reload
     systemctl --user enable keidash.service
     systemctl --user restart "$SERVER" keidash.service
@@ -38,6 +40,7 @@ off() {
     systemctl --user stop keidash-kiosk.service keidash.service 2>/dev/null || true
     systemctl --user disable keidash.service 2>/dev/null || true
     rm -f "$DROP" "$UNITS/keidash.service" "$UNITS/keidash-kiosk.service" "$AUTO/keidash.desktop"
+    for d in $ICONS; do rm -f "$d/keidash.desktop"; done
     rmdir "$UNITS/$SERVER.d" 2>/dev/null || true
     [ ! -e "$KEPT/$OLD" ] || mv "$KEPT/$OLD" "$AUTO/$OLD"
     rmdir "$KEPT" 2>/dev/null || true

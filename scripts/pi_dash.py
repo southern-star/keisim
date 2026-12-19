@@ -16,7 +16,10 @@ waiting screen when the PC, or the server itself, is not there. GET / is the pag
            tyre_deg, left positive), at most --max_hz
   status   once a second, and as soon as the screen changes: {screen: run | wait | down, why, model, backend, safety,
            health, episode, rate: {hz, ms: {pre, head, tail, infer, post, total}} (the last RATE_S seconds: the steps'
-           rate and the medians of their times), last: {episode, steps, act_ms}}
+           rate and the medians of their times), last: {episode, steps, act_ms}, buttons: --buttons}
+
+With --buttons (deploy/pi/keidash.service has it) the page has a button that closes it and one that switches the Pi
+off: POST /close and /poweroff, from this machine's own page only. The demo shows them and does nothing.
 
 The standard library, numpy and pyzmq only (both of the Pi's environments have them).
 """
@@ -28,6 +31,7 @@ import json
 import math
 import os
 import statistics
+import subprocess
 import sys
 import threading
 import time
@@ -273,9 +277,28 @@ def demo(hub, what, stop=lambda: False, sleep=time.sleep):
             sleep(8.0)
 
 
+# ---------------------------------------------------------------------------------------------------- the buttons
+# close: stopped, not failed, so systemd does not open it again; --no-block: the page gets its answer before it goes
+ACTIONS = {"close": ("systemctl", "--user", "--no-block", "stop", "keidash-kiosk.service"),
+           "poweroff": ("systemctl", "--no-ask-password", "poweroff")}
+
+
+def act(name):
+    """What a button does; None, or why it could not."""
+    try:
+        r = subprocess.run(ACTIONS[name], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return str(ex)
+    return None if r.returncode == 0 else r.stderr.strip() or f"exit code {r.returncode}"
+
+
+def act_demo(name):
+    print(f"{name}: the demo does nothing", flush=True)
+
+
 # ---------------------------------------------------------------------------------------------------- the pages
 class Handler(BaseHTTPRequestHandler):
-    hub, min_gap = None, 0.05
+    hub, min_gap, act = None, 0.05, None
 
     def do_GET(self):
         path = self.path.split("?")[0]
@@ -300,6 +323,27 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
+    def do_POST(self):
+        name = self.path[1:]
+        if self.act is None or name not in ACTIONS:
+            return self.send_error(404)
+        # only this machine's own page: another site's page cannot add the header, nor come under this host's name
+        if (self.client_address[0] != "127.0.0.1" or self.headers.get("X-KeiDash") != "1"
+                or self.headers.get("Host", "").rsplit(":", 1)[0] not in ("127.0.0.1", "localhost")):
+            return self.send_error(403)
+        why = self.act(name)
+        if why:
+            print(f"{name}: {why}", flush=True)
+        body = json.dumps({"error": why}).encode()
+        self.send_response(500 if why else 200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        try:
+            self.wfile.write(body)
+        except OSError:                                 # the page has gone already
+            pass
+
     def events(self):
         hub, sent, shown, t_status, t_step = self.hub, None, None, -math.inf, -math.inf
         self.wfile.write(b"retry: 1000\n\n")
@@ -309,7 +353,7 @@ class Handler(BaseHTTPRequestHandler):
                 screen = hub.screen()
                 step, n = hub.step, hub.n_step
             if screen != shown or now - t_status >= 1.0:            # before the step: the page knows its screen
-                self.event("status", hub.view())
+                self.event("status", {**hub.view(), "buttons": self.act is not None})
                 shown, t_status = screen, now
             if screen[0] == "run" and n != sent and now - t_step >= self.min_gap:
                 self.event("step", step)
@@ -334,9 +378,11 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"               # on Windows it would let two servers share the port
 
 
-def make_server(hub, bind, max_hz=20.0):
+def make_server(hub, bind, max_hz=20.0, act=None):
+    """act(name): what the page's buttons do (None: it has none)."""
     host, port = bind.rsplit(":", 1)
-    return Server((host, int(port)), type("DashHandler", (Handler,), {"hub": hub, "min_gap": 1.0 / max_hz}))
+    return Server((host, int(port)), type("DashHandler", (Handler,), {
+        "hub": hub, "min_gap": 1.0 / max_hz, "act": None if act is None else staticmethod(act)}))
 
 
 def main():
@@ -351,6 +397,8 @@ def main():
                     help="a made-up drive instead of the server's messages (or one screen only)")
     ap.add_argument("--record", metavar="FILE", help="keep the server's messages in this new file (JSON lines)")
     ap.add_argument("--replay", metavar="FILE", help="show a --record file instead of the server's messages")
+    ap.add_argument("--buttons", action="store_true",
+                    help="the page can close itself (keidash-kiosk) and switch this machine off")
     args = ap.parse_args()
     if sum(x is not None for x in (args.demo, args.record, args.replay)) > 1:
         ap.error("--demo, --record and --replay: one of them at a time")
@@ -369,7 +417,7 @@ def main():
     source, a = ((demo, (hub, args.demo)) if args.demo else (replay, (hub, args.replay)) if args.replay else
                  (receive, (hub, args.sub, lambda: False, record)))
     threading.Thread(target=source, args=a, daemon=True).start()
-    httpd = make_server(hub, args.bind, args.max_hz)
+    httpd = make_server(hub, args.bind, args.max_hz, act_demo if args.demo else act if args.buttons else None)
     print(f"http://{args.bind}/  from {'the demo' if args.demo else args.replay or args.sub}"
           + (f", kept in {args.record}" if record else ""), flush=True)
     try:

@@ -6,7 +6,7 @@ Description=KeiDash: the page of what KeiPilot is doing (127.0.0.1:8090)
 [Service]
 Type=exec
 WorkingDirectory=@ROOT@
-ExecStart=@PYTHON@ scripts/pi_dash.py
+ExecStart=@PYTHON@ scripts/pi_dash.py --buttons
 Environment=PYTHONUNBUFFERED=1
 # only when a core has nothing else to do: the inference never waits for the display
 CPUSchedulingPolicy=idle
