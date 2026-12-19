@@ -1,5 +1,6 @@
 # The Pi's display: the full-screen browser on keidash.service's page. It needs the desktop, so the desktop's autostart
-# starts it (keidash.desktop, kiosk.sh), not the boot.  systemctl --user stop keidash-kiosk  gives the desktop back.
+# starts it (keidash.desktop, kiosk.sh), not the boot.  The page's × (or  systemctl --user stop keidash-kiosk)  gives
+# the desktop back, the KeiDash icon on it opens the page again.
 [Unit]
 Description=KeiDash on the Pi's screen (Chromium, full screen)
 Wants=keidash.service

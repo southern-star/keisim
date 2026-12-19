@@ -78,6 +78,54 @@ def test_the_demo_serves_the_page_and_its_events():
         proc.wait(10)
 
 
+def test_the_buttons():
+    """Close and power off: only with --buttons, only for this machine's own page; why it failed comes back."""
+    done, why = [], {}
+    hub = pd.Hub()
+    plain = pd.make_server(hub, "127.0.0.1:0")
+    httpd = pd.make_server(hub, "127.0.0.1:0", act=lambda name: done.append(name) or why.get(name))
+    for s in (plain, httpd):
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    url, no_buttons = (f"http://127.0.0.1:{s.server_address[1]}" for s in (httpd, plain))
+
+    def post(url, **headers):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, b"", headers, method="POST"), timeout=5) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as ex:
+            return ex.code, ex.read()
+
+    own = {"X-KeiDash": "1"}
+    try:
+        assert _events(url, ("status",))["status"]["buttons"] is True
+        assert _events(no_buttons, ("status",))["status"]["buttons"] is False
+        assert post(no_buttons + "/poweroff", **own)[0] == 404
+        assert post(url + "/reboot", **own)[0] == 404
+        assert post(url + "/poweroff")[0] == 403                                # a form on another site's page
+        assert post(url + "/poweroff", Host="evil.example:8090", **own)[0] == 403       # its name pointed at 127.0.0.1
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(url + "/poweroff", timeout=5)                # a GET does nothing
+        assert done == []
+        assert post(url + "/close", **own) == (200, {"error": None})
+        why["poweroff"] = "Interactive authentication required."
+        code, body = post(url + "/poweroff", **own)
+        assert code == 500 and json.loads(body) == {"error": why["poweroff"]}
+        assert done == ["close", "poweroff"]
+    finally:
+        for s in (plain, httpd):
+            s.shutdown()
+            s.server_close()
+
+
+def test_a_button_that_cannot_says_why(monkeypatch):
+    monkeypatch.setitem(pd.ACTIONS, "close", (sys.executable, "-c", "import sys; sys.exit('no such unit')"))
+    assert pd.act("close") == "no such unit"
+    monkeypatch.setitem(pd.ACTIONS, "close", (sys.executable, "-c", ""))
+    assert pd.act("close") is None
+    monkeypatch.setitem(pd.ACTIONS, "close", ("no-such-program-here",))
+    assert pd.act("close")
+
+
 def test_the_page_loads_nothing_from_elsewhere():
     page = open(pd.PAGE, encoding="utf-8").read()
     assert not re.search(r"""(src|href)\s*=\s*["'](?!data:)|@import|url\(|https?://""", page)
