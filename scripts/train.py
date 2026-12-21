@@ -20,7 +20,7 @@ from torch.utils.data import DataLoader, WeightedRandomSampler
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from keipilot.data import (FUTURE_HORIZONS, N_TL_VISIBLE, STEP_S, DrivingDataset, future_index,  # noqa: E402
-                           load_shards)
+                           give_stops, load_shards)
 from keipilot.model import KeiPilot, channels_last, compute_loss  # noqa: E402
 from keisim.config import N_SEM, SEM  # noqa: E402
 from keisim.expert import YELLOW_VERSION  # noqa: E402
@@ -208,6 +208,12 @@ def main():
     ap.add_argument("--tl_visible", action="store_true",
                     help="round 15's light labels: only lamps the cameras show, red + right arrow as a 5th class "
                          "(keipilot.data.visible_tl); the model gets 5 light classes")
+    ap.add_argument("--give_stop_share", type=float, default=0.0,
+                    help="raise the sampling weight of the frames near a give-way stop (keipilot.data.give_stops: the "
+                         "expert's target at most 0.5 m/s with a give-way reason while the car moves, and the frames "
+                         "of the same episode within --give_stop_window s) until they are this share of the samples; "
+                         "never lowered. 0: off")
+    ap.add_argument("--give_stop_window", type=float, default=1.5, help="--give_stop_share: s on either side")
     ap.add_argument("--mmap", action="store_true",
                     help="leave the shards' image bytes on disk (np.memmap) instead of reading them all into memory; "
                          "same frames and batches, the page cache holds what fits")
@@ -276,6 +282,19 @@ def main():
     if data["wait_back_relabelled"].any():
         print(f"relabelled {int(data['wait_back_relabelled'].sum())} frames before a crossing that gives way to the "
               f"wait point further back (--expert_wait_back)", flush=True)
+    if args.give_stop_share > 0:     # roadmap 2o: the moments a give-way stop is decided, counted before training
+        key, near = give_stops(data, files, args.give_stop_window)
+        tr = np.zeros(N, bool)
+        tr[tr_idx] = True
+        ws, wt = w[near & tr].sum(), w[tr].sum()
+        share = ws / max(wt, 1e-12)
+        print(f"give-way stops: {int((key & tr).sum())} training frames where the expert stops for a give-way reason "
+              f"while the car moves, {int((near & tr).sum())} within {args.give_stop_window:g} s of one; their share "
+              f"of the samples {share:.2%}", flush=True)
+        if ws > 0 and share < args.give_stop_share:
+            f = args.give_stop_share * (wt - ws) / (ws * (1.0 - args.give_stop_share))
+            w[near] *= f
+            print(f"give-way stops: weight x{f:.2f}, share {w[near & tr].sum() / w[tr].sum():.2%}", flush=True)
     w = w[tr_idx]
     if future:
         print(f"expected share of the samples with a future label: {w[fut_ok[tr_idx]].sum() / w.sum():.1%}", flush=True)
