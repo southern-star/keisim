@@ -515,6 +515,39 @@ def episode_groups(data, files):
     return grp.reshape(-1).astype(np.int64)
 
 
+# the give-way reasons of tools/hold_delay_report.py's group "give" (scripts/collect.py REASONS)
+GIVE_REASONS = (6, 7, 8, 5)         # yield, crossing, stop_sign, junction_blocked
+
+
+def give_stops(data, files, window_s=1.5, reasons=GIVE_REASONS, stop_v=0.5, move_v=1.0):
+    """The moments a give-way stop is decided (roadmap 2m, 2o): frames where the expert's target (the label `speed`)
+    is at most stop_v m/s with a reason in `reasons` while the car still moves faster than move_v m/s. In round 20's
+    sets they were about 0.2 % of the frames, and the model ran on through two of three such moments in Sapporo
+    (tools/hold_delay_report.py --group give: the same stop_v and move_v). Returns (key, near): key marks those frames,
+    near the frames of the same episode within window_s s of one of them (key included)."""
+    speed, v = np.asarray(data["speed"], np.float32), np.asarray(data["v"], np.float32)
+    key = np.isin(data["reason"], reasons) & (speed <= stop_v) & (v > move_v)
+    near = key.copy()
+    if not key.any() or window_s <= 0:
+        return key, near
+    grp = episode_groups(data, files)
+    step = np.asarray(data["step"]).astype(np.int64)
+    win = int(round(window_s / STEP_S))
+    order = np.lexsort((step, grp))
+    g, s, k = grp[order], step[order], key[order]
+    starts = np.r_[0, np.nonzero(np.diff(g))[0] + 1]
+    ends = np.r_[starts[1:], len(g)]
+    for a, b in zip(starts, ends):
+        ks = s[a:b][k[a:b]]
+        if not len(ks):
+            continue
+        ss = s[a:b]
+        lo = np.searchsorted(ks, ss - win, side="left")      # the first key step at or after this frame's step - win
+        hit = (lo < len(ks)) & (ks[np.minimum(lo, len(ks) - 1)] <= ss + win)
+        near[order[a:b][hit]] = True
+    return key, near
+
+
 def future_index(data, files, horizons=FUTURE_HORIZONS):
     """The future frames of load_shards' frames, for an auxiliary head that predicts the segmentation `h` control
     steps ahead: fut[i, j] is the frame of the same episode recorded horizons[j] steps after frame i, or -1. An

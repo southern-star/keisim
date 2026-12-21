@@ -601,6 +601,12 @@ mc16 から、次を 1 回の学習にまとめます。13 回目までと同じ
   - 長い車がきつい曲がり角ですれ違う場面を、シミュレーターで直すか (周りの車が角の手前で待つ、`--npc_sweep` を評価でも使うなど)、評価で別に数えます。
   - 交差点の中にいる扱いで抜けに出る周りの車を、手本が譲る相手に入れるか決めます。
 
+## 2p. 22 回目: 譲れで止まる瞬間に重み (mc22p → mc23p)
+
+- [ ] **22 回目 (mc22p → mc23p)**: 21 回目と同じ組・枚数・重み (どの組も `--expert_wait_back 2`) で、mc22p の DAgger で集め直し、学習で譲れで止まる瞬間に重みをつけます。手順は [multicam/rounds/round22.sh](multicam/rounds/round22.sh) と [round22_gpu.sh](multicam/rounds/round22_gpu.sh) です。
+  - 譲れで止まる瞬間: 手本の目標が 0.5 m/s 以下で、理由が譲れ (yield・crossing・stop_sign・junction_blocked) で、車が 1 m/s より速く動いているフレームと、同じエピソードでその前後 1.5 秒のフレーム (`keipilot.data.give_stops`、`tools/hold_delay_report.py --group give` と同じ決め方) です。`train.py --give_stop_share 0.08` で、これらが学習のサンプルの 8% になるまで重みを上げます (下げはしません)。学習の前に、枚数ともとの割合を表示します。
+  - 主な比較は `--ped_turn_back` オフのまま、mc22p の 21 回目の結果と比べます。譲れで 3 秒以内に止まったのは、mc22p で 37 / 111 回です (`runs/twopc/hold_r22.txt`)。止まりすぎて、向かい合いや止まったままのルートが増えていないかも見ます。
+
 ## 3. その次にシミュレーターへ足す要素
 
 - [x] **歩道を走る自転車** ([sidewalk_bikes.md](sidewalk_bikes.md)): 歩道の車道寄りを走り、交差点の角を曲がるか、横断歩道 (信号) や道路の口 (信号なし) を渡ります (`TrafficConfig.sidewalk_bikes`、既定はオフ)。エキスパートは巻き込みと出会い頭で譲ります。周りの車との衝突が増える件は未解決です。学習にはまだ使っていません。
