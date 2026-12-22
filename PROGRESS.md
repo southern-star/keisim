@@ -7,6 +7,21 @@
 Hailo-8L の段階（H0〜）: 設計図は `docs/raspi_hailo_design.md`（`main` の e7e22d1）。作業ブランチは `raspi/hailo`（`main` の 54cc98e から）。
 開発の Linux 機は Core i5-10400F / 32 GB / RTX 3060 12 GB / Ubuntu 22.04（DFC 用）。Linux 機から Pi へは家の LAN（Wi-Fi）で入る。閉ループの PC は Windows 機のまま。
 
+## 2026-12-22 Pi のモデルを v0.15.0（mc22p）に
+
+作業ブランチは `raspi/hailo-v015`（`main` の 591e2f7 から）。Pi の `keipilot-server` を v0.13.0 から v0.15.0 のモデルに替えた。
+手順と数は `docs/raspi.md` の「モデルを新しい版にする」。
+
+- Windows 機: v0.15.0 の `keipilot_mc.onnx`（`2ab1a5a3…`）を運転用に切り出し（847 → 806 ノード）、head と tail に分けた。元との差 0。
+- Linux 機（本人）: head を HEF に（DFC 3.33.1、v0.13 と同じ較正の 2,048 枚、1 コンテキスト）。HEF `af30fb26…`。
+- Pi: head 5.19 / 5.37 ms、精度は関門 2 を満たした（信号 100 %、target_speed p95 0.025 m/s、path p95 0.022 m）。
+  v0.13 のファイルは `runs/hailo/v013/` に退け、同じ名前で差し替えた。サーバーの `hello` は新しい sha256 を返す。
+- 1 本（1000:9000、実時間、KeiView）: 完走、違反なし、すべて 1 ティック。Pi p95 19.4 ms（v0.13 18.7 ms）。
+  `render_miss` は 718 と多かった（v0.13 は 27）。増えたのは PC の描画とネットワークの時間で、PC の CPU は 100 %（iCloudPhotos）。
+
+していないこと: Linux 機のエミュレーターでの精度（`h3_emulated.json` は届いていない。Pi の実機で判定した）。test スイート 20 ルート。
+PC の負荷が低いときの走り直し。Pi の電源を入れ直したあとの起動（ファイル名は同じなので変わらない見込み）。
+
 ## 2026-12-19 ダッシュボード: 閉じるボタンと電源ボタン
 
 作業ブランチは `raspi/dash-buttons`（`main` の 56d3497 から。D0〜D5 は PR #142 でマージ済み）。右上に ×（閉じる）と電源のボタンを足した。使い方は `docs/raspi.md`。

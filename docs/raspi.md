@@ -994,3 +994,47 @@ test スイート 20 ルート（Pi、KeiView の描画、実時間、README 5 �
 - H6（`ai-hat-drive` と同時に動かす）はやっていない（本人の判断）。共用には、両方が HailoRT のマルチプロセスのサービス経由で開く必要がある。
 - Pi を再起動すると `ai-hat-drive.service` が立ち上がり（enabled）、Hailo を取り合う。Hailo 版の `pi_server.py` は自動では立ち上がらない。
   （その後、`ai-hat-drive.service` は無効にし、Hailo 版の `pi_server.py` はユーザーユニット `keipilot-server` として起動時に立ち上がるようにした。）
+
+### モデルを新しい版にする（v0.15.0、2026-12-22）
+
+Pi の `keipilot-server` は `runs/hailo/keipilot_mc_drive_head.hef` と `_tail.onnx` を読む（ユニットは Pi の中だけ）。
+新しいリリースは H1〜H3 と同じ手順で作り、精度と速さを Pi で確かめてから、同じ名前のファイルを差し替える。
+較正と比較の画像（`runs/hailo/calib_*.npz`、`compare_*.npz`）は画像だけなので、版が変わってもそのまま使える。
+
+```bash
+# Windows 機か Linux 機（keisim）: 運転用に切り出して head と tail に分ける（元との差が 0 であることを確かめて書く）
+gh release download v0.15.0 -R southern-star/keisim -p keipilot_mc.onnx -D runs/hailo/v015
+uv run --with onnx scripts/onnx_drive_only.py runs/hailo/v015/keipilot_mc.onnx runs/hailo/v015/keipilot_mc_drive.onnx
+uv run --with onnx scripts/hailo_split.py runs/hailo/v015/keipilot_mc_drive.onnx --out_dir runs/hailo/v015
+# Linux 機（DFC の環境）: head → HEF（H2 と同じ較正）。HEF を Pi の runs/hailo/v015/ に送る
+CUDA_VISIBLE_DEVICES=0 ../hailo_dfc/.venv/bin/python scripts/hailo_compile.py \
+    runs/hailo/v015/keipilot_mc_drive_split.json --calib runs/hailo/calib_keisim.npz runs/hailo/calib_keiview.npz
+# Pi: サーバーを止めて（Hailo を空ける）速さと精度。通ったら前の版を退けて差し替える
+systemctl --user stop keipilot-server
+.venv-hailo/bin/python scripts/pi_bench.py --hailo runs/hailo/v015/keipilot_mc_drive_head.hef --runs 1000 \
+    --input runs/raspi/m2/obs.npz --head_onnx runs/hailo/v015/keipilot_mc_drive_head.onnx --json runs/hailo/v015/h2_bench.json
+.venv-hailo/bin/python scripts/hailo_accuracy.py runs/hailo/v015/keipilot_mc_drive_split.json \
+    --compare runs/hailo/compare_keisim.npz runs/hailo/compare_keiview.npz \
+    --hef runs/hailo/v015/keipilot_mc_drive_head.hef --json runs/hailo/v015/h3_head.json
+cd runs/hailo && mkdir v013 && for f in keipilot_mc_drive_head.hef keipilot_mc_drive_head.onnx keipilot_mc_drive_tail.onnx \
+    keipilot_mc_drive_split.json keipilot_mc_drive_head_compile.json; do mv $f v013/; cp v015/$f .; done
+cp v015/keipilot_mc_drive.onnx . && systemctl --user start keipilot-server      # 戻すときは v013/ のものを同じ名前で戻す
+```
+
+| | v0.13.0（12-10） | **v0.15.0（mc22p）** |
+|---|---:|---:|
+| 運転用の ONNX（sha256） | `210d308b…` | `a4b30438…` |
+| HEF（sha256、大きさ、コンパイル） | `2f92b003…`、19.4 MB | `af30fb26…`、18.9 MB、1 コンテキスト、約 5 分 |
+| head と tail と元の差（観測 1 個と乱数 8 個、ORT） | 0 | 0 |
+| head（Hailo、画像 2 枚、1,000 回、中央値 / p95） | 4.87 / 5.05 ms | 5.19 / 5.37 ms |
+| SNR proj3 / proj4（Pi の Hailo、比較の 512 フレーム） | 28.2 / 26.5 dB | 27.2 / 26.8 dB |
+| 信号の一致 | 100 % | 100 % |
+| target_speed の差 p95 / 最大 | 0.024 / 0.222 m/s | 0.025 / 0.428 m/s |
+| path の差 p95 / 最大 | 0.022 / 0.175 m | 0.022 / 0.271 m |
+| yield_tta の差 p95 / 最大 | 0.210 / 0.848 s | 0.284 / 1.002 s |
+| 安全層のしきい値の反対側にずれたフレーム | YieldHold 1 | RedHold 1、YieldHold 3（停止と信号「なし」は 0） |
+
+- 関門 2（信号 99 % 以上、target_speed p95 0.5 以内、path p95 0.3 以内）を満たした。
+- 1 本（1000:9000、実時間、KeiView、README 5 章の安全層）: 完走、違反なし、遅れはすべて 1 ティック。Pi `ms.total` 17.0 / 19.4 / 34.0 ms
+  （v0.13 は 16.6 / 18.7 / 32.9）。PC 側の `render_miss` は 718（v0.13 は 27）、PC のネットワーク分 19.0 ms（同 6.6 ms）、描画 47.3 ms（同 38.9 ms）。
+  走らせたあとの PC の CPU は 100 % で iCloudPhotos が多く使っていた。Pi 側の数は変わらないので、PC 側の負荷と見ている（確かめてはいない）。
