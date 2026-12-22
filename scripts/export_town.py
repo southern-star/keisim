@@ -523,9 +523,14 @@ def main():
     courses.add_argument("--curve", nargs="*", default=None, metavar="VARIANT",
                     help="export curve test courses instead (keisim/curve_course.py: VARIANT_NAMES; no names: all of "
                          "them) as town_curve_<variant>_<version>.json")
+    courses.add_argument("--bypass", action="store_true",
+                         help="export the suburban bypass of KeiSim Next (keisim/bypass.py)")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    if args.scenic is not None:
+    if args.bypass:
+        from keisim.bypass import VERSION, bypass_town
+        jobs = [(f"bypass_{VERSION}", lambda: export_town(bypass_town(), walk=args.walk))]
+    elif args.scenic is not None:
         from keisim.scenic import DRIVES, VERSION, scenic_town
         jobs = [(f"scenic_{v}_{VERSION}", lambda v=v: export_town(scenic_town(v), walk=args.walk))
                 for v in args.scenic or DRIVES]

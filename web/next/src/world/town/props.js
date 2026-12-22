@@ -19,7 +19,7 @@ export class Wires {
 }
 
 /** Poles, their gear, the wires between them. P3(x, y): plan to three.js. */
-export function utilities({ K, D, wires, poles, spans, drops, P3, roadY }) {
+export function utilities({ K, D, wires, poles, spans, drops, P3, roadY, prints = true }) {
   let r; const arm = (p) => { const [X, Z] = P3(p.x, p.y); return [X, Z, frontRot(p.nx, p.ny)]; };      // the pole's front looks at the road
   for (const p of poles) {
     r = rng(91 + p.k * 17); const [X, Z, rot] = arm(p), y0 = roadY(p.x, p.y), H = p.h, full = true, S = D; K.at(X, 0, Z, rot).mat(M.concrete, [0.60, 0.60, 0.59], r()); K.rod([0, y0 - 0.1, 0], [0, H, 0], 0.155, 0.10, 14, true);
@@ -32,7 +32,7 @@ export function utilities({ K, D, wires, poles, spans, drops, P3, roadY }) {
     if (p.tr) { K.mat(M.metal, [0.42, 0.43, 0.43], r(), 0, 1, 0.12); for (const e of p.k % 2 ? [-0.36, 0.36] : [0.0]) { const z = p.k % 2 ? 0.16 : 0.42; K.rod([e, H - 2.45, z], [e, H - 1.55, z], 0.27, undefined, 14, true); if (S) { S.mat(M.plastic, [0.7, 0.69, 0.66], r()); for (const q of [-0.1, 0.1]) S.rod([e + q, H - 1.55, z], [e + q, H - 1.38, z], 0.035, 0.02, 6, true); } } K.mat(M.metal, [0.46, 0.46, 0.45], r()); K.box(-0.7, 0.7, H - 2.52, H - 2.45, 0.05, 0.62, 'fblrtd'); }
     // the lamp over the street, the guard at the foot, an advertisement or the street's name
     if (p.lamp) { K.mat(M.metal, [0.5, 0.5, 0.49], r()); K.rod([0, 4.75, 0.1], [0, 5.02, 0.62], 0.022, undefined, 6); K.mat(M.plastic, [0.62, 0.62, 0.60], r()); K.box(-0.11, 0.11, 4.98, 5.07, 0.52, 1.05, 'fblrtd'); K.mat(M.lamp, [0.75, 0.78, 0.8], r(), 0.0); K.poly([[-0.09, 4.976, 0.55], [0.09, 4.976, 0.55], [0.09, 4.976, 1.02], [-0.09, 4.976, 1.02]]); }
-    if (full) { const n = 14, wrap = (name, y, h, half) => { const [a, b, c, d] = ATLAS[name], R = 0.166 - 0.0045 * y; D.mat(M.print, [1, 1, 1], r()); for (let i = 0; i < n * half; i++) { const t0 = Math.PI / 2 + (i / n - half / 2) * 6.2832, t1 = t0 + 6.2832 / n, u0 = c - (c - a) * i / (n * half), u1 = c - (c - a) * (i + 1) / (n * half), q = (t, v) => [R * Math.cos(t), v, R * Math.sin(t)]; D.poly([q(t1, y), q(t0, y), q(t0, y + h), q(t1, y + h)], [[u1, b], [u0, b], [u0, d], [u1, d]]); } }; if (r() < 0.45) wrap('band', y0 + 0.25, 1.1, 1); if (r() < 0.5) wrap(r() < 0.5 ? 'ad' : 'ad2', 1.95, 1.3, 0.5); else if (r() < 0.6) wrap('addr', 1.9, 0.62, 0.28); }
+    if (full && prints) { const n = 14, wrap = (name, y, h, half) => { const [a, b, c, d] = ATLAS[name], R = 0.166 - 0.0045 * y; D.mat(M.print, [1, 1, 1], r()); for (let i = 0; i < n * half; i++) { const t0 = Math.PI / 2 + (i / n - half / 2) * 6.2832, t1 = t0 + 6.2832 / n, u0 = c - (c - a) * i / (n * half), u1 = c - (c - a) * (i + 1) / (n * half), q = (t, v) => [R * Math.cos(t), v, R * Math.sin(t)]; D.poly([q(t1, y), q(t0, y), q(t0, y + h), q(t1, y + h)], [[u1, b], [u0, b], [u0, d], [u1, d]]); } }; if (r() < 0.45) wrap('band', y0 + 0.25, 1.1, 1); if (r() < 0.5) wrap(r() < 0.5 ? 'ad' : 'ad2', 1.95, 1.3, 0.5); else if (r() < 0.6) wrap('addr', 1.9, 0.62, 0.28); }
   }
   const at = (p, u, y, z) => { const [X, Z, rot] = arm(p), c = Math.cos(rot), s = Math.sin(rot); return [X + c * u + s * z, y, Z - s * u + c * z]; };
   for (const [a, b, main] of spans) {

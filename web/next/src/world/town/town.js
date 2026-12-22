@@ -18,10 +18,10 @@ export const LOOP = [27, 35, 45, 88, 89, 120, 122, 121, 72];      // nine lanes 
 const NEAR = 165, KEEP = 235, FINE = 84, FINE_KEEP = 130;      // m from the car or the camera to a square's middle: build it, drop it
 
 /** Start the builder; ready as soon as the town can be stood on. */
-export async function openTown(buildLanes) {
-  const w = new Worker(new URL('./builder.js', import.meta.url), { type: 'module' }), box = [], wait = {}; const need = (type) => new Promise((res, rej) => { wait[type] = res; wait.fail = rej; });
+export async function openTown(buildLanes, { worker: w = new Worker(new URL('./builder.js', import.meta.url), { type: 'module' }), url = URL_TOWN } = {}) {
+  const box = [], wait = {}; const need = (type) => new Promise((res, rej) => { wait[type] = res; wait.fail = rej; });
   const inbox = { list: box, fail: null }; w.onerror = (e) => { inbox.fail = new Error(e.message || '町を作るスレッドが起動しません'); if (wait.fail) wait.fail(inbox.fail); }; w.onmessage = ({ data: m }) => { if (m.type === 'error') { inbox.fail = new Error(m.message); console.error('[builder]', m.message); if (wait.fail) wait.fail(inbox.fail); } else if (wait[m.type]) { const f = wait[m.type]; delete wait[m.type]; f(m); } else box.push(m); };
-  const first = need('data'), second = need('fields'); w.postMessage({ type: 'open', url: new URL(URL_TOWN, location.href).href }); const { data } = await first, fields = await second, lanes = passable(buildLanes(data)); return { T: { data, origin: data.origin, cfg: data.cfg }, lanes, streets: new Streets(data, fields), tex: fields.tex, worker: w, inbox };
+  const first = need('data'), second = need('fields'); w.postMessage({ type: 'open', url: new URL(url, location.href).href }); const { data } = await first, fields = await second, lanes = passable(buildLanes(data)); return { T: { data, origin: data.origin, cfg: data.cfg }, lanes, streets: new Streets(data, fields), tex: fields.tex, worker: w, inbox };
 }
 /** The navigator of web/src/nav.js picks its way at random; for a measured lap, the lanes of the loop only lead on along it. */
 /** Without the double bends that fold back within a few metres (left at once followed by right, or the reverse, over 90
@@ -37,13 +37,13 @@ export function guide(nav, loop) {
 }
 
 /** Parked cars: a handful of models that stand in for the ones that are near. */
-class Parked {
-  constructor(world, org, n = 16) { const names = ['white', 'silver', 'black', 'navy', 'white', 'beige', 'silver', 'green', 'blue', 'black']; this.org = org; this.list = new Map(); this.pool = Array.from({ length: n }, (_, i) => { const m = new Car(world, { type: i % 3 === 0 ? 'kei' : 'hatch', paint: names[(i * 7) % names.length], detail: 0.04, hero: false }); m.root.traverse((o) => { if (o.isMesh) o.frustumCulled = true; }); m.lights({ on: 0 }); m.root.visible = false; m.kei = i % 3 === 0; return m; }); }
+export class Parked {
+  constructor(world, org, n = 16, reach = 85) { this.reach = reach; const names = ['white', 'silver', 'black', 'navy', 'white', 'beige', 'silver', 'green', 'blue', 'black']; this.org = org; this.list = new Map(); this.pool = Array.from({ length: n }, (_, i) => { const m = new Car(world, { type: i % 3 === 0 ? 'kei' : 'hatch', paint: names[(i * 7) % names.length], detail: 0.04, hero: false }); m.root.traverse((o) => { if (o.isMesh) o.frustumCulled = true; }); m.lights({ on: 0 }); m.root.visible = false; m.kei = i % 3 === 0; return m; }); }
   put(key, cars) { const [ox, oy] = this.org; this.list.set(key, cars.map((c) => ({ ...c, X: c.x - ox, Z: oy - c.y, tone: Math.floor(Math.abs(c.x * 7 + c.y * 13)) }))); }
   drop(key) { for (const c of this.list.get(key) || []) this.leave(c); this.list.delete(key); }
   leave(c) { if (c.m) { c.m.root.visible = false; c.m.on = null; c.m = null; } }
   update(cam, ego) {
-    const near = []; for (const l of this.list.values()) for (const c of l) { c.d = Math.min(Math.hypot(c.X - cam.x, c.Z - cam.z), Math.hypot(c.X - ego.x, c.Z - ego.z)); if (!this.off && c.d < (c.m ? 92 : 85)) near.push(c); else this.leave(c); } near.sort((a, b) => a.d - b.d); for (const c of near.slice(this.pool.length)) this.leave(c);
+    const near = []; for (const l of this.list.values()) for (const c of l) { c.d = Math.min(Math.hypot(c.X - cam.x, c.Z - cam.z), Math.hypot(c.X - ego.x, c.Z - ego.z)); if (!this.off && c.d < (c.m ? this.reach + 7 : this.reach)) near.push(c); else this.leave(c); } near.sort((a, b) => a.d - b.d); for (const c of near.slice(this.pool.length)) this.leave(c);
     for (const c of near.slice(0, this.pool.length)) { if (c.m) continue; const free = this.pool.filter((m) => !m.on), kind = free.filter((m) => m.kei === !!c.kei), m = (kind.length ? kind : c.kei ? [] : free)[c.tone % Math.max(1, kind.length || free.length)]; if (!m) continue; m.on = c; c.m = m; m.place(new THREE.Vector3(c.X, c.z, c.Z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), c.yaw), c.tone, 0); m.root.visible = true; m.cut(); }
   }
 }

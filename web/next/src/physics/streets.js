@@ -13,14 +13,18 @@ const Q = 2048, SQUARE = 48;      // the fields are kept as 1/2048 m in 16 bits;
 export class Streets {
   /** data: the town export; fields: {sd, pub} worked out before (by the builder's thread), else they are made here. */
   constructor(data, fields = null) {
-    this.data = data; this.org = data.origin; this.town = true; this.hw = 3.75; this.laneW = 3; this.lane = 0; this.wet = 0; this.route = new Route();
+    this.data = data; this.org = data.origin; this.town = true; this.hw = 3.75; this.laneW = 3; this.lane = 0; this.wet = 0; this.route = new Route(); this.bank = data.bank || 0;      // data.pads: paved lots beside the sidewalk, level with it; data.bank: m that the land lies lower than the road; data.river {x, half}: a river from north to south, under bridges
     const [bx0, by0, bx1, by1] = data.bbox, res = this.res = 0.25, m = 24, size = (a, b) => Math.ceil((b - a + 2 * m) / SQUARE) * SQUARE / res; this.x0 = Math.floor(bx0 - m); this.y0 = Math.floor(by0 - m); this.W = size(bx0, bx1); this.H = size(by0, by1); this.box = [this.x0, this.y0, this.x0 + this.W * res, this.y0 + this.H * res];
     if (fields) { this.sd = fields.sd; this.pub = fields.pub; } else this.measure(); this.repairs();
   }
+  /** Where the roads go over the river: the joints at both ends of each bridge [x, y, heading, half width of the road]. */
+  spans() {
+    const v = this.data.river, out = []; if (!v) return out; for (const r of this.data.roads) for (let i = 1; i < r.center.length; i++) { const a = r.center[i - 1], b = r.center[i]; for (const e of [-1, 1]) { const x = v.x + e * (v.half + 1), t = (x - a[0]) / (b[0] - a[0] || 1e-9); if (t >= 0 && t < 1) out.push([x, a[1] + (b[1] - a[1]) * t, Math.atan2(b[1] - a[1], b[0] - a[0]), r.half_width]); } } return out;
+  }
   measure() {
     const { data, res } = this;
-    const rings = (list) => list.flatMap((s) => [s.outer, ...s.holes]), road = rings(data.surfaces.road), walk = rings(data.surfaces.sidewalk);
-    const inR = this.fill(road), inW = this.fill(walk); this.sd = this.dist(edges(road), inR);
+    const rings = (list) => list.flatMap((s) => [s.outer, ...s.holes]), road = rings(data.surfaces.road), pads = rings(data.pads || []), walk = [...rings(data.surfaces.sidewalk), ...pads];
+    const inR = this.fill(road), inW = this.fill(pads.length ? walk.slice(0, -pads.length) : walk); if (pads.length) this.fill(pads).forEach((v, i) => { if (v) inW[i] = 1; }); this.sd = this.dist(edges(road), inR);
     // the edge of the public ground: the sidewalk's outer edge, and the road's own where it has no sidewalk
     const near = (x, y) => { const i = Math.floor((x - this.x0) / res), j = Math.floor((y - this.y0) / res); return i >= 0 && j >= 0 && i < this.W && j < this.H ? j * this.W + i : -1; }, pub = [];
     const in0 = inR.map((v, i) => v | inW[i]), w = this.W, inP = in0.map((v, i) => v || ((in0[i - 1] && in0[i + 1]) || (in0[i - w] && in0[i + w]) || (in0[i - w - 1] && in0[i + w + 1]) || (in0[i - w + 1] && in0[i + w - 1]) ? 1 : 0));      // hairline gaps between the outlines closed
@@ -33,8 +37,9 @@ export class Streets {
     const rnd = rng(data.seed + 77); this.patches = []; for (const r of data.roads) { const c = r.center; for (let i = 1; i < c.length; i++) { const L = Math.hypot(c[i][0] - c[i - 1][0], c[i][1] - c[i - 1][1]), th = Math.atan2(c[i][1] - c[i - 1][1], c[i][0] - c[i - 1][0]); if (L < 5) continue; const at = (s, d) => [c[i - 1][0] + Math.cos(th) * s - Math.sin(th) * d, c[i - 1][1] + Math.sin(th) * s + Math.cos(th) * d];
       if (!this.inside(...at(L / 2, 0), 4)) continue; const lim = r.half_width - 1.1; let s = 2 + 9 * rnd(); while (s < L - 3) { const k = rnd(), l = k < 0.35 ? 6 + 22 * rnd() : 0.8 + 2.2 * rnd(), w = k < 0.35 ? 0.35 + 0.2 * rnd() : 0.4 + 0.7 * rnd(), across = k > 0.8, e = Math.min(L - 1, s + l); const d = (rnd() * 2 - 1) * Math.max(0, lim - w); const [x, y] = at((s + e) / 2, across ? 0 : d); if (across) this.patches.push([x, y, th + Math.PI / 2, lim + 0.3, 0.32 + 0.12 * rnd()]); else this.patches.push([x, y, th, (e - s) / 2, w]); s = e + 3 + 16 * rnd(); } } }
     this.patchCells = new Map(); this.patches.forEach((p) => { const R = Math.hypot(p[3], p[4]) + 0.2; for (let i = Math.floor((p[0] - R) / 8); i <= Math.floor((p[0] + R) / 8); i++) for (let j = Math.floor((p[1] - R) / 8); j <= Math.floor((p[1] + R) / 8); j++) { const k = i * 4096 + j; if (!this.patchCells.has(k)) this.patchCells.set(k, []); this.patchCells.get(k).push(p); } });
+    this.joints = this.spans(); const wet = (x) => data.river && Math.abs(x - data.river.x) < data.river.half + 3;
     // iron covers in the road [x, y, radius]
-    this.covers = []; for (const r of data.roads) { const c = r.center, L = r.length; let acc = 6 + 10 * rnd(); for (let i = 1, s = 0; i < c.length; i++) { const l = Math.hypot(c[i][0] - c[i - 1][0], c[i][1] - c[i - 1][1]); while (acc < s + l && acc < L - 2) { const t = (acc - s) / l, th = Math.atan2(c[i][1] - c[i - 1][1], c[i][0] - c[i - 1][0]), d = (rnd() - 0.5) * 2 * Math.max(0.2, r.half_width - 1.6), x = lerp(c[i - 1][0], c[i][0], t) - Math.sin(th) * d, y = lerp(c[i - 1][1], c[i][1], t) + Math.cos(th) * d; if (this.inside(x, y, 6)) this.covers.push([x, y, rnd() < 0.62 ? 0.31 : 0.16, rnd() * 6.28, rnd()]); acc += 9 + 18 * rnd(); } s += l; } }
+    this.covers = []; for (const r of data.roads) { const c = r.center, L = r.length; let acc = 6 + 10 * rnd(); for (let i = 1, s = 0; i < c.length; i++) { const l = Math.hypot(c[i][0] - c[i - 1][0], c[i][1] - c[i - 1][1]); while (acc < s + l && acc < L - 2) { const t = (acc - s) / l, th = Math.atan2(c[i][1] - c[i - 1][1], c[i][0] - c[i - 1][0]), d = (rnd() - 0.5) * 2 * Math.max(0.2, r.half_width - 1.6), x = lerp(c[i - 1][0], c[i][0], t) - Math.sin(th) * d, y = lerp(c[i - 1][1], c[i][1], t) + Math.cos(th) * d; if (this.inside(x, y, 6) && !wet(x)) this.covers.push([x, y, rnd() < 0.62 ? 0.31 : 0.16, rnd() * 6.28, rnd()]); acc += 9 + 18 * rnd(); } s += l; } }
     this.coverCells = new Map(); this.covers.forEach((c) => { for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const k = (Math.floor((c[0] - 0.4) / 4) + i) * 4096 + Math.floor((c[1] - 0.4) / 4) + j; if (!this.coverCells.has(k)) this.coverCells.set(k, []); this.coverCells.get(k).push(c); } });
   }
 
@@ -78,14 +83,17 @@ export class Streets {
   /** Height of the designed ground at plan (x, y): asphalt at 0, the gutter's fall, the lip or the kerb, the lots. */
   design(x, y) {
     const r = this.roadSd(x, y); if (r > GUTTER) return 0; if (r > 0.02) return -0.022 * (GUTTER - r) / GUTTER;
-    const p = this.pubSd(x, y), top = p > r + 0.5 ? KERB : LIP, up = smooth(0.02, -0.05, r); if (p > 0 || r > -0.12) return lerp(-0.022, top, up); return lerp(top, LOT, smooth(0, -0.4, p));
+    const p = this.pubSd(x, y), top = p > r + 0.5 ? KERB : LIP, up = smooth(0.02, -0.05, r); if (p > 0 || r > -0.12) return lerp(-0.022, top, up); if (this.bank) return lerp(top - 0.03 * smooth(0, -0.3, p), -this.bank, smooth(-0.55, -2.0, p)); return lerp(top, LOT, smooth(0, -0.4, p));
   }
   heightAt(x, y) { return this.design(x, y); }
   /** Roughness [m]: an old town road, patched and sagging a little more than the forest's. (s, d) are any plane coordinates. */
   rough(s, d) { let h = 0, wl = 11, a = 0.0105; for (let k = 0; k < 6; k++) { h += a * (noise2(s / wl + 31.7 * k, d / (wl * 0.7) + 7.7 * k) - 0.5); wl *= 0.47; a *= 0.67; } return h; }
   bumps(x, y) {
     let h = this.rough(x, y); const c = this.patchCells.get(Math.floor(x / 8) * 4096 + Math.floor(y / 8)); if (c) for (const p of c) { const u = (x - p[0]) * Math.cos(p[2]) + (y - p[1]) * Math.sin(p[2]), v = -(x - p[0]) * Math.sin(p[2]) + (y - p[1]) * Math.cos(p[2]), e = Math.min(p[3] - Math.abs(u), p[4] - Math.abs(v)); if (e > -0.03) h += 0.007 * smooth(-0.03, 0.03, e); }
-    const q = this.coverCells.get(Math.floor(x / 4) * 4096 + Math.floor(y / 4)); if (q) for (const m of q) { const e = m[2] - Math.hypot(x - m[0], y - m[1]); if (e > -0.05) h -= 0.009 * smooth(-0.05, 0.02, e); } return h;
+    const q = this.coverCells.get(Math.floor(x / 4) * 4096 + Math.floor(y / 4)); if (q) for (const m of q) { const e = m[2] - Math.hypot(x - m[0], y - m[1]); if (e > -0.05) h -= 0.009 * smooth(-0.05, 0.02, e); }
+    // a bridge: steel joints with a gap between them, and the bank behind them has settled a little
+    if (this.joints.length && Math.abs(x - this.data.river.x) < this.data.river.half + 10) for (const j of this.joints) { const dx = x - j[0], dy = y - j[1]; if (dx * dx + dy * dy > 260) continue; const u = Math.abs(dx * Math.cos(j[2]) + dy * Math.sin(j[2])), out = (Math.abs(x - this.data.river.x) - this.data.river.half - 1) / Math.max(0.5, Math.abs(Math.cos(j[2]))); h += 0.006 * smooth(0.15, 0.10, u) - 0.018 * smooth(0.05, 0.02, u); if (out > 0) h -= 0.020 * smooth(0.1, 0.7, out) * smooth(8, 1, out); }
+    return h;
   }
   mu(x, y) { const r = this.roadSd(x, y); return r < 0 ? lerp(0.6, 0.4, this.wet) : lerp(0.98, 0.6, this.wet); }
   off(g) { return g.off; }

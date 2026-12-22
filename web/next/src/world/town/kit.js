@@ -39,11 +39,11 @@ export function townTextures(baker, tileSrc) {
 }
 
 /** The one material of the kit. X: townTextures, atlas: the printed things. */
-export function kitMaterial(X, atlas) {
+export function kitMaterial(X, atlas, o = {}) {
   const v = (value) => ({ value });
-  return makeMaterial({ name: 'town', side: THREE.DoubleSide, shadowSide: THREE.DoubleSide, uniforms: { tTA: v(X.a), tTN: v(X.n), tAtlas: v(atlas), uSc: v(X.scale) }, sunTaps: 7,
+  return makeMaterial({ name: 'town', ...o, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide, uniforms: { tTA: v(X.a), tTN: v(X.n), tAtlas: v(atlas), uSc: v(X.scale), uDusk: v(0) }, sunTaps: 7,
     vertPars: 'in vec4 aA, aB; out vec4 vA, vB;', vertWorld: 'vA = aA; vB = aB;',
-    fragPars: `in vec4 vA, vB; uniform mediump sampler2DArray tTA, tTN; uniform sampler2D tAtlas; uniform float uSc[${LAYERS.length}];
+    fragPars: `in vec4 vA, vB; uniform mediump sampler2DArray tTA, tTN; uniform sampler2D tAtlas; uniform float uSc[${LAYERS.length}], uDusk;
       vec3 unp(vec4 t, float k){ vec2 n = (t.xy * 2. - 1.) * k; return vec3(n, sqrt(max(.05, 1. - dot(n, n)))); }`,
     frag: /* glsl */`
       int m = int(vA.w * 255. + .5); vec3 tint = vA.rgb * vA.rgb; float seed = vB.x, dist = distance(uCam, vW); vec2 uv = vUv;
@@ -64,19 +64,25 @@ export function kitMaterial(X, atlas) {
       } else if (m == 21) { s.albedo *= .9 + .2 * vnoise(uv * 400.); s.rough = .95; s.trans = s.albedo * .5; tn = normalize(vec3(.35 * sin(uv.x * 26. + seed * 50.) + .1 * sin(uv.x * 61.), 0., 1.)); s.envK = .3;
       } else if (m == 22) { vec4 t = texture(tAtlas, uv); s.albedo = t.rgb * t.rgb * mix(.9, 1., fbm(vW.xz * 3. + vW.y * 2.)); s.rough = .42; s.emissive = s.albedo * vB.y * vB.y * 9.;
       } else if (m == 23) { vec2 p = uv / mix(.10, .30, vB.y), f = fract(p), w = fwidth(p) + .012; vec2 e = smoothstep(vec2(.012), vec2(.012) + w, min(f, 1. - f)); float j = e.x * e.y; s.albedo *= mix(.55, .86 + .28 * hash12(floor(p) + seed * 90.), j) * (.85 + .3 * fbm(uv * 1.1 + seed * 7.)); s.rough = mix(.85, .45, vB.z); s.ao = mix(.8, 1., j);
-      } else if (m == 24) { s.albedo = tint; s.emissive = tint * vB.y * 60.; s.rough = .3;
+      } else if (m == 24) { s.albedo = tint; s.emissive = tint * vB.y * 60. * (vB.w > .5 ? uDusk : 1.); s.rough = .3;      // c = 1: lit in the evening only
       } else if (m == 25) { float a = fbm(uv * vec2(26., 4.)); s.albedo = tint * (.5 + .9 * a); s.rough = .9; tn = normalize(vec3((a - .5) * 1.2, 0., 1.));
       } else if (m == 26) { float a = fbm(vW.xz * 3.), b = fbm(vW.xz * 21.); s.albedo = mix(vec3(.10, .075, .05), vec3(.17, .135, .095), a) * (.6 + .8 * b); s.rough = .95; tn = normalize(vec3((b - .5) * 1.4, (vnoise(vW.xz * 40.) - .5) * 1.2, 1.));
       } else {      // 18: a window. uv: metres from its lower left corner; b.y kind, b.z b.w size / 4 m
         vec2 sz = vB.zw * 4.; vec3 V = normalize(uCam - vW), vd = -vec3(dot(V, T), dot(V, B), dot(V, N)); vec3 hs = hash32(vec2(seed * 255., floor(vB.y * 255. + .5))); float kind = vB.y * 255.; vec3 c; s.f0 = .055; s.rough = .025;
         vec2 wob = vec2(vnoise(vW.xz * 1.1 + vW.y) - .5, vnoise(vW.xz * 1.3 + vW.y * 1.1 + 7.) - .5) * .022; tn = normalize(vec3(wob, 1.));
-        if (kind > 2.5) { vec2 p = uv; float r = abs(fract(p.y / .075) - .5); c = tint * (.75 + .35 * smoothstep(.08, .3, r)); tn = normalize(vec3(0., (fract(p.y / .075) - .5) * .9, 1.)); s.rough = .5; s.f0 = .04; }      // a roller shutter
+        if (kind > 3.5) {      // a shop: shelves near the pane, coolers at the back, strips of light under the ceiling
+          vec3 dd = vec3(vd.xy, max(-vd.z, .03)); float tv = dd.y > 0. ? (2.9 - uv.y) / max(dd.y, 1e-4) : -(uv.y + .1) / min(dd.y, -1e-4), tb = 8.5 / dd.z, ts = 2.3 / dd.z; vec3 h = vec3(uv, 0.) + dd * min(tv, tb), q = vec3(uv, 0.) + dd * ts;
+          if (ts < tv && q.y < 1.35 && fract(q.x / 4.6 + hs.x) < .70) { vec2 k = vec2(q.x * 8., q.y * 3.3); vec3 p = hash32(floor(k) + 40.); c = mix(vec3(.55, .50, .42), p, .7) * (.25 + .75 * step(.14, fract(k.y))) * .8; }
+          else if (tb < tv) { vec2 k = vec2(h.x * 5., h.y * 3.); vec3 p = hash32(floor(k) + 9.); c = h.y < 2.05 ? mix(vec3(.80, .86, .88), p, .55) * (.3 + .7 * step(.14, fract(k.y))) * 1.15 : vec3(.72, .70, .66); }
+          else if (dd.y > 0.) c = vec3(.60) + 5. * smoothstep(.12, .05, abs(fract(h.z / 2.1) - .5) * 2.1); else c = vec3(.50, .48, .44) * (.8 + .4 * exp(-h.z * .4));
+          s.emissive = c * mix(.34, .62, vB.z); c = vec3(.012); }
+        else if (kind > 2.5) { vec2 p = uv; float r = abs(fract(p.y / .075) - .5); c = tint * (.75 + .35 * smoothstep(.08, .3, r)); tn = normalize(vec3(0., (fract(p.y / .075) - .5) * .9, 1.)); s.rough = .5; s.f0 = .04; }      // a roller shutter
         else if (kind > 1.5) { float g = vnoise(uv * 190.); c = mix(vec3(.30, .34, .35), vec3(.42, .45, .45), hs.x) * (.8 + .3 * g); tn = normalize(vec3(vnoise(uv * 160.) - .5, vnoise(uv * 160. + 9.) - .5, 2.4)); s.rough = .32; }      // frosted
         else {      // a room behind the pane: curtains, then the walls, floor and ceiling
           float zc = .10, tc = zc / max(-vd.z, .05); vec2 pc = uv + vd.xy * tc; float fold = .5 + .5 * sin(pc.x * 46. + 3. * sin(pc.x * 7. + hs.y * 9.)), lace = step(kind, .5), open = mix(.16, .62, hs.z), dr = step(abs(pc.x - sz.x * .5), sz.x * .5 * open); vec3 cur = mix(vec3(.80, .78, .72), mix(vec3(.42, .36, .27), vec3(.30, .36, .42), hs.x), 1. - lace) * (.52 + .48 * fold);
           float D = 3.4, tz = D / max(-vd.z, .03); vec3 dd = vec3(vd.xy, -vd.z); vec2 lo = vec2(-1.4, -.9), hi = sz + vec2(1.4, .7); float tx = dd.x > 0. ? (hi.x - uv.x) / dd.x : (lo.x - uv.x) / min(dd.x, -1e-4), ty = dd.y > 0. ? (hi.y - uv.y) / dd.y : (lo.y - uv.y) / min(dd.y, -1e-4), t = min(min(tx, ty), tz); vec3 h = vec3(uv, 0.) + dd * t; vec3 wall = mix(vec3(.50, .46, .38), vec3(.42, .43, .44), hs.y); if (t == ty) wall = dd.y > 0. ? vec3(.55) : vec3(.24, .15, .08); else if (t == tz && abs(h.x - sz.x * hs.x) < .5 && h.y < 1.1) wall = vec3(.10, .07, .05); float lit = .35 / (1. + h.z * h.z * .55) + .03;
           c = mix(cur * (lace > .5 ? .62 : .5), wall * lit, lace > .5 ? .22 * step(.42, fold) : dr); }
-        s.albedo = c; s.ao = 1.; vec2 e = min(uv, sz - uv); s.albedo *= .55 + .45 * smoothstep(0., .10, min(e.x, sz.y - uv.y)); }
+        s.albedo = c; s.ao = 1.; vec2 e = min(uv, sz - uv); if (kind < 3.5) s.albedo *= .55 + .45 * smoothstep(0., .10, min(e.x, sz.y - uv.y)); }
       s.albedo = mix(s.albedo, s.albedo * .58, uWet * (.35 + .5 * up) * (m == 18 || m == 24 ? 0. : 1.)); s.rough = mix(s.rough, min(s.rough, .28), uWet * up * .85);
       float fl = 1. / (1. + dist * .018); s.N = normalize(T * tn.x * fl + B * tn.y * fl + N * tn.z);` });
 }

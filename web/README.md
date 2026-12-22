@@ -38,6 +38,7 @@ uv run scripts/export_town.py --town 1015 1018 --style twophase   # 二段階の
 uv run scripts/export_town.py --town 2000 2002 --style ramps      # 片側2車線とランプの町 → town_2000-8c5d282b.json など（同梱）
 uv run scripts/export_town.py --town 3001 3008 --style bigjunction --walk   # 大きな交差点と歩行者の町 → town_3001-7eae7d60.json など（同梱。--walk: 人の歩く道も書き出す）
 uv run scripts/import_osm.py --name osm_sapporo --out web/towns     # 実在の町（札幌、OpenStreetMap）→ town_osm_sapporo.json（同梱、data/osm/ の抜き出しから）
+uv run scripts/export_town.py --bypass                        # 郊外のバイパス（架空、KeiSim Next用）→ town_bypass_v1.json（同梱）
 uv run scripts/export_town.py --curve                         # カーブの試験コース 10 種類と弱点の試験コース 2 種類 → town_curve_*.json（同梱）
 cd web && node tools/serve.mjs                               # → http://localhost:5174/?town=1000
 ```
