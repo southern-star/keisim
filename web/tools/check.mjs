@@ -56,6 +56,7 @@ const L = await imp('vendor/sakuragaoka/world/layout.js');
 const { createContext } = await imp('vendor/sakuragaoka/core/ctx.js');
 const { batchStatic } = await imp('vendor/sakuragaoka/core/batch2.js');
 const { HILLS_MODULES, STATION_MODULES, prepareTown } = await imp('src/town.js');
+const { farCut, isWide, WIDE_CELL } = await imp('src/wide.js');
 // module order as in src/main.js (not imported: main.js needs a real browser)
 const MODULES = JSON.parse(/export const MODULES = (\[[^\]]*\])/.exec(fs.readFileSync(path.join(root, 'src/main.js'), 'utf8'))[1].replace(/'/g, '"'));
 
@@ -69,6 +70,7 @@ const ctx = createContext({ scene, camera, renderer: null, audio, quality, sunDi
 const { createSky } = await imp('vendor/sakuragaoka/core/sky.js');
 ctx.sky = createSky(scene, ctx.sunDir, quality);
 ctx.town = town;
+ctx.wide = isWide(town);                                    // as src/main.js builds a real town
 
 const triCount = (o) => { const g = o.geometry; if (!g || !g.attributes.position) return 0; return (g.index ? g.index.count / 3 : g.attributes.position.count / 3) * (o.isInstancedMesh ? o.count : 1); };
 let failed = false, total = 0;
@@ -194,8 +196,16 @@ else if (ctx.services.homes) {
   }
   log(`Hills 2: ${parked.length} parked cars, ${bicycles.length} bicycles, labels and clearance OK`);
 }
-try { const b = batchStatic(ctx.staticRoot, { mat: ctx.mat }); log(`batch: ${b.sources} static meshes -> ${b.merged}`); } catch (e) { failed = true; log('batch error:', e.stack.split('\n').slice(0, 4).join('\n  ')); }
+try { const b = batchStatic(ctx.staticRoot, { mat: ctx.mat, ...(ctx.wide ? { farCell: WIDE_CELL } : {}) }); log(`batch: ${b.sources} static meshes -> ${b.merged}`); } catch (e) { failed = true; log('batch error:', e.stack.split('\n').slice(0, 4).join('\n  ')); }
 log(`total ${Math.round(total)} tris, colliders ${ctx.physics.count}`);
+// a real town's houses lie in meshes a view can leave out (src/wide.js): what is as wide as the town is drawn whole every time
+if (ctx.wide) {
+  let all = 0;
+  ctx.staticRoot.traverse((m) => { if (m.isMesh && !m.isInstancedMesh) all += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; });
+  const cells = farCut(ctx.staticRoot).items.reduce((n, { m }) => n + (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3, 0);
+  log(`wide town: ${Math.round(all)} static tris, ${(100 * cells / all).toFixed(1)} % of them in meshes up to 500 m wide`);
+  if (cells < 0.85 * all) failed = true;
+}
 // utility poles (KeiView's own, src/world/poles.js) stand off the road surface, also beside KeiSim's ramps
 if (ctx.services.poles) {
   const bad = ctx.services.poles.poles.filter((p) => town.onRoad(p.x, p.z));
