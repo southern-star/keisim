@@ -28,6 +28,7 @@ uniform vec4 uFog;                    // density at the floor (1/m), scale heigh
 uniform vec3 uFogSky;                 // mean sky radiance scattered by the fog
 uniform float uFogG;
 uniform sampler2D tCanopy; uniform vec4 uCanopyRect;    // how much of the sky the crowns leave open, on a plan grid
+uniform vec4 uTunnel;                  // the light in the tunnels (radiance of white), 1 where there are any
 uniform sampler2D tSky;               // sky view table (azimuth from the sun, elevation)
 `;
 
@@ -48,6 +49,10 @@ float canopyOpen(vec3 W){              // 1 under open sky .. ~0.1 on the forest
   vec4 c = texture(tCanopy, uv);       // r: openness at the floor, g: floor height / 100 m, b: crown top / 100 m
   float t = sat((W.y - c.g * 100.) / max(4., (c.b - c.g) * 100.));
   return mix(c.r, 1., smoothstep(.25, 1., t));
+}
+float roofed(vec3 W){                  // 1 inside a tunnel. There the grid has the road's height in g and 1 - a in a
+  if (uTunnel.w < .5) return 0.;
+  vec4 c = texture(tCanopy, (W.xz - uCanopyRect.xy) * uCanopyRect.zw); return (1. - c.a) * smoothstep(7.55, 7.30, W.y - c.g * 100.);
 }
 float fogDensity(float y){ return uFog.x * exp(-max(0., y - uFog.z) / uFog.y); }
 float hg(float c, float g){ float g2 = g*g; return (1. - g2) / (4. * PI * pow(1. + g2 - 2.*g*c, 1.5)); }
@@ -143,7 +148,7 @@ vec3 lobe(Surf s, vec3 V, vec3 L, vec3 E, vec3 f0, vec3 dif){
 export const SHADE = /* glsl */`
 vec3 shade(Surf s, vec3 W, vec2 px, vec2 prevUV){
   vec3 V = normalize(uCam - W);
-  float open = canopyOpen(W);
+  float open = canopyOpen(W), roof = roofed(W);
   vec3 f0 = mix(vec3(s.f0), s.albedo, s.metal), dif = s.albedo * (1. - s.metal);
   float ssao = 1.;
   if (uAOOn > .5) { vec4 q = texture(tAO, prevUV); ssao = q.r; }
@@ -159,12 +164,14 @@ vec3 shade(Surf s, vec3 W, vec2 px, vec2 prevUV){
     #ifdef PAVED
     sh = mix(1., sh, uPaved.y) * uPaved.x;
     #endif
+    if (roof > 0.) sh *= 1. - roof;
     c += lobe(s, V, uSunDir, uSunE * sh, f0, dif) * mix(1., ssao, .35);
   }
   for (int i = 0; i < uLampN; i++) { vec3 L, E = lampLight(i, W, L); if (E.r > 1e-6) c += lobe(s, V, L, E, f0, dif); }
   // sky and bounced light: the crowns close the sky, let green light through and leave the ground's own bounce
   vec3 skyI = shIrr(s.N) * open + uSH[0] * (1. - open) * uShade;
   vec3 bounce = uGround * (.5 - .5 * s.N.y) * mix(.35, 1., open);
+  if (roof > 0.) { skyI = mix(skyI, uTunnel.rgb * (.80 + .35 * s.N.y), roof); bounce *= 1. - roof; open *= 1. - roof; }
   float aoD = ao; vec3 aoC = pow(vec3(aoD), 1. / (1. + dif * 1.4));      // coloured inter-reflection in the creases
   c += (skyI + bounce) * (dif + s.trans * .55) * aoC;
   // glossy environment

@@ -17,8 +17,9 @@ function overlap(A, B) {
 const id = (i, j) => (i + 4096) * 8192 + j + 4096;
 
 export class Contact {
-  /** town: {streets, layout: {walls: [x, y, how far back]..., houses: [x, y, four corners]...}} or null (the forest: other cars only). */
-  constructor(town) {
+  /** town: {streets, layout: {walls: [x, y, how far back]..., houses: [x, y, four corners]...}} or null (the forest: other cars only). pass: the mountain road with its rails and walls (world/iroha/pass.js). */
+  constructor(town, pass = null) {
+    this.pass = pass; this.hint = null;
     this.S = town && town.streets; this.cell = new Map(); this.log = []; this.houses = new Map(); if (!town) return;
     const { walls: W, houses: H } = town.layout; for (let i = 0; i < W.length; i += 3) this.cell.set(id(Math.round(W[i]), Math.round(W[i + 1])), W[i + 2]);
     for (let i = 0; i < H.length; i += 10) { const k = id(Math.floor(H[i] / 16), Math.floor(H[i + 1] / 16)); if (!this.houses.has(k)) this.houses.set(k, []); this.houses.get(k).push([[H[i + 2], H[i + 3]], [H[i + 4], H[i + 5]], [H[i + 6], H[i + 7]], [H[i + 8], H[i + 9]]]); }
@@ -33,6 +34,10 @@ export class Contact {
     if (this.S) {
       const i = Math.floor(c.x / 16), j = Math.floor(c.y / 16); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const B of this.houses.get(id(i + a, j + b)) || []) take('wall', overlap(A, B));
       for (let i = 0; i < A.length; i++) for (const k of i === 2 || i === 8 ? [0, 0.33, 0.67] : [0]) { const a = A[i], b = A[(i + 1) % A.length], x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k, d = this.S.pubSd(x, y); const w = d < -SKIN ? this.wall(x, y) : null; if (w !== null && d < -SKIN - w) { const e = 0.3, gx = this.S.pubSd(x + e, y) - this.S.pubSd(x - e, y), gy = this.S.pubSd(x, y + e) - this.S.pubSd(x, y - e), l = Math.hypot(gx, gy) || 1; take('wall', [-SKIN - w - d, gx / l, gy / l]); } }
+    }
+    if (this.pass) {
+      const R = this.pass, q = R.project(c.x, c.y, this.hint, [0, 0]); if (Math.abs(q[1]) > 8) R.project(c.x, c.y, null, q); this.hint = q[0];
+      for (let i = 0; i < A.length; i++) for (const k of i === 2 || i === 8 ? [0, 0.33, 0.67] : [0]) { const a = A[i], b = A[(i + 1) % A.length], w = R.rail(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, q[0]); if (w[0] > 0) take('wall', w); }
     }
     return hit;
   }

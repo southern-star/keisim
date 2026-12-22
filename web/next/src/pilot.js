@@ -3,8 +3,9 @@
 // and KeiSim's controllers and safety layers (ported in web/src/pilot.js, repeated here because that file does not
 // export them) turn its plan into a steering angle and an asked acceleration for the vehicle model.
 import * as THREE from 'three';
-import { routeFeatures } from '../../src/nav.js';
+import { CMD, routeFeatures } from '../../src/nav.js';
 import { makeRemap, rigShots } from '../../src/rig.js';
+import { F } from './engine/core.js';
 import { clamp } from './physics/noise.js';
 
 const CDT = 0.1, W = 320, H = 160, L = 2.7, LR = 1.35, MAX_STEER = 0.6, B_MAX = 8, STAND_CAP = 10, PACE_LAG = 0.25, SOFT = -2, LEAD = 0.14;      // LEAD, s: what the filter below, the steering gear and the tyres add to the 0.10 s of KeiSim's car
@@ -89,12 +90,15 @@ export class Pilot {
     // Not in the town: with so little sun it still knew a crossing car for a car but no longer gave way to it. There the sun
     // stays, and only its shadows on paved ground are drawn at half depth (a pole's full shadow made it stand for good).
     // Before a traffic light it is held down again: in full sun the car did not leave at green (see capture).
-    this.lowSun = { sun: 0.1, fog: 1 }; this.day = road.town ? { sun: 1, fog: 1, paved: [1, 0.5] } : this.lowSun; stage.sensorLight = this.day; this.E = 0.6; this.speed = speedController(); this.safety = safetyLayers(); this.mode = 'pilot'; this.guard = params.get('safety') !== '0'; this.calls = []; this.gen = 0; this.reset();
+    // On the pass in rain: without the haze and half as wet. In the haze, over a road that mirrors the sky, it saw something
+    // ahead that was not there and stood for good above 馬返し.
+    this.lowSun = { sun: 0.1, fog: 1 }; this.clear = { sun: 0.1, fog: 0, wet: 0.5 }; this.day = road.town ? { sun: 1, fog: 1, paved: [1, 0.5] } : this.lowSun; stage.sensorLight = this.day; this.E = 0.6; this.speed = speedController(); this.safety = safetyLayers(); this.mode = 'pilot'; this.guard = params.get('safety') !== '0'; this.calls = []; this.gen = 0; this.reset();
   }
   async load(progress = () => {}) {
     const dir = this.params.get('ort') ? new URL(this.params.get('ort'), location.href).href : ORT; const bytes = await fetchBytes(this.params.get('model') || '../models/keipilot_mc.onnx', progress);
     this.session = await startWorker(bytes, dir, this.params.get('ep') !== 'wasm'); this.useStand = this.session.inputNames.includes('stand'); this.useRoute = this.session.inputNames.includes('route'); this.yield = this.session.outputNames.includes('yield_tta') ? yieldHold() : null; return this;
   }
+  winds = false;
   goal = Infinity;      // m along the way to the place asked for
   reset() { this.gen++; this.plan = null; this.last5 = []; this.ask = -1; this.standM = 0; this.clock = 0; this.target = 0; this.stage1 = null; this.flightT = null; this.accel = -1; this.steer = 0; this.held = false; this.speed.reset(); this.safety.reset(); if (this.yield) this.yield.reset(); }
 
@@ -104,11 +108,13 @@ export class Pilot {
 
   /** The model is told where the next choice of the way lies, as a point. Where the way first bends round a block that point
    *  is behind the car, often on the other side than the street goes, and the model steers for it (in the original KeiSim
-   *  too). Such a point is given where it would be if the way went on straight: in the direction of the way 10 m ahead. */
+   *  too). Such a point is given where it would be if the way went on straight: in the direction of the way 10 m ahead.
+   *  winds: on the mountain pass always so. There the point (the end of the way) came to lie on the outside of a hairpin. */
   ahead(inp, car) {
-    const c = Math.cos(car.yaw), s = Math.sin(car.yaw), dx = inp.tp[0] - car.x, dy = inp.tp[1] - car.y; if (c * dx + s * dy >= 0) return inp;
+    if (this.winds && inp.dist !== null) { if (inp.dist < 60) return inp; inp = { ...inp, cmd: CMD.straight }; }      // there is one junction on it
+    const c = Math.cos(car.yaw), s = Math.sin(car.yaw), dx = inp.tp[0] - car.x, dy = inp.tp[1] - car.y; if (!this.winds && c * dx + s * dy >= 0) return inp;
     const way = this.nav.slice(this.nav.s, this.nav.s + 30), p = way.find((q) => Math.hypot(q[0] - car.x, q[1] - car.y) >= 10); if (!p) return inp;
-    const ux = p[0] - car.x, uy = p[1] - car.y, d = Math.max(Math.hypot(dx, dy), inp.dist || 0) / Math.hypot(ux, uy); return { ...inp, tp: [car.x + ux * d, car.y + uy * d] };
+    const ux = p[0] - car.x, uy = p[1] - car.y, d = (this.winds ? 120 : Math.max(Math.hypot(dx, dy), inp.dist || 0)) / Math.hypot(ux, uy); return { ...inp, tp: [car.x + ux * d, car.y + uy * d] };
   }
   /** Pose of shot s on the body: position and axes in three.js world space. */
   aim(s, pose) {
@@ -121,6 +127,7 @@ export class Pilot {
     if (!this.stage1) {
       if (this.busy || (this.lastT !== undefined && time - this.lastT < CDT - 1e-3 && time >= this.lastT)) return; const car = this.V.car;
       if (this.signals) this.stage.sensorLight = this.signals.ahead(car.x, car.y, car.yaw) ? this.lowSun : this.day;
+      else if (this.winds) this.stage.sensorLight = F.uRain.value > 0 ? this.clear : this.day;
       this.lastT = time; this.flightT = time; this.stage1 = { i: 0, gen: this.gen, t: time, v: car.v, stand: this.standM, pose: { x: car.x, y: car.y, yaw: car.yaw }, body: { p: body.position.clone(), q: body.quaternion.clone() }, inp: { ...this.ahead(this.nav.inputs(), car), route: this.useRoute ? this.nav.routeInput() : null } };
     }
     const S = this.stage1, r = this.stage.r, vis = this.hide.map((o) => o.visible); this.hide.forEach((o) => { o.visible = false; }); if (this.signals) this.signals.view(true);

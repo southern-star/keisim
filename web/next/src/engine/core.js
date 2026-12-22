@@ -12,7 +12,7 @@ export const F = {
   tShadow: v(null), uShadowM: v(Array.from({ length: 4 }, () => new M4())), uShadowI: v(Array.from({ length: 4 }, () => new V4(1, 1, 1, 0))),
   tEnv: v(null), uEnvMips: v(6), uEnvOn: v(0), tAO: v(null), uAOOn: v(0),
   uLampP: v(Array.from({ length: 6 }, () => new V4())), uLampD: v(Array.from({ length: 6 }, () => new V4())), uLampC: v(Array.from({ length: 6 }, () => new V3())), uLampN: v(0),
-  uShade: v(new V3(0.115, 0.140, 0.062)), uWind: v(new V3(1, 0, 0.6)), uWet: v(0), uRain: v(0), uMaxL: v(6000), tNoise: v(null),
+  uTunnel: v(new V4(0, 0, 0, 0)), uShade: v(new V3(0.115, 0.140, 0.062)), uWind: v(new V3(1, 0, 0.6)), uWet: v(0), uRain: v(0), uMaxL: v(6000), tNoise: v(null),
 };
 
 const WIND = /* glsl */`

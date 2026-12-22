@@ -154,11 +154,8 @@ export async function buildForest({ world, road, terrain, baker, textures: X, pr
   const sapS = mk(sapT, 1), redS = mk(red, 2);
   const coverS = new Scatter(world, [{ to: 26, max: 900, geometry: sapling(5, 16), material: leafMaterial('cover', leaves, { ...sapT, tint: [0.7, 0.85, 0.7], tint2: [1.2, 1.1, 0.7] }), cast: false }, { to: 60, max: 2600, geometry: sapling(5, 7), material: leafMaterial('cover1', leaves, { ...sapT, tint: [0.7, 0.85, 0.7], tint2: [1.2, 1.1, 0.7] }), cast: false }]);
   const grassS = new Scatter(world, [{ to: 46, max: 5200, geometry: tuft(1), material: leafMaterial('grass', grass, { tint: [0.85, 0.95, 0.8], tint2: [1.35, 1.15, 0.85], trans: '.9' }), cast: false }]);
-  const rockMat = scatterMaterial({ name: 'boulder', uniforms: U, vertPars: 'out vec3 vL; out vec3 vLN;', vertWorld: 'vL = P * iPos.w; vLN = normalize(normal);', fragPars: 'in vec3 vL, vLN; uniform sampler2D tRA, tRN, tMA, tMN;' + NMAP, frag: /* glsl */`
-    vec3 b = pow(abs(vLN), vec3(4.)); b /= b.x + b.y + b.z; vec2 ux = vL.zy * .7 + vSeed, uy = vL.xz * .7, uz = vL.xy * .7; vec4 ra = texture(tRA, ux) * b.x + texture(tRA, uy) * b.y + texture(tRA, uz) * b.z, rn = texture(tRN, ux) * b.x + texture(tRN, uy) * b.y + texture(tRN, uz) * b.z;
-    vec4 ma = texture(tMA, vW.xz * .9), mn = texture(tMN, vW.xz * .9); float ms = smoothstep(.35, .7, N.y * .75 + fbm(vW.xz * 1.6 + vSeed * 30.) * .7 - .25 + (ma.a - .5) * .3); vec3 TX = normalize(vec3(1., 0., 0.) - N * N.x), TZ = cross(TX, N); vec3 tn = normalize(mix(unpackN(rn, 1.), unpackN(mn, 1.), ms));
-    s.albedo = mix(ra.rgb * ra.rgb, ma.rgb * ma.rgb, ms) * mix(1., .6, uWet); s.N = normalize(TX * tn.x + TZ * tn.y + N * tn.z); s.rough = mix(mix(.75, .35, uWet), .93, ms); s.ao = mix(rn.w, mn.w, ms) * smoothstep(-.45, .25, vL.y / max(.2, length(vL)));` });
-  const stoneS = new Scatter(world, [{ to: 30, max: 500, geometry: boulder(1, 5), material: rockMat, shadowGeometry: boulder(1, 2) }, { to: 160, max: 1800, geometry: boulder(1, 2), material: rockMat.clone ? cloneScatter(rockMat) : rockMat, minCascade: 1 }], {});
+  const rock = stoneMaterial(U);
+  const stoneS = new Scatter(world, [{ to: 30, max: 500, geometry: boulder(1, 5), material: rock(), shadowGeometry: boulder(1, 2) }, { to: 160, max: 1800, geometry: boulder(1, 2), material: rock(), minCascade: 1 }], {});
   const bushes = []; const at = (S, s, side, o, sc, sink = 0, lean = 0.12) => { terrain.point(s, side, o, q); const [x, y, z] = P3(q); if (S === sapS || S === redS) bushes.push({ x, z, r: (S === sapS ? 0.55 : 0.4) * sc }); S.add(x, y - sink * sc, z, sc, rnd() * 6.283, (rnd() - 0.5) * lean, (rnd() - 0.5) * lean, rnd()); };
   for (const side of [-1, 1]) for (let s = -30; s < road.len + 30; s += 0.62) {
     const p = noise2(s * 0.07 + side * 9, 2.2), wild = noise2(s * 0.03, side * 5 + 9);
@@ -175,7 +172,11 @@ export async function buildForest({ world, road, terrain, baker, textures: X, pr
   const api = { update(cam, ego, force) { F.uLodCam.value.copy(cam); F.uLodEgo.value.copy(ego); for (const S of all) S.update(cam, ego, force); }, U, trees, bushes, count: all.reduce((a, S) => a + (S.count || 0), 0), n };
   return api;
 }
-const cloneScatter = (m) => scatterMaterial({ ...m.userData.opts, place: undefined, vertPars: 'out vec3 vL; out vec3 vLN;', fragPars: m.userData.opts.fragPars.replace('in vec2 vLod; flat in float vSeed; ', ''), alpha: '', uniforms: Object.fromEntries(Object.entries(m.userData.opts.uniforms).filter(([k]) => k !== 'uBand')) });
+/** Mossy stones; every call makes a material of its own (each distance band needs one). */
+export const stoneMaterial = (U) => () => scatterMaterial({ name: 'boulder', uniforms: U, vertPars: 'out vec3 vL; out vec3 vLN;', vertWorld: 'vL = P * iPos.w; vLN = normalize(normal);', fragPars: 'in vec3 vL, vLN; uniform sampler2D tRA, tRN, tMA, tMN;' + NMAP, frag: /* glsl */`
+    vec3 b = pow(abs(vLN), vec3(4.)); b /= b.x + b.y + b.z; vec2 ux = vL.zy * .7 + vSeed, uy = vL.xz * .7, uz = vL.xy * .7; vec4 ra = texture(tRA, ux) * b.x + texture(tRA, uy) * b.y + texture(tRA, uz) * b.z, rn = texture(tRN, ux) * b.x + texture(tRN, uy) * b.y + texture(tRN, uz) * b.z;
+    vec4 ma = texture(tMA, vW.xz * .9), mn = texture(tMN, vW.xz * .9); float ms = smoothstep(.35, .7, N.y * .75 + fbm(vW.xz * 1.6 + vSeed * 30.) * .7 - .25 + (ma.a - .5) * .3); vec3 TX = normalize(vec3(1., 0., 0.) - N * N.x), TZ = cross(TX, N); vec3 tn = normalize(mix(unpackN(rn, 1.), unpackN(mn, 1.), ms));
+    s.albedo = mix(ra.rgb * ra.rgb, ma.rgb * ma.rgb, ms) * mix(1., .6, uWet); s.N = normalize(TX * tn.x + TZ * tn.y + N * tn.z); s.rough = mix(mix(.75, .35, uWet), .93, ms); s.ao = mix(rn.w, mn.w, ms) * smoothstep(-.45, .25, vL.y / max(.2, length(vL)));` });
 
 // ---------------------------------------------------------------------- far trees: pictures of the near ones, relit
 const AZ = 8, EL = 3, ELS = [0, 0.6, 1.15];
