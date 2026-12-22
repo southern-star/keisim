@@ -10,6 +10,7 @@ import { Player } from '../vendor/sakuragaoka/core/player.js';
 import { batchStatic } from '../vendor/sakuragaoka/core/batch2.js';
 import { HILLS_MODULES, STATION_MODULES, loadTown } from './town.js';
 import { installEgo, tagSemantics } from './ego.js';
+import { farCut, isWide, WIDE_CELL } from './wide.js';
 
 export const MODULES = ['ground', 'roads', 'houses', 'trees', 'signals', 'poles', 'guardrails'];
 
@@ -153,6 +154,7 @@ async function build() {
   setProgress(0.02, `town ${SEED} を読み込み中…`);
   town = await loadTown(`./${TDIR}/town_${SEED}.json`);
   ctx.town = town; window.__town = town;
+  ctx.wide = !EGO && isWide(town);                                          // a real town: src/wide.js
   L.configureWorld({ play: town.play, heightAt: town.heightAt, farTown: town.farTown, farSkip: town.farSkip });
   // the curve test courses (keisim/curve_course.py): a short title, the menu's label (after ' · ') as what it is
   const curve = SEED.startsWith('curve_');
@@ -264,7 +266,9 @@ async function build() {
   await new Promise(r => setTimeout(r, 0));
   const wm = ctx.wires.build(); if (wm) { wm.userData.labelSkip = true; scene.add(wm); ctx.wires.setResolution(pipeline.size.x, pipeline.size.y); }
   if (EGO) tagSemantics(ctx);
-  stats.batch = batchStatic(ctx.staticRoot, { mat: ctx.mat });
+  stats.batch = batchStatic(ctx.staticRoot, { mat: ctx.mat, ...(ctx.wide ? { farCell: WIDE_CELL } : {}) });
+  // ?far=M: the main view of a real town without what lies beyond M metres (0: with all of it, as pictures are taken)
+  if (ctx.wide) far = window.__far = farCut(ctx.staticRoot, params.has('far') ? Number(params.get('far')) || 0 : SHOT ? 0 : undefined);
   try { renderer.compile(scene, camera); } catch (e) { console.warn(e); }
   setProgress(1, '');
 }
@@ -292,12 +296,19 @@ function stepUpdates(dt, t) {
   ctx.player.position.copy(player.pos);
   for (const fn of ctx._updates) { try { fn(dt, t); } catch (e) { if (!fn.__err) { fn.__err = 1; console.error('update error', e); errors.push({ module: 'update', message: String(e && e.stack || e) }); } } }
 }
+let far = null;                                             // src/wide.js, real towns only
+/** The main view (the model's camera images are src/pilot.js's). */
+function renderView() {
+  if (far) far.hide(camera);
+  pipeline.render(scene, camera, sunDir, simT);
+  if (far) far.show();
+}
 /** GPU benchmark: renders n frames back-to-back (forcing sync) and returns ms/frame + counts. */
 window.__bench = (n = 30) => {
   const gl = renderer.getContext(); const px = new Uint8Array(4);
-  pipeline.render(scene, camera, sunDir, simT); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  renderView(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   const t0 = performance.now();
-  for (let i = 0; i < n; i++) { renderer.info.reset(); sky.update(simT, camera); pipeline.render(scene, camera, sunDir, simT); }
+  for (let i = 0; i < n; i++) { renderer.info.reset(); sky.update(simT, camera); renderView(); }
   gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   const ms = (performance.now() - t0) / n;
   return { ms: +ms.toFixed(2), calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length };
@@ -327,7 +338,7 @@ function frame(now) {
   sky.update(simT, camera);
   renderer.info.reset();
   if (pilot) pilot.capture(simT, dt);             // the model's own 320x160 frame, before the main view
-  pipeline.render(scene, camera, sunDir, simT);
+  renderView();
   if (pilot) pilot.after(dt);
   if (!SHOT) hudTick(simT);
   fpsAcc += SHOT ? 0 : real; fpsN++;
@@ -396,7 +407,7 @@ async function main() {
         stepUpdates(dt, simT);
         sky.update(simT, camera);
         pilot.capture(simT, dt, true);                // read the model frame back at once (KeiSim's closed loop)
-        pipeline.render(scene, camera, sunDir, simT);
+        renderView();
         pilot.after(dt);
         await pilot.idle();
       }

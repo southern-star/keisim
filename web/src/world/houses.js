@@ -15,6 +15,7 @@ import { buildFarTown } from '../../vendor/sakuragaoka/world/houses/far.js';
 import { foliageMaterial } from '../../vendor/sakuragaoka/world/lib/foliage.js';
 import { buildMansion } from './mansion.js';
 import { plotParcel } from './plots.js';
+import { lotCutter } from '../wide.js';
 
 export async function build(ctx) {
   const T = ctx.town;
@@ -28,9 +29,12 @@ export async function build(ctx) {
   // Real towns (scripts/import_osm.py) have thousands of lots: the geometry bins are plain JS arrays, and one
   // bin of a whole 1 km town (10M+ triangles) crashes Chrome's renderer. Emitting the bins every FLUSH_EVERY lots
   // keeps them small; batchStatic merges the meshes again per spatial cell, so the draw calls stay the same.
+  // (In the real towns the lots of a bin lie all over the town: there the bins are cut by place, src/wide.js.)
   const FLUSH_EVERY = 150;
+  const cutter = ctx.wide ? lotCutter(gb, root, 'houses') : null;
+  const flush = () => { if (cutter) cutter.flush(); else gb.flush(root, 'houses'); };
   let n = 0;
-  const tick = () => { if (++n % FLUSH_EVERY === 0) gb.flush(root, 'houses'); };
+  const tick = (x, z) => { if (cutter) cutter.mark(x, z); if (++n % FLUSH_EVERY === 0) flush(); };
 
   // ------------------------------------------------------------------ KeiSim buildings
   for (const b of T.buildings) {
@@ -52,7 +56,7 @@ export async function build(ctx) {
           stats.houses++;
         }
       } catch (e) { stats.failed++; console.warn('[houses] lot failed', seed, e); }
-      tick();
+      tick(lot.x, lot.z);
     }
   }
   // ------------------------------------------------------------------ KeiView parcels (export: rows 1-3)
@@ -70,9 +74,9 @@ export async function build(ctx) {
         stats.houses++;
       } else { plotParcel(H, F, ctx.rng('plot-' + seed), -p.w / 2, p.w / 2, -p.d, 0, p.kind); stats[p.kind] = (stats[p.kind] || 0) + 1; }
     } catch (e) { stats.failed++; console.warn('[houses] parcel failed', seed, p.kind, e); }
-    tick();
+    tick(x, z);
   }
-  gb.flush(root, 'houses');
+  flush();
   const far = buildFarTown(H);
   H.laundry.build();
 
