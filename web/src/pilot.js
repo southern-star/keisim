@@ -374,7 +374,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
   const hud = document.createElement('div');
   hud.id = 'pilot-hud';
   hud.innerHTML = `<div><b>KeiPilot</b> <span class="cams">${rig ? 'Mc · 広角 180° + 望遠 50°' : '単眼 100°'}</span> <span class="ep" data-k="ep"></span></div>
-    <div class="switch" data-k="switch"></div>
+    <div class="switch"><span data-k="switch"></span><a href="${document.getElementById('tonext')?.href || './next/'}">KeiSim Nextで走る →</a></div>
     <div>速度 <b data-k="v">0</b> km/h　目標 <b data-k="t">–</b> km/h <span class="hold" data-k="hold"></span></div>
     <div class="signal">信号 <b data-k="tl">–</b> <span data-k="tlp"></span></div>
     <div>次の交差点 <b data-k="cmd">–</b> <span data-k="dist"></span></div>
@@ -393,7 +393,7 @@ export async function installPilot({ ctx, scene, renderer, camera, sunDir, model
     other.searchParams.set('pilot', rig ? '1' : 'mc');
     other.searchParams.delete('model');
     fetch(rig ? 'models/keipilot.onnx' : 'models/keipilot_mc.onnx', { method: 'HEAD' }).then((r) => {
-      if (r.ok) el.switch.innerHTML = `<a href="${other.href}">${rig ? '単眼 100° 版で走る' : 'マルチカメラ（Mc）版で走る'} →</a>`;
+      if (r.ok) el.switch.innerHTML = `<a href="${other.href}">${rig ? '単眼 100° 版で走る' : 'マルチカメラ（Mc）版で走る'} →</a>　`;
     }).catch(() => {});
   }
   const side = document.createElement('div');

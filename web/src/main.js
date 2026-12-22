@@ -231,6 +231,8 @@ async function build() {
     if (sum) sum.insertAdjacentHTML('beforeend', `<p>地図データ: ${credit}</p>`);
     const mc = $('mapcredit'); if (mc) { mc.innerHTML = `地図データ ${credit}`; mc.classList.add('on'); }
   }
+  const next = $('tonext');                                                  // KeiSim Next (next/) has this town too
+  if (next && SEED === 'osm_nishioi') next.href = './next/?place=nishioi';
   if (!town.data.scenic) await loadFonts();
   const looks = { plain: [], pave: ['pavement'], detail: ['roaddeco', 'pavement'] }[ROADS];
   const base = STATION ? STATION_MODULES :

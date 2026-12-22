@@ -1,5 +1,6 @@
 # KeiView and the in-browser KeiPilot demo on GitHub Pages: https://<owner>.github.io/<repo>/?pilot=1 (one camera)
-# and ?pilot=mc (KeiPilot Mc, two cameras), and drive.html (the scenic courses' camera tour: docs/scenic.md). The site
+# and ?pilot=mc (KeiPilot Mc, two cameras), and drive.html (the scenic courses' camera tour: docs/scenic.md), and
+# next/ (KeiSim Next: web/next/README.md; it uses src/, towns/ and models/ beside it). The site
 # is web/ as it is (no build step); the driving models
 # (keipilot.onnx and keipilot_mc.onnx, 30 MB each) are taken from the releases rather than from git, each from the
 # newest release that has it. keipilot_mc_depth.onnx (KeiPilot Mc with ReconView's depth head, for ?pilot=mc&recon=model:
@@ -60,8 +61,9 @@ jobs:
       - name: Site
         if: steps.model.outputs.ok == '1'
         run: |
-          mkdir _site
+          mkdir -p _site/next
           cp -r web/index.html web/drive.html web/src web/vendor web/towns web/models _site/
+          cp -r web/next/index.html web/next/src _site/next/
           du -sh _site
       - if: steps.model.outputs.ok == '1'
         uses: actions/configure-pages@v5
