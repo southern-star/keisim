@@ -9,6 +9,9 @@ KeiSim の手続き生成の街（道路網・交差点・信号・建物の区�
 海岸の断崖、針葉樹の森、雪の峠、赤い砂漠、湖畔の砂利道、夕暮れの岬を走るには、[Scenic Drives の使い方](../docs/scenic.md)をご覧ください。
 町メニューから道路を開けるほか、`drive.html` では追走・車載・俯瞰・サイドの4視点で自動再生できます。
 
+実写風の描画と車の物理を作り直した [KeiSim Next](next/README.md)（`next/`）もあります。最初の案内板と、自動運転の画面の左上から開けます。
+Next は `src/` の `nav.js`・`traffic.js`・`town.js`・`rig.js`・`infer_worker.js` と、`towns/`・`models/` を使うので、これらを変えたら両方を確かめてください。
+
 ## 仕組み
 
 ```

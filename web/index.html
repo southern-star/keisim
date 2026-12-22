@@ -138,6 +138,7 @@
   .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 6px; border-top: 1px dashed rgba(51,48,74,.18); }
   #loadlabel { font: 500 13px/1.4 var(--sans); color: var(--muted); min-height: 1.4em; max-width: 60ch; }
   body.loaded #loadlabel::before { content: "Ready · KeiSim town, spring afternoon"; }
+  #tonext { font: 600 13px/1.4 var(--sans); color: #b0306f; }
   #go { font: 700 16px/1 var(--round); color: #fff; background: var(--navy); border: 0; border-radius: 999px; padding: 13px 22px; cursor: pointer;
     box-shadow: 0 6px 16px rgba(31,58,104,.28); opacity: .35; transition: opacity .3s, transform .15s; }
   #go:enabled { opacity: 1; }
@@ -189,6 +190,7 @@
       <div>
         <div id="loadlabel">Loading…</div>
         <div class="keys"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span><span>Mouse Look</span><span><kbd>Shift</kbd> Run</span><span><kbd>F</kbd> Fly</span><span><kbd>1</kbd>–<kbd>5</kbd> Places</span></div>
+        <a id="tonext" href="./next/">KeiSim Next（実写風の画面）で走る →</a>
       </div>
       <button id="go" disabled>散策をはじめる · Start walking</button>
     </div>
