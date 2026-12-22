@@ -7,7 +7,7 @@ const WALLS = [[0.78, 0.75, 0.68], [0.72, 0.66, 0.54], [0.83, 0.82, 0.79], [0.60
 const ACCENT = [[0.20, 0.13, 0.09], [0.11, 0.12, 0.14], [0.36, 0.22, 0.13], [0.50, 0.38, 0.27], [0.28, 0.28, 0.27], [0.08, 0.10, 0.16]];
 const ROOFS = { slate: [[0.10, 0.10, 0.105], [0.15, 0.10, 0.08], [0.09, 0.115, 0.10], [0.17, 0.165, 0.16]], kawara: [[0.085, 0.095, 0.115], [0.12, 0.125, 0.13], [0.20, 0.10, 0.06], [0.06, 0.09, 0.16]], seam: [[0.06, 0.06, 0.065], [0.14, 0.14, 0.145], [0.13, 0.08, 0.06], [0.07, 0.10, 0.13]] };
 const SASH = [[0.62, 0.62, 0.60], [0.75, 0.75, 0.73], [0.05, 0.05, 0.052], [0.16, 0.10, 0.07], [0.42, 0.38, 0.33]];
-const pick = (a, r) => a[Math.floor(r() * a.length) % a.length];
+const BOARDS = [[0.20, 0.145, 0.10], [0.29, 0.23, 0.17], [0.13, 0.10, 0.08]], pick = (a, r) => a[Math.floor(r() * a.length) % a.length];
 
 /** A sliding window in the current face frame (z outwards), its lower left corner at (x, y). kind: 0 lace, 1 open room, 2 frosted, 3 shutter. */
 export function pane(K, D, r, x, y, w, h, kind, sash, { box = false, bars = false, hood = 0, plain = false } = {}) {
@@ -23,10 +23,10 @@ export function outdoor(K, D, r, x, y, z, atlas) { K.mat(M.plastic, [0.70, 0.69,
 
 /** b: {x, z (three.js), rot (front faces the street), w (along the street), d (deep), h}. far: only the body, the roof and a
  *  few panes, in the same colours, for the houses in the distance. */
-export function house(K, D, b, r, { full = true, far = false, atlas = null, ground = 0.09 } = {}) {
+export function house(K, D, b, r, { full = true, far = false, atlas = null, ground = 0.09, farm = false } = {}) {      // farm: a tiled roof, plaster or boards, whatever the dice say
   const W = b.w, L = b.d, s3 = W < 7.2 && r() < 0.42, nF = s3 ? 3 : 2, fh = 2.75, eave = ground + 0.42 + nF * fh + (r() - 0.5) * 0.3, y0 = ground, yb = ground + 0.42;
-  const wm = [M.lap, M.lap, M.mortar, M.mortar, M.brick][Math.floor(r() * 5)], col = pick(WALLS, r).map((x) => x * (0.9 + 0.16 * r())), two = r() < 0.42, col2 = two ? (r() < 0.55 ? pick(ACCENT, r) : pick(WALLS, r)) : col, wm2 = two && r() < 0.6 ? pick([M.brick, M.lap, M.wood], r) : wm, sash = pick(SASH, r), sd = r(), H1 = yb + fh, tone = pick(ROOFS.seam, r);
-  const kind = r(), type = s3 || L < 5 ? (kind < 0.5 ? 'flat' : kind < 0.75 ? 'shed' : 'gable') : kind < 0.34 ? 'hip' : kind < 0.72 ? 'gable' : kind < 0.86 ? 'shed' : 'flat', rm = type === 'flat' ? null : r() < 0.5 ? 'slate' : r() < 0.55 ? 'kawara' : 'seam', rc = rm ? pick(ROOFS[rm], r) : null, over = b.tight ? 0.18 : 0.38 + 0.2 * r(), pitch = rm === 'kawara' ? 0.45 : 0.32 + 0.14 * r();
+  const wm = (farm ? [M.wood, M.mortar, M.mortar, M.mortar, M.wood] : [M.lap, M.lap, M.mortar, M.mortar, M.brick])[Math.floor(r() * 5)], col = (farm && wm === M.wood ? pick(BOARDS, r) : pick(WALLS, r)).map((x) => x * (0.9 + 0.16 * r())), two = r() < 0.42, col2 = two ? (r() < 0.55 ? pick(ACCENT, r) : pick(WALLS, r)) : col, wm2 = two && r() < 0.6 ? pick([M.brick, M.lap, M.wood], r) : wm, sash = pick(SASH, r), sd = r(), H1 = yb + fh, tone = pick(ROOFS.seam, r);
+  const kind = farm ? 0.7 * r() : r(), type = s3 || L < 5 ? (kind < 0.5 ? 'flat' : kind < 0.75 ? 'shed' : 'gable') : kind < 0.34 ? 'hip' : kind < 0.72 ? 'gable' : kind < 0.86 ? 'shed' : 'flat', rm = type === 'flat' ? null : farm ? 'kawara' : r() < 0.5 ? 'slate' : r() < 0.55 ? 'kawara' : 'seam', rc = rm ? pick(ROOFS[rm], r) : null, over = b.tight ? 0.18 : 0.38 + 0.2 * r(), pitch = rm === 'kawara' ? 0.45 : 0.32 + 0.14 * r();
   const base = () => K.at(b.x, 0, b.z, b.rot), baseD = () => D.at(b.x, 0, b.z, b.rot), X = W / 2, Z = L / 2;
   const face = (f) => { const [ox, oz, a, w] = f === 'f' ? [0, Z, 0, W] : f === 'b' ? [0, -Z, Math.PI, W] : f === 'r' ? [X, 0, Math.PI / 2, L] : [-X, 0, -Math.PI / 2, L]; const c = Math.cos(b.rot), s = Math.sin(b.rot); for (const k of [K, D]) k.at(b.x + c * ox + s * oz, 0, b.z - s * ox + c * oz, b.rot + a); return w; };
   // ---------------------------------------------------------------- body

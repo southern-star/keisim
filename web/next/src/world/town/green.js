@@ -24,15 +24,16 @@ export function hedge(seed, cards) {
   return G.build();
 }
 
-export function buildGreen(world, baker) {
+/** o: far (m the round trees are drawn to), trees (how many of the farthest), weeds [m, how many], hedges [near, far]. */
+export function buildGreen(world, baker, { far = 420, trees = 300, weeds = [32, 2600], hedges = [260, 700] } = {}) {
   const r0 = rng(23), leaves = baker.spray(SPRAYS.leaves(r0), 1024, 1024, [0.07, 0.13, 0.03]), grass = baker.spray(SPRAYS.grass(r0), 512, 512, [0.08, 0.10, 0.03]);
   const t = { tint: [0.62, 0.72, 0.60], tint2: [0.95, 0.88, 0.55], trans: '.8' }, s = { tint: [0.60, 0.74, 0.70], tint2: [1.05, 0.95, 0.60] }, h = { tint: [0.52, 0.62, 0.52], tint2: [0.70, 0.72, 0.45] };
   const S = {
-    tree: new Scatter(world, [{ to: 34, max: 60, geometry: crownBall(1, 760, 0.36), material: leafMaterial('crown', leaves, t), shadowGeometry: crownBall(1, 300, 0.50) }, { to: 120, max: 160, geometry: crownBall(1, 260, 0.56), material: leafMaterial('crown1', leaves, t) }, { to: 420, max: 300, geometry: crownBall(1, 80, 0.92), material: leafMaterial('crown2', leaves, t), cast: false }]),
+    tree: new Scatter(world, [{ to: 34, max: 60, geometry: crownBall(1, 760, 0.36), material: leafMaterial('crown', leaves, t), shadowGeometry: crownBall(1, 300, 0.50) }, { to: 120, max: 160, geometry: crownBall(1, 260, 0.56), material: leafMaterial('crown1', leaves, t) }, { to: far, max: trees, geometry: crownBall(1, 80, 0.92), material: leafMaterial('crown2', leaves, t), cast: false }]),
     bush: new Scatter(world, [{ to: 30, max: 260, geometry: sapling(3, 34), material: leafMaterial('bush', leaves, s) }, { to: 95, max: 700, geometry: sapling(3, 13), material: leafMaterial('bush1', leaves, s), cast: false }], { maxCascade: 1 }),
     shrub: new Scatter(world, [{ to: 30, max: 140, geometry: crownBall(4, 150, 0.52, 6), material: leafMaterial('shrub', leaves, s) }, { to: 110, max: 500, geometry: crownBall(4, 46, 0.86, 6), material: leafMaterial('shrub1', leaves, s), cast: false }], { maxCascade: 2 }),
-    hedge: new Scatter(world, [{ to: 34, max: 260, geometry: hedge(1, 72), material: leafMaterial('hedge', leaves, h) }, { to: 130, max: 700, geometry: hedge(1, 24), material: leafMaterial('hedge1', leaves, h), cast: false }], { maxCascade: 2 }),
-    weed: new Scatter(world, [{ to: 32, max: 2600, geometry: tuft(1), material: leafMaterial('weed', grass, { tint: [1.6, 1.75, 1.3], tint2: [2.5, 2.1, 1.3], trans: '1.2' }), cast: false }]),
+    hedge: new Scatter(world, [{ to: 34, max: hedges[0], geometry: hedge(1, 72), material: leafMaterial('hedge', leaves, h) }, { to: 130, max: hedges[1], geometry: hedge(1, 24), material: leafMaterial('hedge1', leaves, h), cast: false }], { maxCascade: 2 }),
+    weed: new Scatter(world, [{ to: weeds[0], max: weeds[1], geometry: tuft(1), material: leafMaterial('weed', grass, { tint: [1.6, 1.75, 1.3], tint2: [2.5, 2.1, 1.3], trans: '1.2' }), cast: false }]),
   };
-  return { ...S, all: Object.values(S), freeze() { this.all.forEach((q) => q.freeze()); } };
+  return { ...S, sprays: { leaves, grass }, all: Object.values(S), freeze() { this.all.forEach((q) => q.freeze()); } };
 }

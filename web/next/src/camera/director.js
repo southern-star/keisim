@@ -51,7 +51,7 @@ export class Director {
     const f = c.fwd, up = new V3(0, 1, 0), side = new V3().crossVectors(f, up); this.yaw = Math.atan2(f.x, f.z);
     if (name === 'chase') { this.off = [-7.4, 1.75, (this.cuts % 2 ? 0.9 : -0.6)]; this.arm.set(this.chaseAt(c)); this.arm.v.copy(c.vel); this.aimS.set(c.p.clone().addScaledVector(f, 4).add(new V3(0, 0.9, 0))); this.aimS.v.copy(c.vel); }
     if (name === 'lead') { this.off = [7.2 + 3 * (this.cuts % 3) * 0.5, 0.75, this.cuts % 2 ? 1.5 : -1.2]; this.arm.set(this.chaseAt(c)); this.arm.v.copy(c.vel); this.aimS.set(c.p.clone().add(new V3(0, 0.72, 0))); this.aimS.v.copy(c.vel); }
-    if (name === 'drone') { this.off = this.road.town ? [-9.5 - 2 * (this.cuts % 2), 4.3, 0] : [-11, 6.5 + 3 * (this.cuts % 2), this.cuts % 2 ? 4 : -3.5]; this.dr.set(this.chaseAt(c)); this.dr.v.copy(c.vel); this.aimS.set(c.p.clone().addScaledVector(f, 7)); this.aimS.v.copy(c.vel); }
+    if (name === 'drone') { this.off = this.road.bank ? [-17 - 6 * (this.cuts % 2), 8 + 5 * (this.cuts % 2), this.cuts % 2 ? 7 : -6] : this.road.town ? [-9.5 - 2 * (this.cuts % 2), 4.3, 0] : [-11, 6.5 + 3 * (this.cuts % 2), this.cuts % 2 ? 4 : -3.5]; this.dr.set(this.chaseAt(c)); this.dr.v.copy(c.vel); this.aimS.set(c.p.clone().addScaledVector(f, 7)); this.aimS.v.copy(c.vel); }
     if (name === 'tele') this.post(c);
     this.head.set(new V3()); this.mount.set(new V3()); void side;
   }

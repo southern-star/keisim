@@ -81,7 +81,7 @@ export class Post {
           vec4 c = vec4(S, T);
           vec3 M = uCam + D * min(L, max(mid / max(mw, 1e-5), 4.)); vec4 pp = uPrevVP * vec4(M, 1.); vec2 pu = pp.xy / pp.w * .5 + .5;
           float ok = step(0., pu.x) * step(pu.x, 1.) * step(0., pu.y) * step(pu.y, 1.) * (1. - uReset);
-          vec4 h = texture(tVolPrev, pu); ok *= smoothstep(.35, .08, abs(h.a - T)) * step(3.2, L);      // what is this near moves with the camera (a dashboard): no history
+          vec4 h = texture(tVolPrev, pu); { float d = abs(h.a - T); ok *= smoothstep(.35, .08, d) * smoothstep(.75, .45, d / (.01 + 1. - min(T, h.a))) * step(3.2, L); }      // what is this near moves with the camera (a dashboard): no history
           o = mix(c, h, .9 * ok);
         }`),
       fog: P('fog', NOISE + DEPTH + /* glsl */`
@@ -91,8 +91,8 @@ export class Post {
           for (int i = 0; i < 4; i++) { vec2 uv = vUv + (vec2(i & 1, i >> 1) * 2. - 1.) * uPx * .9; float zz = linZ(texture(tDepth, uv).r), k = 1. / (.02 + abs(zz - z) / z); s += texture(tVol, uv) * k; w += k; }
           s /= w; o = vec4(texelFetch(tScene, ivec2(gl_FragCoord.xy), 0).rgb * s.a + s.rgb, z);
         }`),
-      taa: P('taa', NOISE + /* glsl */`
-        uniform sampler2D tIn, tAux, tHist, tDepth, tExp; uniform vec2 uPx, uJit; uniform float uReset;
+      taa: P('taa', NOISE + DEPTH + /* glsl */`
+        uniform sampler2D tIn, tAux, tHist, tExp; uniform vec2 uPx, uJit; uniform float uReset;
         vec3 Y(vec3 c){ return vec3(dot(c, vec3(.25,.5,.25)), dot(c, vec3(.5,0.,-.5)), dot(c, vec3(-.25,.5,-.25))); }
         vec3 R(vec3 c){ return vec3(c.x+c.y-c.z, c.x+c.z, c.x-c.y-c.z); }
         float E; vec3 tm(vec3 c){ c *= E; return c / (1. + max(c.r, max(c.g, c.b))); } vec3 it(vec3 c){ return c / max(1e-3, 1. - max(c.r, max(c.g, c.b))) / E; }
@@ -108,7 +108,9 @@ export class Post {
           vec2 vel = texelFetch(tAux, bp, 0).xy, pu = vUv - vel; float sp = length(vel / uPx);
           vec3 h = Y(tm(cat(tHist, pu))), e = sg * mix(2.1, 1., sat(sp * .06)) + 1e-4, dl = h - m1; float k = max(abs(dl.x / e.x), max(abs(dl.y / e.y), abs(dl.z / e.z))); if (k > 1.) h = m1 + dl / k;
           float a = pu.x < 0. || pu.y < 0. || pu.x > 1. || pu.y > 1. ? 1. : mix(.055, .13, sat(sp * .03)); a = max(a, uReset);
-          o = vec4(it(clamp(R(mix(h, cur, a)), 0., .9985)), 1.);
+          // what something near was hiding a frame ago has no history (its alpha: how far away it was)
+          float was = texture(tHist, pu).a; for (int i = 0; i < 4; i++) was = max(was, texture(tHist, pu + (vec2(i & 1, i >> 1) * 2. - 1.) * uPx).a); a = max(a, smoothstep(.75, .5, was / linZ(best)));
+          o = vec4(it(clamp(R(mix(h, cur, a)), 0., .9985)), linZ(texelFetch(tDepth, p, 0).r));
         }`),
       half: P('half', NOISE + DEPTH + /* glsl */`
         uniform sampler2D tIn; uniform vec2 uPx; uniform float uK, uS, uMaxC;
