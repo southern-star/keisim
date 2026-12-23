@@ -20,7 +20,13 @@ class World:
         self.t = float(rng.uniform(0, 200))  # random signal phase at start
         self.ego = EgoVehicle(*ego_pose)
         tc = cfg.traffic
-        n_veh = int(min(tc.max_vehicles, town.total_lane_length() / rng.uniform(*tc.vehicle_spacing)))
+        near = None
+        if tc.near_route > 0 and route is not None:
+            pts = route.poly.pts[::4]
+            near = [l for l in town.road_lanes
+                    if np.min(np.hypot(*(town.lanes[l].pts[::4, None] - pts[None]).transpose(2, 0, 1))) < tc.near_route]
+        lane_len = sum(town.lanes[l].length for l in near) if near else town.total_lane_length()
+        n_veh = int(min(tc.max_vehicles, lane_len / rng.uniform(*tc.vehicle_spacing)))
         self.traffic = Traffic(town, tc, rng, n_veh)
         ego_xy = self.ego.xy[None]
         self.parked = None
@@ -37,7 +43,7 @@ class World:
             L = town.lanes[first].length
             if L - s0 > 30:
                 self.traffic.spawn_many(1, ego_xy, avoid_r=16.0, lanes=[first], s_range=(s0 + 16.0, min(L - 3, s0 + 45.0)))
-        self.traffic.spawn_many(n_veh - self.traffic.n, ego_xy, avoid_r=14.0)
+        self.traffic.spawn_many(n_veh - self.traffic.n, ego_xy, avoid_r=14.0, lanes=near or None)
         n_ped = int(min(tc.max_peds, sum(r.length for r in town.roads) / rng.uniform(*tc.ped_spacing)))
         focus = ()
         if route is not None and tc.crosswalks > 0:     # the zebras at the exits of the route's turns

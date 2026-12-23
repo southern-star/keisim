@@ -1,19 +1,33 @@
 """Round 23 (docs/roadmap.md 2q): out of a 止まれ road, a left turn waits at its entry for the right turn off the
 priority road round the same corner (TownConfig.side_left_waits, label version 9)."""
 import math
+import os
 
 import numpy as np
 import pytest
 
-from keisim.realworld import osm_town, town_config
+from keisim.config import EnvConfig
+from keisim.config import town_config as style_config
+from keisim.env import KeiEnv
+from keisim.realworld import OSM_BOXES, osm_town, town_config
+from keisim.roadnet import Town
+from keisim.route import LEFT_AHEAD, give_way_left_route
 from keisim.traffic import ENTRY_PAST, YIELD_GAP
 from test_realworld import BBOX, mini_osm
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def mini(side_left_waits=True):
     cfg = town_config()
     cfg.side_left_waits = side_left_waits
     return osm_town(BBOX, osm=mini_osm(), cfg=cfg, name="mini")
+
+
+@pytest.fixture(scope="module")
+def sapporo():
+    n = "osm_sapporo_n"
+    return osm_town(OSM_BOXES[n], cache=os.path.join(ROOT, "data", "osm", n + ".json"), name=n)
 
 
 def corners(town):
@@ -34,8 +48,6 @@ def corners(town):
 
 
 def env_in(town):
-    from keisim.config import EnvConfig
-    from keisim.env import KeiEnv
     cfg = EnvConfig(town=town.cfg, render_rgb=False, render_seg=False)
     cfg.traffic.max_vehicles = cfg.traffic.max_peds = 0
     env = KeiEnv(cfg)
@@ -143,3 +155,29 @@ def test_lane_graph_carries_the_rule():
     for c, d in zip(conns, out):
         assert [conns[y[0]].id for y in d.get("entry", [])] == [y[0] for y in c.entry_yields]
         assert {conns[y[0]].id for y in d.get("yields", []) if len(y) == 4} == set(c.only_inside)
+
+
+def test_near_route_puts_the_cars_by_the_route(sapporo):
+    """TrafficConfig.near_route: the cars start on lanes near the ego's route, so max_vehicles is a real density there."""
+    cfg = EnvConfig()
+    cfg.town, cfg.render_rgb, cfg.render_seg = sapporo.cfg, False, False
+    share = []
+    for near in (0.0, 150.0):
+        cfg.traffic.near_route, cfg.traffic.vehicle_spacing = near, (60.0, 60.0)
+        env = KeiEnv(cfg)
+        env.reset(town_seed=sapporo, episode_seed=5, route_length=300.0, render=False)
+        pts, tr = env.route.poly.pts, env.world.traffic
+        near_lanes = [np.min(np.hypot(*(sapporo.lanes[r[k]].pts[:, None] - pts[None]).transpose(2, 0, 1))) < 160.0
+                      for r, k in zip(tr.route, tr.ri)]
+        share.append(np.mean(near_lanes))
+    assert share[0] < 0.5 and share[1] == 1.0
+
+
+def test_via_left_route(sapporo):
+    """route.give_way_left_route: the first junction is a left turn out of the minor road, close to the start."""
+    for seed in range(5):
+        r = give_way_left_route(sapporo, np.random.default_rng(seed), 300.0)
+        jn = next(j for j in r.junctions if j["s_in"] > r.s_start)
+        assert jn["turn"] == "left" and not jn["signalized"] and sapporo.lanes[jn["lane"]].yields
+        assert jn["s_in"] - r.s_start <= LEFT_AHEAD
+    assert give_way_left_route(Town(1, style_config("classic")), np.random.default_rng(0), 300.0) is None

@@ -153,6 +153,9 @@ class TrafficConfig:
     vehicle_spacing: tuple = (32.0, 75.0)  # one NPC vehicle per this many metres of lane (sampled per episode)
     ped_spacing: tuple = (28.0, 60.0)      # one pedestrian per this many metres of road (sampled per episode)
     max_vehicles: int = 90
+    # m: > 0: the NPC vehicles start on the lanes within this far of the ego's route only, vehicle_spacing apart. A real
+    # town has 24-36 km of lanes, so max_vehicles spread over all of it is one car per 260-400 m whatever the spacing
+    near_route: float = 0.0
     max_peds: int = 70
     cross_rate: float = 1 / 90.0      # spontaneous crossing rate per pedestrian (1/s)
     ego_cross_rate: float = 0.12      # crossing-trigger rate for peds just ahead of ego (1/s)
