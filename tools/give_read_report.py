@@ -11,8 +11,10 @@ for 6 s or more" with the car in view, and it read the frames it was trained on 
                 lights, is within --near m of its wait point, moves (> 1 m/s), and a car in view arrives in --lo to --hi s; it is missed where the model reads
                 --miss s or more. A moment is one car at one crossing; rates are the mean over moments, so that a slow
                 approach does not count more than a quick one. False alarms: nobody within 8 s, the model reads < --hi.
+  count       : how many give-ways with a car coming a training set holds, by the ego's turn.
 
 usage:
+  uv run python tools/give_read_report.py count data/mc_r22_gw_*
   uv run python tools/give_read_report.py collect --out data/ho_gw_osm --osm_towns osm_sapporo_n ... (collect.py's)
   KEI_DEVICE=mps uv run python tools/give_read_report.py report --sets data/ho_gw_osm --ckpt runs/keipilot_mc23p/last.pt
 """
@@ -33,7 +35,8 @@ for _p in (ROOT, os.path.join(ROOT, "scripts")):
 
 import collect  # noqa: E402
 
-from keisim.traffic import ENTRY_PAST  # noqa: E402
+from keisim.config import CMD_LEFT, CMD_RIGHT, CMD_STRAIGHT  # noqa: E402
+from keisim.traffic import ENTRY_PAST, YIELD_GAP  # noqa: E402
 
 CAR_L, CAR_W = 4.5, 1.75    # m: for the size in the image
 
@@ -201,6 +204,28 @@ def rate(miss, moment, episode, n_boot=1000):
     return float(np.mean([np.mean(x) for x in by.values()])), *np.percentile(boot, [2.5, 97.5]), len(by), len(miss)
 
 
+def run_count(argv):
+    """What a set of scripts/collect.py holds of give-ways, by the ego's turn: moving frames with a crossing ahead to
+    give way at, the share of them with a car due within YIELD_GAP s, and the moments of those (one approach: frames of
+    one episode less than 5 s apart). Traffic lights' right turns count too."""
+    ap = argparse.ArgumentParser(prog="give_read_report.py count")
+    ap.add_argument("sets", nargs="+")
+    for d in ap.parse_args(argv).sets:
+        rows = defaultdict(list)
+        for f in sorted(glob.glob(os.path.join(d, "*.npz"))):
+            z = np.load(f)
+            q = np.isfinite(z["yield_tta"]) & (z["v"] > 1.0)
+            for c, ep, st, y in zip(z["cmd"][q], z["episode"][q], z["step"][q], z["yield_tta"][q]):
+                rows[int(c)].append((int(ep), int(st), float(y)))
+        print(d)
+        for c, name in ((CMD_LEFT, "left"), (CMD_STRAIGHT, "straight"), (CMD_RIGHT, "right")):
+            near = sorted(r for r in rows[c] if r[2] < YIELD_GAP)
+            moments = sum(i == 0 or r[0] != near[i - 1][0] or r[1] - near[i - 1][1] >= 50 for i, r in enumerate(near))
+            print(f"  {name:8s} {len(rows[c]):6d} frames, a car within {YIELD_GAP:g} s in {len(near):5d} "
+                  f"({len(near) / max(len(rows[c]), 1):4.0%}), {moments:4d} moments, "
+                  f"{len({r[0] for r in near}):4d} episodes")
+
+
 def run_report(argv):
     ap = argparse.ArgumentParser(prog="give_read_report.py report")
     ap.add_argument("--sets", nargs="+", required=True)
@@ -268,6 +293,6 @@ def run_report(argv):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2 or sys.argv[1] not in ("collect", "report"):
+    if len(sys.argv) < 2 or sys.argv[1] not in ("collect", "count", "report"):
         sys.exit(__doc__)
-    (run_collect if sys.argv[1] == "collect" else run_report)(sys.argv[2:])
+    {"collect": run_collect, "count": run_count, "report": run_report}[sys.argv[1]](sys.argv[2:])

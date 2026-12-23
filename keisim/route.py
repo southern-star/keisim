@@ -402,6 +402,30 @@ def right_turn_route(town, rng, length, tries=400):
     return None
 
 
+LEFT_AHEAD = 120.0          # m: give_way_left_route: the left turn within this far of the route's start
+
+
+def give_way_left_route(town, rng, length, tries=400):
+    """A random route whose first junction, within LEFT_AHEAD m of its start, is a left turn that gives way at a crossing
+    without lights (out of the minor road into the priority road). On the random routes of the real towns nearly every
+    left turn finds nobody coming, and KeiPilot learned that (roadmap 2q). Drawn as right_turn_route draws; None when no
+    try finds one."""
+    def gives_way(c):
+        J = town.junctions[c.junction]
+        return c.turn == "left" and bool(c.yields) and not J.signalized and len(J.arms) >= 3
+    cands = [l for l in town.road_lanes if town.lanes[l].length > 30.0
+             and any(town.lanes[c].kind == "conn" and gives_way(town.lanes[c]) for c in town.lanes[l].succ)]
+    if not cands:
+        return None
+    for _ in range(tries):
+        start = cands[int(rng.integers(len(cands)))]
+        r = random_route(town, rng, length, start_lane=start, turn_weights={"left": 2.0, "straight": 1.0, "right": 0.7})
+        jn = next((j for j in r.junctions if j["s_in"] > r.s_start), None)
+        if jn is not None and jn["s_in"] - r.s_start <= LEFT_AHEAD and gives_way(town.lanes[jn["lane"]]):
+            return r
+    return None
+
+
 def _walk(town, rng, lanes, total, s_lo, length, turn_weights):
     """random_route's walk: extend `lanes` (in place) until they hold `length` metres (total so far: `total`)."""
     guard = 0

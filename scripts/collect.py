@@ -28,13 +28,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from dataclasses import asdict  # noqa: E402
 
-from keisim.config import CAMERA_RIGS, TL_NONE, TL_RED, EnvConfig, set_camera_rig  # noqa: E402
+from keisim.config import CAMERA_RIGS, CMD_LEFT, TL_NONE, TL_RED, EnvConfig, set_camera_rig  # noqa: E402
 from keisim.env import KeiEnv  # noqa: E402
 from keipilot.data import STAND_CAP, ShardWriter, stand_update, write_meta  # noqa: E402
 from keisim.config import TOWN_STYLES, town_config  # noqa: E402
 from keisim.expert import LABEL_VERSION  # noqa: E402
 from keisim.navigation import NoRouteError  # noqa: E402
 from keisim.realworld import OSM_BOXES  # real towns: name -> box (south, west, north, east)  # noqa: E402
+from keisim.traffic import YIELD_GAP  # noqa: E402
 
 REASONS = {"cruise": 0, "curve": 1, "vehicle": 2, "pedestrian": 3, "red_light": 4, "junction_blocked": 5, "yield": 6,
            "crossing": 7, "stop_sign": 8, "crosswalk": 9, "bicycle": 10, "parked": 11, "goal": 12}
@@ -258,6 +259,12 @@ def priority_near(env, ahead):
     return False
 
 
+def left_empty(env, plan):
+    """--left_empty_keep: the ego drives up to or through a left turn that gives way, with nobody due within
+    YIELD_GAP s."""
+    return env.command() == CMD_LEFT and env.world.ego.v > 1.0 and plan.get("yield_tta", np.nan) >= YIELD_GAP
+
+
 def arrow_near(env, plan, ahead):
     """--focus_arrow: the ego's lane has a lit right arrow (plan["arrow"]), or its next stop line within `ahead` m (or
     up to 3 m behind) is on a lane under a right arrow (Lane.arrow: the right-turn lanes of TownConfig.right_arrow)."""
@@ -302,7 +309,7 @@ STAT_KEYS = ("steps", "steps_focus", "steps_lead_edge", "frames", "focus", "lead
              "lead_edge_tl_none", "lead_edge_tl_none_red", "steps_freeze", "freeze", "freezes", "stand_perts",
              "stand_pert", "steps_ramp", "ramp", "ramp_early_dropped",
              "scene", "crosswalk", "crosswalk_near", "bicycle", "bicycle_near", "parked", "parked_near",
-             "priority_near", "arrow", "nav_episodes", "nav_map_episodes", "nav_no_route", "nav_arrived", "goal")
+             "priority_near", "left_empty_dropped", "arrow", "nav_episodes", "nav_map_episodes", "nav_no_route", "nav_arrived", "goal")
 FREEZE_REASONS = ("curve", "cruise")    # --freeze_reasons: the expert drives on along the road, no one to wait for
 
 
@@ -405,6 +412,7 @@ def worker(wid, args, quota, out_dir, counter):
         cfg.traffic.ped_spacing = tuple(args.ped_spacing)
     if args.vehicle_spacing is not None:
         cfg.traffic.vehicle_spacing = tuple(args.vehicle_spacing)
+    cfg.traffic.near_route = args.near_route
     cfg.traffic.ego_patience_s = args.ego_patience
     cfg.traffic.light_past_line = args.npc_past_line >= 1
     cfg.traffic.past_line_light_only = args.npc_past_line >= 2
@@ -465,6 +473,7 @@ def worker(wid, args, quota, out_dir, counter):
         ep_seed = int(rng.integers(1 << 40))
         via = args.via_ramp > 0 and bool(rng.random() < args.via_ramp)     # (no draw at 0: the old random streams)
         via_r = args.via_right > 0 and bool(rng.random() < args.via_right)  # (likewise)
+        via_l = args.via_left > 0 and bool(rng.random() < args.via_left)
         route = None
         env.cfg.traffic.max_vehicles = 0 if in_scene else base_vehicles     # one road between dead ends: no traffic
         if in_scene:
@@ -474,13 +483,13 @@ def worker(wid, args, quota, out_dir, counter):
         # those guided by the town's road map with --map_error's errors (one of --map_seeds maps per town)
         nav = {}
         if args.nav_prob > 0 and not in_scene and bool(rng.random() < args.nav_prob):
-            nav = {"via_nav": True, "stop_at_goal": True, "via_ramp": False, "via_right": False}
+            nav = {"via_nav": True, "stop_at_goal": True, "via_ramp": False, "via_right": False, "via_left": False}
             if args.map_guide > 0 and bool(rng.random() < args.map_guide):
                 nav.update(nav_map="road", guide="map", map_error=args.map_error or None,
                            map_seed=int(rng.integers(args.map_seeds)))
         try:
             env.reset(town_seed=town, episode_seed=ep_seed, render=False,
-                      **{"via_ramp": via, "route": route, "via_right": via_r, **nav})
+                      **{"via_ramp": via, "route": route, "via_right": via_r, "via_left": via_l, **nav})
         except NoRouteError:
             stats["nav_no_route"] += 1
             continue
@@ -559,6 +568,9 @@ def worker(wid, args, quota, out_dir, counter):
                         (v_model is not None and abs(v_model - plan["target_speed"]) > args.focus_disagree) or edge \
                         or (args.focus_ramp and near_ramp) or cw_near or bk_near or pk_near or pr_near or ar_near
                     keep = keep and (focus or standing or rng.random() < args.focus_yield)
+                if args.left_empty_keep < 1.0 and keep and left_empty(env, plan) and rng.random() >= args.left_empty_keep:
+                    keep = False
+                    stats["left_empty_dropped"] += 1
                 if args.ramp_early_drop and early and keep:
                     keep = False
                     stats["ramp_early_dropped"] += 1
@@ -665,6 +677,8 @@ def report(out_dir):
     if tot.get("priority_near"):
         print(f"priority crossings: {tot['priority_near']} frames ({tot['priority_near'] / fr:.1%}) before or in a "
               f"crossing without lights (--focus_priority)")
+    if tot.get("left_empty_dropped"):
+        print(f"frames dropped before left turns with nobody coming (--left_empty_keep): {tot['left_empty_dropped']}")
     if tot.get("arrow"):
         print(f"right arrows: {tot['arrow']} frames ({tot['arrow'] / fr:.1%}) under a lit arrow of the ego's lane")
     if tot.get("nav_episodes") or tot.get("nav_no_route"):
@@ -811,6 +825,16 @@ def parse_args(argv=None):
                     help="share of the episodes whose route starts before a signalised right turn across two or more "
                          "oncoming lanes (route.right_turn_route, evaluate.py --via_right; in the arrows towns these "
                          "have the right arrows)")
+    ap.add_argument("--via_left", type=float, default=0.0,
+                    help="share of the episodes whose route starts before a left turn that gives way at a crossing "
+                         "without lights (route.give_way_left_route)")
+    ap.add_argument("--left_empty_keep", type=float, default=1.0,
+                    help="keep only this fraction of the frames before and in a left turn that gives way while nobody "
+                         "is due within 5 s (left_empty)")
+    ap.add_argument("--near_route", type=float, default=0.0,
+                    help="m: the NPC vehicles start within this far of the ego's route only, --vehicle_spacing apart "
+                         "(TrafficConfig.near_route; 0: all over the town. In the real towns the spacing alone changes "
+                         "nothing: TrafficConfig.max_vehicles is reached at one car per 260-400 m)")
     ap.add_argument("--focus_arrow", type=float, default=0.0,
                     help="with --focus_yield < 1, frames are also in focus under a lit right arrow of the ego's lane or "
                          "within this many m before a stop line of a lane under a right arrow (arrow_near)")
@@ -912,6 +936,9 @@ def main():
                **({"focus_parked": args.focus_parked} if args.focus_parked > 0 else {}),
                **({"focus_priority": args.focus_priority} if args.focus_priority > 0 else {}),
                **({"via_right": args.via_right} if args.via_right > 0 else {}),
+               **({"via_left": args.via_left} if args.via_left > 0 else {}),
+               **({"left_empty_keep": args.left_empty_keep} if args.left_empty_keep < 1 else {}),
+               **({"near_route": args.near_route, "vehicle_spacing": args.vehicle_spacing} if args.near_route > 0 else {}),
                **({"focus_arrow": args.focus_arrow} if args.focus_arrow > 0 else {}),
                **({"freeze_reasons": args.freeze_reasons} if args.freeze_takeover > 0 else {}),
                **({"stand_pert": args.stand_pert, "stand_hold": args.stand_hold} if args.stand_pert > 0 else {}),
