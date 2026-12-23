@@ -181,3 +181,17 @@ def test_via_left_route(sapporo):
         assert jn["turn"] == "left" and not jn["signalized"] and sapporo.lanes[jn["lane"]].yields
         assert jn["s_in"] - r.s_start <= LEFT_AHEAD
     assert give_way_left_route(Town(1, style_config("classic")), np.random.default_rng(0), 300.0) is None
+
+
+def test_give_stops_counts_the_long_holds_apart():
+    """tools/hold_delay_report.py: a give-way stop is made when the car stands within 3 s; the expert's hold is timed."""
+    from tools.hold_delay_report import give_stops
+    idx = (0, 1, 2, 3, 4)                   # t, v, reason, target_model, target_expert
+    def route(v_after, held_steps):         # 10 Hz, the expert holds from t = 1 s for held_steps steps
+        return [(k / 10, 3.0 if k < 15 else v_after, "yield", 3.0, 0.0 if 10 <= k < 10 + held_steps else 3.0)
+                for k in range(60)]
+    (held, made), = give_stops(route(0.0, 20), idx)
+    assert made and abs(held - 2.0) < 1e-6
+    (held, made), = give_stops(route(2.0, 5), idx)
+    assert not made and abs(held - 0.5) < 1e-6
+    assert give_stops(route(0.0, 0), idx) == []

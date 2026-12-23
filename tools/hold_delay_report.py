@@ -18,6 +18,10 @@ target_expert; target_model is the one after the safety layer). Per DIR and per 
   - start: an event starts where the car stands (v < --stand_v), the expert's target was at most --stop_v with a
     reason of the group and goes up to --go m/s or more. Its delay is the time until the model's target is --go m/s
     or more (events that end with the route are left out); the ones over --late s are counted and their routes listed.
+  - give-way stops (--group give): the count the roadmap follows from round to round (2m, 2q). An event starts where the
+    expert's target falls to 0.3 m/s or less with the reason yield while the car moves (over 1 m/s); it is made when
+    the car itself is below 0.3 m/s within 3 s. About half the events are over within a second, so the ones the expert
+    holds for 1 s or more are counted apart. A new event starts 3 s after the last one at the earliest.
 Several DIRs: one block each, so two models can be put side by side.
 
   python tools/hold_delay_report.py --group give runs/steps/mac/mc20p_sapporo runs/steps/mac/mc21p_sapporo
@@ -66,6 +70,21 @@ def events(rows, idx, reasons, stop_v=0.5, move_v=1.0, stand_v=0.5, go=2.0, fast
     return stops, runs, fast_n, starts
 
 
+def give_stops(rows, idx, within=3.0, held_v=0.3):
+    """One route's give-way stops: [(seconds the expert holds, up to `within`; the car stood within `within` s)]."""
+    ti, vi, ri, _, ei = idx
+    out, i = [], 1
+    while i < len(rows):
+        a, b = rows[i - 1], rows[i]
+        if b[ri] == "yield" and b[ei] <= held_v < a[ei] and b[vi] > 1.0:
+            w = [q for q in rows[i:] if q[ti] <= b[ti] + within]
+            held = next((k for k, q in enumerate(w) if q[ei] > held_v), len(w))
+            out.append((held * (rows[1][ti] - rows[0][ti]), min(q[vi] for q in w) < 0.3))
+            i += len(w)
+        i += 1
+    return out
+
+
 def quant(xs, q):
     xs = sorted(xs)
     return xs[min(len(xs) - 1, int(q * len(xs)))] if xs else None
@@ -74,12 +93,13 @@ def quant(xs, q):
 def report(d, reasons, late=1.0, **kw):
     """The counts of one step-log directory, a dict."""
     out = {"routes": 0, "stop": [], "stop_missed": 0, "runs": 0, "fast": 0, "start": [], "late_stop": [],
-           "late_start": []}
+           "late_start": [], "give": []}
     for f in sorted(glob.glob(os.path.join(d, "*.json"))):
         z = json.load(open(f))
         k = z["keys"]
         idx = tuple(k.index(x) for x in ("t", "v", "reason", "target_model", "target_expert"))
         st, runs, fast_n, sta = events(z["rows"], idx, reasons, **kw)
+        out["give"] += give_stops(z["rows"], idx)
         name = os.path.splitext(os.path.basename(f))[0]
         out["routes"] += 1
         out["runs"] += runs
@@ -130,6 +150,10 @@ def main():
         print(f"  run-on       {o['fast']} of {o['runs']} held steps with the car moving "
               f"({100 * o['fast'] / max(o['runs'], 1):.1f}%) had the model's target above {args.fast:g} m/s")
         print(f"  start delay  {fmt(o['start'])}  late (> {args.late:g} s) {len(o['late_start'])}")
+        if args.group == "give":
+            long = [m for h, m in o["give"] if h >= 1.0 - 1e-6]
+            print(f"  give-way stops  made within 3 s {sum(m for _, m in o['give'])} / {len(o['give'])}; "
+                  f"of those held for 1 s or more {sum(long)} / {len(long)}")
         for key, label in (("late_stop", "late stops"), ("late_start", "late starts")):
             if o[key]:
                 names = sorted(set(o[key]))
