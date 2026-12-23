@@ -13,6 +13,7 @@ Overpass API answers (`keisim/realworld.py` `fetch_osm`, the query of `overpass_
 | `osm_nishioi.json` | 35.612, 139.719, 35.623, 139.732 | 品川区 西大井・二葉 (Tokyo): one-way streets, zero-shot evaluation, also `web/towns/town_osm_nishioi.json` (fetched 2026-10-25) |
 | `osm_tky_w.json` | 35.612, 139.704, 35.623, 139.717 | 西大井の西隣 (Tokyo): the training box of round 16p (mc17p), its residential roads drawn without edge lines; not in `OSM_BOXES`, the rounds pass it as `osm_tky_w:<box>` ([round16p.sh](../../docs/multicam/rounds/round16p.sh)) (fetched 2026-12-08) |
 | `osm_irohazaka.json` | 36.722, 139.485, 36.755, 139.545 | いろは坂 (Nikko; 第一, down, and 第二, up), the road of KeiSim Next's `?place=irohazaka`: `scripts/export_irohazaka.py` → `web/towns/town_irohazaka_v1.json`; roads, buildings and waterways of the box, not in `OSM_BOXES` (data of 2026-12-22) |
+| `osm_ginza.json` | 35.6665, 139.7585, 35.6755, 139.7715 | 銀座 (Chuo, Tokyo), the back streets of KeiSim Next's `?place=ginza`: `scripts/export_ginza.py` → `web/towns/town_ginza_v1.json`; not in `OSM_BOXES` (data of 2026-12-23) |
 
 `osm_sapporo_restrictions.json` and `osm_nishioi_restrictions.json` are the turn restrictions (`type=restriction`
 relations; `keisim/realworld.py` `fetch_restrictions`) of those two boxes, fetched on 2026-11-29 for the navigation
@@ -21,8 +22,13 @@ from those stay as they were; the towns themselves have no turn restrictions. Sa
 
 The Sapporo files were fetched on 2026-10-20. Map data © OpenStreetMap contributors, available under the
 [Open Database License (ODbL) 1.0](https://www.openstreetmap.org/copyright). These files, and the towns derived from
-them (`web/towns/town_osm_*.json`, `web/towns/town_irohazaka_v1.json`), are derivative databases under the ODbL; the rest of this repository is MIT.
+them (`web/towns/town_osm_*.json`, `web/towns/town_irohazaka_v1.json`, `web/towns/town_ginza_v1.json`), are derivative databases under the ODbL; the rest of this repository is MIT.
 
 The heights of `town_irohazaka_v1.json` and the grids of `web/towns/irohazaka_v1.bin` are not OpenStreetMap's: they are made
 from the elevation tiles of the Geospatial Information Authority of Japan
 ([国土地理院 標高タイル（基盤地図情報数値標高モデル）](https://maps.gsi.go.jp/development/ichiran.html) を加工して作成).
+
+The outlines of the carriageways and sidewalks in `town_ginza_v1.json` and the buildings of `web/towns/ginza_v1.bin` are made
+from the 3D city model of the Ministry of Land, Infrastructure, Transport and Tourism of Japan (出典：[国土交通省
+PLATEAUウェブサイト](https://www.mlit.go.jp/plateau/)、3D都市モデル 東京都中央区 2025年度 を加工して作成). The files it is made from are not
+in this repository; `scripts/export_ginza.py` says which they are.

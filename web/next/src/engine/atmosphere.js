@@ -92,4 +92,9 @@ export class Atmosphere {
     this.tex.needsUpdate = true;
     return this;
   }
+  /** At night: the glow of the city on the clouds, [r, g, b] kcd/m2 straight above and twice as much along the horizon. */
+  glow(col) {
+    for (let j = 0; j < TH; j++) { const v = (j + 0.5) / TH * 2 - 1, k = 1 + 1.4 * Math.exp(-Math.max(0, v) * 3.2); for (let i = 0; i < TW; i++) for (let c = 0; c < 3; c++) this.data[(j * TW + i) * 4 + c] += col[c] * k; }
+    this.sh[0].add(new THREE.Vector3(...col).multiplyScalar(0.78)); this.sh[1].add(new THREE.Vector3(...col).multiplyScalar(0.68)); this.mean.add(new THREE.Vector3(...col).multiplyScalar(1.5)); this.tex.needsUpdate = true; return this;
+  }
 }

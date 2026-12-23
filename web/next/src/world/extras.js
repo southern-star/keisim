@@ -8,8 +8,8 @@ import { clamp, noise2, rng } from '../physics/noise.js';
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion, M4 = THREE.Matrix4;
 
 export class Others {
-  /** extra: more models, with their `kind` (trucks); kindOf(row): which kind a car of the traffic is, when they are told apart. */
-  constructor(world, road, org, n = 5, { extra = [], kindOf = null } = {}) { this.kindOf = kindOf; this.road = road; this.org = org; const names = Object.keys(PAINTS).filter((k) => k !== 'red'); this.cars = Array.from({ length: n }, (_, i) => { const c = new Car(world, { type: i % 3 === 2 ? 'kei' : 'hatch', paint: names[(i * 3 + 1) % names.length], detail: i % 3 === 2 ? 0.032 : 0.034, hero: false }); c.root.visible = false; c.kind = i % 3 === 2 ? 'kei' : 'hatch'; return c; }); for (const c of extra) { c.root.visible = false; this.cars.push(c); } this.slot = new Map(); }
+  /** paints: the colours of the cars, in turn; extra: more models, with their `kind` (trucks); kindOf(row): which kind a car of the traffic is, when they are told apart. */
+  constructor(world, road, org, n = 5, { extra = [], kindOf = null, paints = null } = {}) { this.kindOf = kindOf; this.road = road; this.org = org; const names = Object.keys(PAINTS).filter((k) => k !== 'red'); this.cars = Array.from({ length: n }, (_, i) => { const c = new Car(world, { type: i % 3 === 2 ? 'kei' : 'hatch', paint: paints ? paints[i % paints.length] : names[(i * 3 + 1) % names.length], detail: i % 3 === 2 ? 0.032 : 0.034, hero: false }); c.root.visible = false; c.kind = i % 3 === 2 ? 'kei' : 'hatch'; return c; }); for (const c of extra) { c.root.visible = false; this.cars.push(c); } this.slot = new Map(); }
   /** rows: traffic.drawList(); the nearest ones get a model. */
   update(rows, ego, dt, cut = false) {
     const near = rows.map((r) => ({ r, d: Math.hypot(r[1] - ego.x, r[2] - ego.y) })).filter((o) => o.d < 230).sort((a, b) => a.d - b.d).slice(0, this.cars.length), ids = new Set(near.map((o) => o.r[0]));

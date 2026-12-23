@@ -33,7 +33,7 @@ export class Post {
     this.U = {
       tScene: v(null), tAux: v(null), tDepth: v(null), tVol: v(null), tVolPrev: v(null), tHist: v(null), tExp: v(null), tIn: v(null), tHalf: v(null), tDof: v(null), tTile: v(null), tBloom: v(null), tLow: v(null), tHigh: v(null), tMeter: v(null), tFlare: v(null),
       uInvVP: v(new M4()), uNF: v(new V2(0.1, 3000)), uFwd: v(new V3()), uProj: v(new V2(1, 1)), uJit: v(new V2()), uPx: v(new V2()), uReset: v(1), tVox: v(null), uDt: v(0.016), uGoalEV: v(0), uComp: v(0), uManual: v(-1), uSpeed: v(1),
-      uK: v(0), uS: v(10), uMaxC: v(18), uBlades: v(new V3(7, 0.3, 0.75)), uShut: v(1), uAsp: v(1), uBloomR: v(1), uFlat: v(0),
+      uK: v(0), uS: v(10), uMaxC: v(18), uBlades: v(new V3(7, 0.3, 0.75)), uShut: v(1), uAsp: v(1), uSoft: v(0), uBloomR: v(1), uFlat: v(0),
       uLens: v(new V4(0, 0, 0, 0)), uVig: v(1), uGrain: v(1), uRS: v(new V2()), uBloomK: v(0.05), uFlareK: v(1), uSun: v(new V4()), uLook: v(0), uFade: v(1), uSensor: v(new V2(1, 1)), uDrops: v(0), uBars: v(0), uSharp: v(0.25), uCosFov: v(0),
     };
     const P = (name, frag, vert = '') => { const m = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: { ...F, ...this.U }, depthTest: false, depthWrite: false, vertexShader: vert || 'out vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: HEAD + frag }); return m; };
@@ -130,7 +130,9 @@ export class Post {
           }
           o = vec4(col / tot, max(smoothstep(.35, 1.1, cc), sat(near / tot * 2.6)));
         }`),
-      dofc: P('dofc', `uniform sampler2D tIn, tDof; void main(){ vec4 b = texture(tDof, vUv); o = vec4(mix(texture(tIn, vUv).rgb, b.rgb, b.a), 1.); }`),
+      dofc: P('dofc', `uniform sampler2D tIn, tDof; uniform vec2 uPx; uniform float uSoft; void main(){ vec4 b = texture(tDof, vUv);
+          if (uSoft > .5 && b.a > .02) { vec4 q = vec4(0.); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec4 t = texture(tDof, vUv + vec2(x, y) * 2. * uPx); q += vec4(t.rgb * t.a, t.a); } b = vec4(q.rgb / max(q.a, 1e-4), min(b.a, q.a / 4.)); }      // lamps at night: what the few rays leave uneven at the edges of their discs is spread over its neighbours
+          o = vec4(mix(texture(tIn, vUv).rgb, b.rgb, b.a), 1.); }`),
       tile0: P('tile0', /* glsl */`uniform sampler2D tAux; uniform float uShut; uniform vec2 uPx; void main(){ vec2 b = vec2(0.); float m = 0.; for (int y = 0; y < 5; y++) for (int x = 0; x < 5; x++) { vec2 q = texture(tAux, vUv + (vec2(x, y) - 2.) * 4. * uPx).xy * uShut / uPx; float l = dot(q, q); if (l > m) { m = l; b = q; } } float l = sqrt(m); o = vec4(l > 60. ? b * 60. / l : b, 0., 1.); }`),
       tile1: P('tile1', `uniform sampler2D tTile; void main(){ ivec2 p = ivec2(gl_FragCoord.xy), L = textureSize(tTile, 0) - 1; vec2 b = vec2(0.); float m = -1.; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 q = texelFetch(tTile, clamp(p + ivec2(x, y), ivec2(0), L), 0).xy; float l = dot(q, q); if (l > m) { m = l; b = q; } } o = vec4(b, 0., 1.); }`),
       mb: P('mb', NOISE + DEPTH + /* glsl */`

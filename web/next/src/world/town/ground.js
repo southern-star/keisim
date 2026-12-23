@@ -9,6 +9,12 @@ import { GUTTER, KERB, LOT } from '../../physics/streets.js';
 import { TB, TS } from './edges.js';
 
 const v = (value) => ({ value });
+/** At night a wet street draws the lights out into long streaks: the ray goes off a facet that leans as the roughness lets it. */
+const SPREAD = /* glsl */`
+#ifdef CITY
+vec3 spread(vec3 V, vec3 n, float rough, vec2 px){ vec3 h = hash32(px + uFrame * 1.618); float a = rough * rough, t = h.x * .88, c = sqrt((1. - t) / (1. + (a * a - 1.) * t)), s = sqrt(max(0., 1. - c * c)), f = 6.2832 * h.y; vec3 H = normalize(n * c + vec3(cos(f), 0., sin(f)) * s), R = reflect(-V, H); return R.y < .004 ? normalize(vec3(R.x, .004, R.z)) : R; }
+#endif
+`;
 export const FIELD = /* glsl */`uniform sampler2D tField; uniform vec4 uField; uniform vec2 uOrg;
 vec2 fieldAt(vec3 W){ vec2 q = (vec2(W.x, -W.z) + uOrg - uField.xy) * uField.zw; if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) return vec2(9., 9.) * 1.1; return texture(tField, q).rg; }
 bool inField(vec3 W){ vec2 q = (vec2(W.x, -W.z) + uOrg - uField.xy) * uField.zw; return q.x > .001 && q.y > .001 && q.x < .999 && q.y < .999; }
@@ -33,13 +39,13 @@ export class Tiles {
 export const flat = (polys, y, [ox, oy]) => { const P = [], I = []; for (const { outer, holes } of polys) { const cl = (r) => { const q = r.map((p) => new THREE.Vector2(p[0], p[1])); return q; }; let o = cl(outer); const h = holes.map(cl); if (THREE.ShapeUtils.area(o) < 0) o = o.reverse(); h.forEach((r, i) => { if (THREE.ShapeUtils.area(r) > 0) h[i] = r.reverse(); }); const k = P.length / 3; for (const p of [o, ...h].flat()) P.push(p.x - ox, y, oy - p.y); for (const t of THREE.ShapeUtils.triangulateShape(o, h)) I.push(...t.map((i) => i + k)); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2)); g.setIndex(I); return g; };
 
 /** What lies flat and is always there, and the materials of the edges (edges.js) that the builder sends. */
-/** o: tiles (how many paint tiles at most), land (false: what lies beyond the public ground is built elsewhere), wide (wheel tracks of roads with two lanes each way), gates (driveways over the sidewalk: [x, y, half width]). */
-export function buildGround({ world, renderer, data, streets, fieldTex, tex: X, town: Z, tiles = 1280, land: withLand = true, wide = false, gates = [] }) {
+/** o: tiles (how many paint tiles at most), land (false: what lies beyond the public ground is built elsewhere), wide (wheel tracks of roads with two lanes each way), gates (driveways over the sidewalk: [x, y, half width]), city (a wet sidewalk mirrors too). */
+export function buildGround({ world, renderer, data, streets, fieldTex, tex: X, town: Z, tiles = 1280, land: withLand = true, wide = false, gates = [], city = false }) {
   const org = data.origin, tField = new THREE.DataTexture(fieldTex, streets.W, streets.H, THREE.RGFormat, THREE.HalfFloatType); tField.minFilter = tField.magFilter = THREE.LinearFilter; tField.needsUpdate = true; tField.onUpdate = () => { tField.image.data = null; tField.onUpdate = null; };      // 100 MB: only the card needs it
   const T = new Tiles(renderer, streets, tiles), w = streets.W * streets.res, h = streets.H * streets.res;
   const U = { tField: v(tField), uField: v(new THREE.Vector4(streets.x0, streets.y0, 1 / w, 1 / h)), uOrg: v(new THREE.Vector2(...org)), tPaint: v(T.tex), tIdx: v(T.idx), tA: v(X.asphalt.a), tN: v(X.asphalt.n), tPrev: v(null), uSSR: v(1), tTA: v(Z.a), tTN: v(Z.n), ...(gates.length ? { uGate: v(gates.map((g) => new THREE.Vector3(...g))) } : {}) };
   const UNP = 'vec3 unpackN(vec4 t, float k){ vec2 n = (t.xy * 2. - 1.) * k; return vec3(n, sqrt(max(.05, 1. - dot(n, n)))); }';
-  const road = makeMaterial({ name: 'street', paved: true, shadow: false, uniforms: U, fragPars: 'uniform sampler2D tA, tN, tIdx; uniform mediump sampler2DArray tPaint;' + FIELD + UNP + SSR, frag: /* glsl */`
+  const road = makeMaterial({ name: 'street', paved: true, shadow: false, uniforms: U, fragPars: 'uniform sampler2D tA, tN, tIdx; uniform mediump sampler2DArray tPaint;' + FIELD + UNP + SSR + SPREAD, frag: /* glsl */`
     vec2 fd = fieldAt(vW); float r = fd.x; bool inn = inField(vW); if (inn && r < ${(GUTTER - 0.012).toFixed(3)}) discard;
     vec2 g = vW.xz; float dist = distance(uCam, vW); vec4 a = texture(tA, g * 1.45), t = texture(tN, g * 1.45), a2 = texture(tA, mat2(.8, .6, -.6, .8) * g * 1.09 + .37), t2 = texture(tN, mat2(.8, .6, -.6, .8) * g * 1.09 + .37);
     float m1 = smoothstep(.35, .65, vnoise(g * .8)); vec3 alb = mix(a.rgb * a.rgb, a2.rgb * a2.rgb, m1); vec3 tn = unpackN(mix(t, t2, m1), 1.); float h = mix(a.a, a2.a, m1), rough = mix(t.z, t2.z, m1), cav = mix(t.w, t2.w, m1);
@@ -59,7 +65,15 @@ export function buildGround({ world, renderer, data, streets, fieldTex, tex: X, 
     alb *= mix(1., .46, damp * (1. - pm * .6)); rough = mix(rough, mix(.42, .22, uWet), damp * .85); rough = mix(rough, .035, pud); tn = normalize(mix(tn, vec3(0., 0., 1.), max(pud * .97, damp * .45)));
     if (uRain > .01 && pud > .05) { vec2 q = g * 7., id = floor(q); for (int i = 0; i < 2; i++) { vec3 hh = hash32(id + float(i) * 31.); vec2 f = fract(q) - .2 - .6 * hh.xy; float age = fract(uTime * (1.1 + hh.z) + hh.x * 9.), rr = length(f), w = sin((rr - age * .42) * 60.) * exp(-abs(rr - age * .42) * 26.) * (1. - age); tn.xy += normalize(f + 1e-4) * w * .22 * uRain * pud; } tn = normalize(tn); }
     float fl = 1. / (1. + dist * .03); s.N = normalize(vec3(tn.x * fl, tn.z, tn.y * fl)); s.albedo = alb; s.rough = clamp(rough + (1. - fl) * .06, .03, 1.); s.ao = mix(cav, 1., .25); s.f0 = mix(.030, .022, pud); s.envK = mix(.7, 1., max(damp, pud)); float gloss = 1. - smoothstep(.12, .5, s.rough);`, fragEnd: /* glsl */`
-    if (gloss > .02) { vec3 V = normalize(uCam - vW), R = reflect(-V, normalize(mix(s.N, N, .5))); R += (hash32(px + uFrame) - .5) * s.rough * .5; vec4 rr = ssr(vW + N * .02, normalize(R), dither); vec3 Fr = envBRDF(vec3(s.f0), s.rough, sat(dot(s.N, V))) * s.ao; col += (rr.rgb - envRadiance(R, s.rough)) * Fr * rr.a * gloss; col = max(col, 0.); }` });
+    if (gloss > .02) { vec3 V = normalize(uCam - vW), R = reflect(-V, normalize(mix(s.N, N, .5))); R += (hash32(px + uFrame) - .5) * s.rough * .5;
+      #ifdef CITY
+      R = spread(V, normalize(mix(s.N, N, .55)), s.rough, px);
+      #endif
+      vec4 rr = ssr(vW + N * .02, normalize(R), dither);
+      #ifdef CITY
+      rr.rgb = min(rr.rgb, vec3(.9));
+      #endif
+      vec3 Fr = envBRDF(vec3(s.f0), s.rough, sat(dot(s.N, V))) * s.ao; col += (rr.rgb - envRadiance(R, s.rough)) * Fr * rr.a * gloss; col = max(col, 0.); }` });
   const add = (g, m, o = {}) => { const q = new THREE.Mesh(g, m); q.frustumCulled = false; world.add(q, { shadow: false, ...o }); return q; };
   add(flat(data.surfaces.road, 0, org), road);
 
@@ -71,7 +85,7 @@ export function buildGround({ world, renderer, data, streets, fieldTex, tex: X, 
 
   // ------------------------------------------------------------------ sidewalks: 30 cm slabs
   const walk = conc('sidewalk', /* glsl */`
-      vec2 fd = fieldAt(vW); if (inField(vW) && fd.x > -.175) discard; ${gates.length ? `{ vec2 p = vec2(vW.x, -vW.z) + uOrg; for (int i = 0; i < ${gates.length}; i++) if (abs(p.x - uGate[i].x) < uGate[i].z && abs(p.y - uGate[i].y) < .9) discard; }` : ''} float e = 1e3; { vec2 p = vW.xz / .30, f = fract(p + .5 * vec2(floor(mod(p.y, 2.)), 0.)), w = fwidth(p) + .01; vec2 k = smoothstep(vec2(.010), vec2(.010) + w, min(f, 1. - f)); float j = k.x * k.y; c *= mix(.62, 1.05 + .16 * (hash12(floor(p + .5 * vec2(floor(mod(p.y, 2.)), 0.))) - .5), mix(j, 1., smoothstep(.15, .5, max(w.x, w.y)))); s.ao *= mix(.8, 1., j); } c *= vec3(1.04, 1., .94) * (.85 + .3 * fbm(vW.xz * .6));`, { vertPars: 'out float vK;', vertWorld: 'vK = 0.;', ...(gates.length ? { fragPars: 'uniform mediump sampler2DArray tTA, tTN; uniform vec3 uGate[' + gates.length + '];' + FIELD + UNP } : {}) });
+      vec2 fd = fieldAt(vW); if (inField(vW) && fd.x > -.175) discard; ${gates.length ? `{ vec2 p = vec2(vW.x, -vW.z) + uOrg; for (int i = 0; i < ${gates.length}; i++) if (abs(p.x - uGate[i].x) < uGate[i].z && abs(p.y - uGate[i].y) < .9) discard; }` : ''} float e = 1e3; { vec2 p = vW.xz / .30, f = fract(p + .5 * vec2(floor(mod(p.y, 2.)), 0.)), w = fwidth(p) + .01; vec2 k = smoothstep(vec2(.010), vec2(.010) + w, min(f, 1. - f)); float j = k.x * k.y; c *= mix(.62, 1.05 + .16 * (hash12(floor(p + .5 * vec2(floor(mod(p.y, 2.)), 0.))) - .5), mix(j, 1., smoothstep(.15, .5, max(w.x, w.y)))); s.ao *= mix(.8, 1., j); } c *= vec3(1.04, 1., .94) * (.85 + .3 * fbm(vW.xz * .6));`, { vertPars: 'out float vK;', vertWorld: 'vK = 0.;', ...(gates.length ? { fragPars: 'uniform mediump sampler2DArray tTA, tTN; uniform vec3 uGate[' + gates.length + '];' + FIELD + UNP } : {}), ...(city ? { fragPars: 'uniform mediump sampler2DArray tTA, tTN;' + FIELD + UNP + SSR + SPREAD, fragEnd: 'if (uWet > .02 && N.y > .5) { vec3 V = normalize(uCam - vW), R = spread(V, normalize(mix(s.N, N, .5)), s.rough, px); vec4 rr = ssr(vW + N * .02, R, dither); vec3 Fr = envBRDF(vec3(s.f0), s.rough, sat(dot(s.N, V))) * s.ao; col = max(vec3(0.), col + (min(rr.rgb, vec3(.9)) - envRadiance(R, s.rough)) * Fr * rr.a * uWet); }' } : {}) });
   add(flat(data.surfaces.sidewalk.filter((s) => Math.abs(THREE.ShapeUtils.area(s.outer.map((p) => ({ x: p[0], y: p[1] })))) > 4), KERB, org), walk);
 
   // ------------------------------------------------------------------ the lots: earth, gravel and weeds, cut at the edge of the public ground
