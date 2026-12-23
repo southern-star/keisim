@@ -14,12 +14,14 @@ export class Road {
     const r = T.data.roads[0];
     this.hw = r.half_width ?? T.cfg.road_half_width;
     this.laneW = r.lane_width ?? T.cfg.lane_width;
+    this.mid = this.laneW / 2;                      // the middle of a lane, from the centre line
     // even 0.5 m samples, smoothed: the export is quantised to 0.1 mm but its headings are not smooth enough for a tyre
     const raw = r.center, cum = [0];
     for (let i = 1; i < raw.length; i++) cum.push(cum[i - 1] + Math.hypot(raw[i][0] - raw[i - 1][0], raw[i][1] - raw[i - 1][1]));
-    const len = cum[cum.length - 1], n = Math.floor(len / 0.5) + 1;
+    const len = cum[cum.length - 1], n = r.even ? raw.length : Math.floor(len / 0.5) + 1;      // even: the points are half a metre apart already
     const px = new Float64Array(n), py = new Float64Array(n);
     for (let i = 0, k = 1; i < n; i++) {
+      if (r.even) { px[i] = raw[i][0]; py[i] = raw[i][1]; continue; }
       const s = Math.min(i * 0.5, len);
       while (k < cum.length - 1 && cum[k] < s) k++;
       const t = (s - cum[k - 1]) / (cum[k] - cum[k - 1] || 1e-9);
@@ -44,6 +46,7 @@ export class Road {
     for (let i = 0; i < n; i++) {
       const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
       th[i] = Math.atan2(this.py[b] - this.py[a], this.px[b] - this.px[a]);
+      if (i) th[i] -= 2 * Math.PI * Math.round((th[i] - th[i - 1]) / (2 * Math.PI));      // (a road that turns round: no jump at +-180 degrees)
     }
     for (let i = 0; i < n; i++) { const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2); kp[i] = (th[b] - th[a]) / ((b - a) * 0.5); }
     this.th = th; this.kappa = blur(kp, 16);
@@ -107,7 +110,7 @@ export class Road {
       }
       for (const [sj, dep] of this.joints) { const u = (s - sj) / 0.16; if (u > -3 && u < 3) h -= dep * Math.exp(-u * u); }
       // the wheel tracks are worn in
-      const lane = ad - this.laneW / 2; h -= 0.004 * (Math.exp(-(((lane - 0.75) / 0.28) ** 2)) + Math.exp(-(((lane + 0.75) / 0.28) ** 2)));
+      const lane = ad - this.mid; h -= 0.004 * (Math.exp(-(((lane - 0.75) / 0.28) ** 2)) + Math.exp(-(((lane + 0.75) / 0.28) ** 2)));
     } else {                                        // the verge: earth, stones and roots
       const k = smooth(this.hw, this.hw + 0.5, ad);
       h += k * (0.05 * (noise2(s * 0.9, d * 0.9) - 0.5) + 0.028 * (noise2(s * 3.1, d * 3.1) - 0.5));
@@ -122,15 +125,18 @@ export class Road {
     return lerp(1.02, 0.62, this.wet) * (paint ? lerp(0.92, 0.72, this.wet) : 1);
   }
 
+  /** Off the road for good: from here on the ground is the terrain's. */
+  beyond(s, d) { return Math.abs(d) > this.hw + 0.9; }
+
   /** The ground under a tyre at plan (x, y): fills g = {z, nx, ny, nz, s, d, mu}. */
   contact(x, y, hint, g, terrain = null) {
     this.project(x, y, hint, this._sd || (this._sd = [0, 0]));
-    const [s, d] = this._sd, e = 0.06;
-    const H = (X, Y, S, D) => (Math.abs(D) > this.hw + 0.9 && terrain ? terrain.heightAt(X, Y) : this.design(X, Y, S, D)) + this.rough(S, D);
-    const p = this.at(s), c = Math.cos(p.th), q = Math.sin(p.th);
-    const z = H(x, y, s, d), zf = H(x + e * c, y + e * q, s + e, d), zl = H(x - e * q, y + e * c, s, d + e);
+    const [s, d] = this._sd, e = 0.06, p = this.at(s), es = this.tight ? e / Math.max(0.3, 1 - p.kappa * d) : e;      // es: how far e metres get along the centre line
+    const H = (X, Y, S, D) => (terrain && this.beyond(S, D) ? terrain.heightAt(X, Y) : this.design(X, Y, S, D)) + this.rough(S, D);
+    const c = Math.cos(p.th), q = Math.sin(p.th);
+    const z = H(x, y, s, d), zf = H(x + e * c, y + e * q, s + es, d), zl = H(x - e * q, y + e * c, s, d + e);
     // enveloping: a tyre's patch averages the texture over about 10 cm
-    const zb = H(x - e * c, y - e * q, s - e, d);
+    const zb = H(x - e * c, y - e * q, s - es, d);
     const gs = (zf - zb) / (2 * e), gd = (zl - z) / e;
     let nx = -(gs * c - gd * q), ny = -(gs * q + gd * c); const nl = 1 / Math.sqrt(nx * nx + ny * ny + 1);
     g.z = 0.5 * z + 0.25 * (zf + zb); g.nx = nx * nl; g.ny = ny * nl; g.nz = nl; g.s = s; g.d = d; g.mu = this.mu(s, d);
