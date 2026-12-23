@@ -191,7 +191,8 @@ function wideLanes(lanes) {
  * ego's route position and next signalised junction), so the other cars know which lane or connector the ego is on.
  */
 export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesPerKm = 0, parked: parkedPerKm = 0,
-  sweep = true, axles = true, boxFix = true, bikeDefer = true, peds: pedsOn = true, walkerCount, scramble = true, inRoad = true, crossRate = undefined } = {}) {
+  sweep = true, axles = true, boxFix = true, bikeDefer = true, peds: pedsOn = true, walkerCount, scramble = true, inRoad = true, crossRate = undefined,
+  people: ownPeople = null } = {}) {
   let st = seed >>> 0 || 1;
   const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296);
   const junctions = new Map(data.junctions.map((j) => [j.id, j]));
@@ -241,10 +242,12 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
   // the road away from a zebra (1/s; undefined: keisim's cross_rate). Those just ahead of the ego (ego_cross_rate) do so
   // more or less often by the same factor, so half the rate is half as many of both, and 0 is nobody.
   const crossX = crossRate === undefined ? 1 : Math.max(0, crossRate) / CROSS_RATE;
-  const peds = pedsOn && data.walk ? createPedestrians(data, { seed: seed + 300, walkerCount, crossings: !!lanes.graph && !!data.walk.lane_crossings, scramble, inRoad,
+  // people: (seed) => somebody else's people with the same functions (web/next/src/world/ginza/crowd.js), whose zebras come
+  // with them (lanes, as data.walk.lane_crossings).
+  const peds = ownPeople ? ownPeople(seed + 300) : pedsOn && data.walk ? createPedestrians(data, { seed: seed + 300, walkerCount, crossings: !!lanes.graph && !!data.walk.lane_crossings, scramble, inRoad,
     ...(crossRate === undefined ? {} : { crossRate: CROSS_RATE * crossX, egoCrossRate: EGO_CROSS_RATE * crossX }) }) : null;
   const laneCross = new Map();                             // lane id -> [[zebra, s0, s1, u0, u1]] (the zebras in use)
-  if (peds && peds.cwOn) for (const [lid, ci, a0, a1, u0, u1] of data.walk.lane_crossings) {
+  if (peds && peds.cwOn) for (const [lid, ci, a0, a1, u0, u1] of peds.lanes || data.walk.lane_crossings) {
     if (!peds.uses(ci)) continue;
     if (!laneCross.has(lid)) laneCross.set(lid, []);
     laneCross.get(lid).push([ci, a0, a1, u0, u1]);
@@ -1503,7 +1506,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
   const pedList = (cx, cy, r = 140) => (peds ? peds.drawList(cx, cy, r) : []);
 
   function reset(ego) {
-    if (peds) { peds.reset(); pedContacts = 0; lastPedContact = -1e9; carPedContacts = 0; carPedMoving = 0; cwYields = 0; pedTouching.clear(); }
+    if (peds) { peds.reset(ego); pedContacts = 0; lastPedContact = -1e9; carPedContacts = 0; carPedMoving = 0; cwYields = 0; pedTouching.clear(); }
     if (bikes) bikes.riders.length = 0;                       // the cars are placed first, the riders between them
     if (parked) {                                             // the parked cars before both, away from the ego
       parked.place(ego ? [ego.x, ego.y] : null);

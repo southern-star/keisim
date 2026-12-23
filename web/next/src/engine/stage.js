@@ -22,8 +22,8 @@ export class Stage {
     this.renderFrame = 0; this.envEvery = 2; this.tmp = { m: new THREE.Matrix4() };
   }
   /** Sun direction and air -> every light in the scene. */
-  setLight({ sun, haze = 1.6, overcast = 0 }) {
-    const A = this.air.compute(sun, haze, overcast); this.sun = sun.clone(); F.uSunDir.value.copy(sun); F.uSunE.value.copy(A.sunE); A.sh.forEach((q, i) => F.uSH.value[i].copy(q));
+  setLight({ sun, haze = 1.6, overcast = 0, glow = null }) {
+    const A = this.air.compute(sun, haze, overcast); if (glow) A.glow(glow); this.sun = sun.clone(); F.uSunDir.value.copy(sun); F.uSunE.value.copy(A.sunE); A.sh.forEach((q, i) => F.uSH.value[i].copy(q));
     F.uGround.value.copy(A.mean).multiplyScalar(0.10).addScaledVector(A.sunE, 0.09 * Math.max(0.05, sun.y) / Math.PI * 0.5); F.uFogSky.value.copy(A.mean).multiplyScalar(0.62); this.envDirty = true;
   }
   setSize(w, h) { this.r.setSize(w, h, false); this.post.setSize(w, h); }

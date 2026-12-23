@@ -146,6 +146,19 @@ vec3 lobe(Surf s, vec3 V, vec3 L, vec3 E, vec3 f0, vec3 dif){
 `;
 
 export const SHADE = /* glsl */`
+#ifdef CITY
+// A town at night: the light of its shops, signs and lamps (world/ginza/light.js) as a volume over the streets. For each colour
+// the light from all around and where it comes from, eight levels one above the other, the colours one above the other too.
+uniform highp sampler3D tCity; uniform vec4 uCityR, uCityC[7]; uniform float uCityK;
+float cityE(vec4 t, vec3 n){ float r = length(t.yzw), k = min(r / max(t.x, 1e-9), .98), q = .5 + .5 * dot(t.yzw, n) / max(r, 1e-9), a = (1. - k) / (1. + k), p = 1. + 2. * k; return t.x * (a + (1. - a) * (p + 1.) * pow(q, p)); }
+vec3 cityIrr(vec3 W, vec3 n){
+  vec2 q = (W.xz - uCityR.xy) * uCityR.zw; if (uCityK <= 0. || q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) return vec3(0.);
+  float l = clamp(1.5 * log2(1. + max(W.y, 0.) / 1.2), 0., 7.) + .5, k = uCityK * exp(-max(0., W.y - 30.) / 14.) / PI;
+  return k * vec3(cityE(texture(tCity, vec3(q, l / 24.)), n), cityE(texture(tCity, vec3(q, (l + 8.) / 24.)), n), cityE(texture(tCity, vec3(q, (l + 16.) / 24.)), n));
+}
+/** Under a car: how much of that light still gets there. uCityC: x, z, cos, sin of the cars near by. */
+float cityUnder(vec3 W){ float o = 1.; for (int i = 0; i < 7; i++) { vec2 d = W.xz - uCityC[i].xy; if (dot(d, d) > 16. || uCityC[i].z == 0. && uCityC[i].w == 0.) continue; vec2 p = vec2(dot(d, uCityC[i].zw), dot(d, vec2(-uCityC[i].w, uCityC[i].z))), e = abs(p) - vec2(1.95, .78); float s = length(max(e, 0.)) + min(max(e.x, e.y), 0.); o *= mix(1., smoothstep(-.75, .55, s), smoothstep(.9, .1, W.y)); } return o; }
+#endif
 vec3 shade(Surf s, vec3 W, vec2 px, vec2 prevUV){
   vec3 V = normalize(uCam - W);
   float open = canopyOpen(W), roof = roofed(W);
@@ -174,6 +187,12 @@ vec3 shade(Surf s, vec3 W, vec2 px, vec2 prevUV){
   if (roof > 0.) { skyI = mix(skyI, uTunnel.rgb * (.80 + .35 * s.N.y), roof); bounce *= 1. - roof; open *= 1. - roof; }
   float aoD = ao; vec3 aoC = pow(vec3(aoD), 1. / (1. + dif * 1.4));      // coloured inter-reflection in the creases
   c += (skyI + bounce) * (dif + s.trans * .55) * aoC;
+  #ifdef CITY
+  #ifdef PAVED
+  aoC *= cityUnder(W);
+  #endif
+  c += cityIrr(W + s.Ng * .7, s.N) * (dif + s.trans * .5) * aoC;
+  #endif
   // glossy environment
   float nv = sat(dot(s.N, V)); vec3 R = reflect(-V, s.N);
   float so = sat(pow(nv + ao, exp2(-16. * s.rough - 1.)) - 1. + ao);

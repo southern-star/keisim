@@ -6,6 +6,8 @@ const BODY = [[2.17, 0.45], [2.0, 0.74], [1.7, 0.87], [-1.7, 0.87], [-1.98, 0.78
 const place = (P, x, y, a) => { const c = Math.cos(a), s = Math.sin(a); return P.map(([u, v]) => [x + u * c - v * s, y + u * s + v * c]); };
 const box = (x, y, a, hl, hw) => { const e = Math.min(0.32, hw / 2), f = 0.3; return place([[hl, hw - e], [hl - f, hw], [f - hl, hw], [-hl, hw - e], [-hl, e - hw], [f - hl, -hw], [hl - f, -hw], [hl, e - hw]], x, y, a); };
 
+const disc = (x, y, r) => Array.from({ length: 8 }, (_, i) => [x + r * Math.cos(i * Math.PI / 4), y + r * Math.sin(i * Math.PI / 4)]);
+
 /** Least overlap of two convex outlines along an edge normal: [depth, nx, ny] with n pointing from B to A, or null when they are apart. */
 function overlap(A, B) {
   let best = null; for (const Q of [A, B]) for (let i = 0; i < Q.length; i++) {
@@ -27,10 +29,11 @@ export class Contact {
   /** How far behind the edge of the street the wall near (x, y) stands, or null without one. */
   wall(x, y) { const i = Math.round(x), j = Math.round(y); let m = null; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = this.cell.get(id(i + a, j + b)); if (k !== undefined && (m === null || k < m)) m = k; } return m; }
 
-  /** c: the car (centre of the wheelbase, yaw); rows: the other cars. Returns {kind, depth, nx, ny} of the deepest contact, or null. */
-  find(c, rows) {
+  /** c: the car (centre of the wheelbase, yaw); rows: the other cars; people: [{x, y}]. Returns {kind, depth, nx, ny} of the deepest contact, or null. */
+  find(c, rows, people = null) {
     const A = place(BODY, c.x, c.y, c.yaw); let hit = null; const take = (kind, o) => { if (o && (!hit || o[0] > hit.depth)) hit = { kind, depth: o[0], nx: o[1], ny: o[2] }; };
     for (const r of rows) if (Math.hypot(r[1] - c.x, r[2] - c.y) < 9) take('car', overlap(A, box(r[1], r[2], r[3], r[4] / 2, r[5] / 2)));
+    if (people) for (const p of people) if (Math.abs(p.x - c.x) < 4 && Math.abs(p.y - c.y) < 4) take('person', overlap(A, disc(p.x, p.y, 0.20)));
     if (this.S) {
       const i = Math.floor(c.x / 16), j = Math.floor(c.y / 16); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const B of this.houses.get(id(i + a, j + b)) || []) take('wall', overlap(A, B));
       for (let i = 0; i < A.length; i++) for (const k of i === 2 || i === 8 ? [0, 0.33, 0.67] : [0]) { const a = A[i], b = A[(i + 1) % A.length], x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k, d = this.S.pubSd(x, y); const w = d < -SKIN ? this.wall(x, y) : null; if (w !== null && d < -SKIN - w) { const e = 0.3, gx = this.S.pubSd(x + e, y) - this.S.pubSd(x - e, y), gy = this.S.pubSd(x, y + e) - this.S.pubSd(x, y - e), l = Math.hypot(gx, gy) || 1; take('wall', [-SKIN - w - d, gx / l, gy / l]); } }

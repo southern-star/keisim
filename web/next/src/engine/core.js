@@ -4,6 +4,9 @@ import { BRDF, FRAME, NOISE, SHADE, SHADOW, SKY } from './glsl.js';
 
 const V2 = THREE.Vector2, V3 = THREE.Vector3, V4 = THREE.Vector4, M4 = THREE.Matrix4;
 const v = (value) => ({ value });
+let city = false;
+/** From now on every material is lit by the light volume of a town at night too (F.tCity). */
+export const cityLight = () => { city = true; };
 /** Uniforms every material shares (the same objects: set once per view). */
 export const F = {
   uTime: v(0), uTimePrev: v(0), uFrame: v(0), uForwardFog: v(0), uRes: v(new V2(1, 1)), uVP: v(new M4()), uPrevVP: v(new M4()), uCam: v(new V3()),
@@ -13,6 +16,7 @@ export const F = {
   tEnv: v(null), uEnvMips: v(6), uEnvOn: v(0), tAO: v(null), uAOOn: v(0),
   uLampP: v(Array.from({ length: 6 }, () => new V4())), uLampD: v(Array.from({ length: 6 }, () => new V4())), uLampC: v(Array.from({ length: 6 }, () => new V3())), uLampN: v(0),
   uTunnel: v(new V4(0, 0, 0, 0)), uShade: v(new V3(0.115, 0.140, 0.062)), uWind: v(new V3(1, 0, 0.6)), uWet: v(0), uRain: v(0), uMaxL: v(6000), tNoise: v(null),
+  tCity: v(null), uCityR: v(new V4(0, 0, 1, 1)), uCityC: v(Array.from({ length: 7 }, () => new V4())), uCityK: v(0),
 };
 
 const WIND = /* glsl */`
@@ -56,6 +60,7 @@ void main(){
 
 const FRAG = (o) => /* glsl */`
 precision highp float; precision highp int;
+${city ? '#define CITY' : ''}
 #define SUN_TAPS ${o.sunTaps || 9}
 ${o.paved ? '#define PAVED' : ''}
 #define SUN_SRCH ${o.sunTaps < 6 ? 3 : 6}

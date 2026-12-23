@@ -154,6 +154,9 @@ const cabinMaterial = () => makeMaterial({ name: 'cabin', dynamic: true, noUv: t
   bool seatZ = L.x < .22 && L.y > .28 && abs(L.z) > .1 && abs(L.z) < .64; if (seatZ) { vec2 q = abs(nl.x) > .6 ? L.zy : L.zx; float st = smoothstep(.004, .002, abs(abs(abs(L.z) - .36) - .13)); s.albedo = mix(vec3(.085, .058, .042), vec3(.16, .14, .11), st); s.albedo *= .8 + .3 * vnoise(q * 260.); s.rough = .62; }
   vec2 sc = vec2(L.z, L.y - 1.005); if (nl.x < -.8 && L.x > .62 && L.x < .68 && abs(sc.x) < .155 && abs(sc.y) < .072) { s.albedo = vec3(.006); s.rough = .12; vec2 g = sc / vec2(.155, .072); float road = smoothstep(.02, .0, abs(abs(g.x + .25 + .18 * sin(g.y * 2. + uTime * .3)) - .10)); s.emissive = vec3(.012, .02, .03) + vec3(.10, .34, .42) * road * .6 + vec3(.05, .5, .3) * step(.55, g.x) * step(abs(fract(g.y * 3.) - .5), .12) * .4; }
   vec2 ip = vec2(L.z - .365, L.y - .985); if (nl.x < -.7 && abs(ip.x) < .13 && abs(ip.y) < .036 && L.x < .70) { s.albedo = vec3(.004); s.rough = .15; float a = (ip.x + .12) / .24; s.emissive = vec3(.12, .55, .62) * step(abs(ip.y + .02), .004) * step(a, uSpeedo) + vec3(.9) * .25 * step(abs(ip.x), .02) * step(abs(ip.y - .008), .011) + vec3(.02, .5, .38) * uAuto * step(abs(abs(ip.x) - .08), .012) * step(abs(ip.y - .01), .006); }
+  #ifdef CITY
+  s.emissive *= mix(.10, 1., clamp(uSunE.y * 20., 0., 1.));      // the screens dim themselves at night
+  #endif
   if (L.y > 1.2 && L.x > .38 && nl.x < -.8) { s.albedo = vec3(.85); s.metal = 1.; s.rough = .04; s.envK = 1.; }` });
 
 // ---------------------------------------------------------------------- wheels

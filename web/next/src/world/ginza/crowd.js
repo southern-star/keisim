@@ -1,0 +1,162 @@
+// The people in the streets of Ginza: where they walk, wait, cross and stand. No picture here (figures.js, gait.js): plan
+// coordinates (x east, y north, yaw counter-clockwise), as in the traffic (web/src/traffic.js), which steps this and
+// makes its cars stop for whoever is on the road. It has the face of web/src/pedestrians.js, whose walkers turn round at
+// the end of every block. These go on: at each corner they choose a street, go round the corner or over the road (at the
+// signals on their green, elsewhere when no car is coming) and walk along the next block, alone or side by side.
+import { CW, PED, pedSignal } from '../../../../src/pedestrians.js';
+
+const TAU = Math.PI * 2, clamp = (x, a, b) => Math.max(a, Math.min(b, x)), wrap = (a) => a - TAU * Math.round(a / TAU);
+/** People per metre of sidewalk, on one side of the street. */
+const BUSY = { chuo: 0.12, miyuki: 0.06, kojunsha: 0.055, hanatsubaki: 0.05, namiki: 0.05, sony: 0.035, gobangai: 0.04, suzuran: 0.045, shigaraki: 0.03, mihara: 0.03 };
+const WALK = [1.0, 1.42], TURN = 3.2, BODY = 0.27;                  // m/s, rad/s, m: half of what somebody takes up
+
+/** What the streets look like to somebody on foot: at every junction the arms (counter-clockwise), at every arm the strip
+ *  to walk on to the left and to the right of somebody who leaves the junction there, and its zebra. */
+export function footways(data, S) {
+  const name = []; for (const k in data.streets) for (const i of data.streets[k]) name[i] = k;
+  const strip = (R, e) => {      // from the middle of the road: the kerb, the wall and what lies between them for walking
+    const a = R.center[0], c = R.center.at(-1), L = Math.hypot(c[0] - a[0], c[1] - a[1]), ux = (c[0] - a[0]) / L, uy = (c[1] - a[1]) / L, K = [], W = [];
+    for (let s = 6; s < L - 6; s += 2) { let k = null, w = null; for (let q = 1; q < 16 && w === null; q += 0.1) { const x = a[0] + ux * s - uy * e * q, y = a[1] + uy * s + ux * e * q; if (k === null && S.roadSd(x, y) < 0) k = q; if (S.pubSd(x, y) < 0) w = q; } K.push(k ?? R.half_width); W.push(w ?? (k ?? R.half_width) + 3); }
+    const mid = (l) => l.sort((p, q) => p - q)[l.length >> 1], kerb = mid(K), wall = mid(W), w = wall - kerb; return w >= 1.2 ? { kerb, wall, lo: kerb + Math.min(1.15, w * 0.32), hi: wall - 0.45, road: false } : { kerb, wall, lo: kerb - 0.95, hi: kerb - 0.42, road: true };
+  };
+  const strips = data.roads.map((R) => ({ 1: strip(R, 1), [-1]: strip(R, -1) })), nodes = new Map(data.junctions.map((j) => [j.id, { id: j.id, J: j, arms: [] }]));
+  data.roads.forEach((R, i) => { const a = R.center[0], c = R.center.at(-1), L = Math.hypot(c[0] - a[0], c[1] - a[1]), u = [(c[0] - a[0]) / L, (c[1] - a[1]) / L], arm = (id, to, p, e) => { const d = [u[0] * e, u[1] * e], A = { node: nodes.get(id), to: nodes.get(to), road: i, name: name[i], p, u: d, n: [-d[1], d[0]], L, l: strips[i][e], r: strips[i][-e], th: Math.atan2(d[1], d[0]), z: -1 }; nodes.get(id).arms.push(A); return A; }; const A = arm(R.a, R.b, a, 1), B = arm(R.b, R.a, c, -1); A.back = B; B.back = A; });
+  for (const N of nodes.values()) { N.arms.sort((a, b) => a.th - b.th); N.arms.forEach((A, k) => { A.k = k; }); }
+  // the zebras at the signals: [pts: kerb to kerb, width, the phase of the cars that run along it]
+  const zebras = [], seen = new Set(), C = data.crosswalks.map((p) => [0, 1].map((k) => p.reduce((s, q) => s + q[k], 0) / 4));
+  C.forEach((_, i) => { if (seen.has(i)) return; const g = [i], st = [i]; seen.add(i); while (st.length) { const a = C[st.pop()]; C.forEach((b, j) => { if (!seen.has(j) && Math.hypot(a[0] - b[0], a[1] - b[1]) < 1.5) { seen.add(j); g.push(j); st.push(j); } }); }
+    const m = [0, 1].map((k) => g.reduce((s, j) => s + C[j][k], 0) / g.length); let best = null; for (const N of nodes.values()) if (N.J.signalized) for (const A of N.arms) { const dx = m[0] - A.p[0], dy = m[1] - A.p[1], t = dx * A.u[0] + dy * A.u[1], o = Math.abs(dx * A.n[0] + dy * A.n[1]); if (t > -1 && t < 6 && o < 2 && (!best || o < best.o)) best = { A, t, o }; }
+    if (!best) return; const { A, t } = best, J = A.node.J, head = data.signals.filter((h) => h.junction === J.id).map((h) => [Math.abs(Math.cos(h.yaw) * A.u[0] + Math.sin(h.yaw) * A.u[1]), h.phase]).sort((a, b) => b[0] - a[0])[0], at = (d) => [A.p[0] + A.u[0] * t + A.n[0] * d, A.p[1] + A.u[1] * t + A.n[1] * d], pts = [at(A.l.kerb), at(-A.r.kerb)], width = A.l.kerb + A.r.kerb;
+    A.z = zebras.length; A.zt = t; zebras.push({ A, J, pts, width, dir: [(pts[1][0] - pts[0][0]) / width, (pts[1][1] - pts[0][1]) / width], phase: 1 - (head ? head[1] : 0), junction: J.id }); });
+  // where the lanes run over them: [lane, zebra, from, to, across from, to]
+  const lanes = []; for (const L of data.lane_graph.lanes) zebras.forEach((z, ci) => { if (L.road !== z.A.road) return; let s = 0; for (let i = 1; i < L.pts.length; i++) { const a = L.pts[i - 1], b = L.pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), na = (a[0] - z.pts[0][0]) * z.A.u[0] + (a[1] - z.pts[0][1]) * z.A.u[1], nb = (b[0] - z.pts[0][0]) * z.A.u[0] + (b[1] - z.pts[0][1]) * z.A.u[1]; if (na * nb <= 0 && na !== nb) { const k = na / (na - nb), x = a[0] + (b[0] - a[0]) * k, y = a[1] + (b[1] - a[1]) * k, u = (x - z.pts[0][0]) * z.dir[0] + (y - z.pts[0][1]) * z.dir[1], c = s + l * k; lanes.push([L.id, ci, Math.max(0, c - 1.6), c + 1.6, u - 1.5, u + 1.5]); } s += l; } });
+  return { nodes, zebras, lanes, strips, name };
+}
+
+/** posts: [x, y, r] of what stands on the sidewalks. busy: how many people, 1 = an evening in the week. */
+export function crowd(data, S, { seed = 1, busy = 1, posts = [], over = 1 } = {}) {
+  let st = 1; const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296), uni = (a, b) => a + (b - a) * rnd(), W = footways(data, S), { nodes, zebras } = W, people = [], exits = [...nodes.values()].filter((N) => N.arms.length === 1);
+  const stats = { crossed: 0, redStarts: 0, lateStarts: 0, unfinished: 0, retreats: 0, midStarts: 0, egoStarts: 0, corners: 0, stops: 0 }; let cwT = null, cwCache = new Map(), clock = 0;
+  const cells = new Map(), key = (x, y) => Math.floor(x / 2.5) * 8192 + Math.floor(y / 2.5), fixed = new Map(); for (const q of posts) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = key(q[0] + i * 2.5, q[1] + j * 2.5); if (!fixed.has(k)) fixed.set(k, []); if (!fixed.get(k).includes(q)) fixed.get(k).push(q); }
+
+  // ------------------------------------------------------------------ places
+  const across = (B, f) => B.lo + (B.hi - B.lo) * f, on = (A, t, d) => [A.p[0] + A.u[0] * t + A.n[0] * d, A.p[1] + A.u[1] * t + A.n[1] * d];
+  /** Corner c of a junction lies between arm c (its left side) and arm c + 1 (its right side); f: 0 at the kerb, 1 at the walls. */
+  function corner(N, c, f) {
+    const m = N.arms.length; if (m === 1) { const A = N.arms[0]; return on(A, 3.5, c ? -across(A.r, f) : across(A.l, f)); } const A = N.arms[c], B = N.arms[(c + 1) % m], a = on(A, 0, across(A.l, f)), b = on(B, 0, -across(B.r, f)), x = A.u[0] * B.u[1] - A.u[1] * B.u[0];
+    const t = ((b[0] - a[0]) * B.u[1] - (b[1] - a[1]) * B.u[0]) / x, q = Math.abs(x) < 0.35 ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] : [a[0] + A.u[0] * t, a[1] + A.u[1] * t];
+    for (let i = 0; i < 6; i++) { const w = S.pubSd(...q); if (w >= 0.55) break; const g = S.grad(S.pub, ...q); q[0] += g[0] * (0.6 - w); q[1] += g[1] * (0.6 - w); } return q;      // clear of a bevelled house corner
+  }
+  /** The two ends of a way over arm A of N, near its mouth: from its left side to its right side. */
+  function over2(N, A, f, j) {
+    const m = N.arms.length, side = (B, e) => { const c = corner(N, e > 0 ? A.k : (A.k + m - 1) % m, f), t = A.z >= 0 ? A.zt + j : Math.max(0.2, (c[0] - A.p[0]) * A.u[0] + (c[1] - A.p[1]) * A.u[1]); return on(A, t, e * (B.road ? B.kerb - 0.7 : B.kerb + 0.45)); }; return [side(A.l, 1), side(A.r, -1)];
+  }
+
+  // ------------------------------------------------------------------ the way
+  /** p stands at corner c of N (or came to the end of the quarter): which way now? The legs go to everybody of the group. */
+  function decide(p, ego) {
+    const N = p.node, m = N.arms.length; stats.corners++;
+    if (m === 1) {      // out of the quarter: somebody else comes in at another end, unless the car could see it
+      const A = N.arms[0], away = (q) => !ego || Math.hypot(q[0] - ego.x, q[1] - ego.y) > 75; let c = p.c; if (away([p.x, p.y])) { const E = exits.filter((e) => e !== N && away(e.arms[0].p)); if (E.length) { const e = E[Math.floor(rnd() * E.length)]; c = rnd() < 0.5 ? 0 : 1; for (const q of p.group) { const [x, y] = corner(e, c, q.f); Object.assign(q, { x, y, x0: x, y0: y, node: e, c, way: [], jump: true, hop: clock }); q.yaw = q.yaw0 = e.arms[0].th; } return leave(p, e.arms[0], c === 0 ? 1 : -1); } }
+      return leave(p, A, c === 0 ? 1 : -1);
+    }
+    // the arm they came by is p.from; straight on is the most likely, busy streets more than quiet ones
+    const from = p.from && p.from.node === N ? p.from : null, w = N.arms.map((A) => (A === from ? 0 : (BUSY[A.name] + 0.02) * (from && Math.cos(A.th - from.th) < -0.7 ? 3 : 1))); let r = rnd() * w.reduce((a, b) => a + b, 0), k = 0; while (k < m - 1 && (r -= w[k]) > 0) k++; if (w[k] === 0) k = (k + 1) % m;
+    // on its left or its right: fewer roads to cross; ccw the arms c + 1 .. are crossed, cw the arms c, c - 1 ..
+    const ways = [1, -1].flatMap((e) => { const to = e > 0 ? k : (k + m - 1) % m, a = (to - p.c + m) % m, b = (p.c - to + m) % m; return [{ e, n: a, ccw: true }, { e, n: b, ccw: false }]; }).sort((a, b) => a.n - b.n), y = ways[rnd() < 0.82 ? 0 : 1], A = N.arms[k];
+    for (let i = 0; i < y.n; i++) { const X = N.arms[y.ccw ? (p.c + 1 + i) % m : (p.c - i + m) % m], j = uni(-0.9, 0.9); for (const q of p.group) { const e = over2(N, X, q.f, j + q.side * 0.35), [a, b] = y.ccw ? [e[1], e[0]] : e; q.way.push({ k: 'kerb', x: a[0], y: a[1], X, from: y.ccw ? 1 : 0, to: b, back: rnd() * 0.5 }, { k: 'cross', x: b[0], y: b[1], X }); } }
+    leave(p, A, y.e);
+  }
+  /** Along arm A on its left (e 1) or right (-1) to the next junction. */
+  function leave(p, A, e) {
+    const N = A.to, B = A.back, m = N.arms.length, c = m === 1 ? (e > 0 ? 1 : 0) : e > 0 ? (B.k + m - 1) % m : B.k;      // what was left is right when seen from there
+    for (const q of p.group) { const [x, y] = corner(N, c, q.f); q.way.push({ k: 'on', x, y, A, e, N, c }); }
+  }
+  const next = (p, ego) => { const w = p.way.shift(); if (w && w.k === 'on') { p.node = w.N; p.c = w.c; p.from = w.A.back; } if (!p.way.length) { if (p === p.group[0]) decide(p, ego); else { p.lost = 0; join(p); } } };
+  /** Somebody of a group whose way has run out before the first one's: after them. */
+  const join = (p) => { const a = p.group[0]; if (a.way.length) p.way = a.way.map((w) => { if (w.k !== 'on') return { ...w }; const [x, y] = corner(w.N, w.c, p.f); return { ...w, x, y }; }); else p.way = [{ k: 'near', x: a.x, y: a.y }]; };
+
+  // ------------------------------------------------------------------ the zebras at the signals (as in web/src/pedestrians.js)
+  function pace(p, z, t, react) {
+    const [sig, left, r] = pedSignal(z.J, z.phase, t); if (p.held) return null; if (sig === 1) { if (react && r < p.react) return null; const need = z.width / Math.max(left - 1, 0.1); return need <= CW.SPEED_MAX ? Math.max(need, 1.0) : null; } return sig === 2 && p.late ? CW.SPEED_MAX : null;
+  }
+  function onZebras(t) {
+    if (cwT === t) return cwCache; const out = new Map();
+    for (const p of people) { if (p.cw < 0 || p.mode === PED.WALK) continue; const z = zebras[p.cw], sgn = p.cwFrom === 0 ? 1 : -1; let u, v; if (p.mode === PED.CROSS) { u = (p.x - z.pts[0][0]) * z.dir[0] + (p.y - z.pts[0][1]) * z.dir[1]; v = p.vel; } else { v = pace(p, z, t); if (v === null) continue; u = sgn > 0 ? 0 : z.width; } if (!out.has(p.cw)) out.set(p.cw, []); out.get(p.cw).push([u, sgn, Math.max(v, 1)]); }
+    cwT = t; cwCache = out; return out;
+  }
+  function blocked(ci, u0, u1, t, horizon = CW.REACH) { const a = onZebras(t).get(ci); return !!a && a.some(([u, sgn, v]) => (sgn > 0 ? u <= u1 + CW.PAST && u0 - u <= horizon * v : u >= u0 - CW.PAST && u - u1 <= horizon * v)); }
+  /** How fast the cars gain or lose speed (m/s2), by their place in the list: somebody on foot sees a car give way, and set off. */
+  const gain = [], was = []; function watch(veh, dt) { veh.forEach((q, i) => { const a = (q[3] - (was[i] ?? q[3])) / dt; gain[i] = Math.abs(a) > 12 ? 0 : (gain[i] || 0) + (a - (gain[i] || 0)) * 0.35; was[i] = q[3]; }); }
+  /** Will a car come over the way from a to b within the next seconds? Cars that stand well before it, or are about to, do not count. */
+  function clear(a, b, veh, secs = 3.6) {
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, half = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2; for (const q of veh) { const dx = mx - q[0], dy = my - q[1], d = Math.hypot(dx, dy); if (d > 55) continue; const c = Math.cos(q[2]), s = Math.sin(q[2]), along = dx * c + dy * s, off = Math.abs(-dx * s + dy * c), g = gain[veh.indexOf(q)] || 0, room = along - q[4] / 2; if (q[3] < 0.6 && g > 0.15 && room > -1 && room < 9 && off < half + 1) return false; if (q[3] < 2.8 && g < -0.5 && room > 1.6 + q[3] * q[3] / Math.min(4, -2 * g)) continue; if (q[3] < 0.25) { let on = false; for (let k = 0; k <= 6 && !on; k++) { const x = a[0] + (b[0] - a[0]) * k / 6 - q[0], y = a[1] + (b[1] - a[1]) * k / 6 - q[1]; on = Math.abs(-x * s + y * c) < q[5] / 2 + 0.45 && x * c + y * s > -q[4] / 2 - 0.45 && x * c + y * s < q[4] / 2 + 0.9; } if (on) return false; continue; } if (d < half + 3.4) return false; if (along < -4) continue; const near = d < 17; if (off > half + 2.5 && !near) continue; if (along < 11 && near || along / Math.max(q[3], 1.5) < secs + half / 1.2) return false; } return true;
+  }
+
+  // ------------------------------------------------------------------ somebody
+  function person(id, group) { const h = uni(1.50, 1.82); return { id, x: 0, y: 0, x0: 0, y0: 0, yaw: 0, yaw0: 0, vel: 0, phase: uni(0, TAU), phase0: 0, height: h, speed: uni(...WALK), f: rnd(), side: 0, group, node: null, c: 0, from: null, way: [], mode: PED.WALK, cw: -1, cwFrom: 0, react: uni(0.3, 1.8), late: rnd() < 0.1, held: false, wait: 0, c0: [0, 0], c1: [0, 0], rest: 0, face: 0, stall: 0, cool: uni(3, 60), jump: true, look: rnd(), stand: 0 }; }
+  function reset(ego = null) {
+    st = (seed * 2246822519) >>> 0 || 1; people.length = 0; cwT = null; clock = 0; for (const k in stats) stats[k] = 0; let id = 0;
+    data.roads.forEach((R, i) => { for (const e of [1, -1]) { let left = R.length * BUSY[W.name[i]] * busy + rnd(); while (left >= 1) {
+      const N = nodes.get(rnd() < 0.5 ? R.a : R.b), A = N.arms.find((q) => q.road === i), n = Math.min(Math.floor(left), rnd() < 0.62 ? 1 : rnd() < 0.8 ? 2 : 3), group = [], t = uni(2, Math.max(3, A.L - 2)), B = e > 0 ? A.l : A.r, f0 = rnd(), step = Math.min(0.62 / Math.max(0.1, B.hi - B.lo), 1 / n); left -= n;
+      for (let k = 0; k < n; k++) { const p = person(id++, group); p.side = n > 1 ? k - (n - 1) / 2 : 0; p.f = n > 1 ? clamp(f0, (n - 1) / 2 * step, 1 - (n - 1) / 2 * step) + p.side * step : f0; group.push(p); const [x, y] = on(A, clamp(t + (B.road ? k * 0.9 : uni(-0.15, 0.15)), 1, A.L - 1), e * across(B, p.f)); p.x = p.x0 = x; p.y = p.y0 = y; p.yaw = p.yaw0 = A.th; people.push(p); }
+      const v = Math.min(...group.map((p) => p.speed)); for (const p of group) p.speed = v * uni(0.98, 1.02); leave(group[0], A, e); if (rnd() < 0.16) for (const p of group) rest(p, uni(5, 40), B, A, e); } } });
+    for (let i = 0; i < 40; i++) step(0.1, 0, [], null, true); for (const p of people) { p.x0 = p.x; p.y0 = p.y; p.yaw0 = p.yaw; p.phase0 = p.phase; p.jump = true; }
+  }
+  /** Stand for a while: before a window, or round in a small group. */
+  function rest(p, secs, B, A, e) {
+    stats.stops++; p.rest = secs; if (p.group.length > 1) { const g = p.group, mx = g.reduce((s, q) => s + q.x, 0) / g.length, my = g.reduce((s, q) => s + q.y, 0) / g.length; p.face = Math.atan2(my - p.y, mx - p.x) + (p.look - 0.5) * 0.5; } else p.face = Math.atan2(A.n[1] * e, A.n[0] * e) + (rnd() < 0.7 ? 0 : Math.PI) + (p.look - 0.5) * 0.8;
+  }
+
+  // ------------------------------------------------------------------ one step of 0.05 s
+  function step(dt, t = 0, veh = [], ego = null, quiet = false) {
+    clock += dt; cells.clear(); for (const p of people) { const k = key(p.x, p.y); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(p); }
+    watch(veh, dt); const fast = veh.filter((q) => q[3] > 1), eu = ego && [Math.cos(ego.yaw), Math.sin(ego.yaw)];
+    for (const p of people) {
+      p.x0 = p.x; p.y0 = p.y; p.yaw0 = p.yaw; p.phase0 = p.phase; p.jump = p.hop === clock; p.cool -= dt; const w = p.way[0]; if (!w) { next(p, ego); continue; }
+      let goal = p.speed, dx = w.x - p.x, dy = w.y - p.y, d = Math.hypot(dx, dy), head = d > 1e-3 ? Math.atan2(dy, dx) : p.yaw;
+      if (p.rest > 0) { p.rest -= dt; goal = 0; head = p.face; if (w.k === 'on' && p.group[0].rest <= 0 && p.group.length > 1) p.rest = 0; }
+      else if (p.mode === PED.WAIT) {      // at the kerb
+        const a = p.group[0], z = p.cw >= 0 ? zebras[p.cw] : null; p.wait += dt; head = Math.atan2(w.to[1] - p.y, w.to[0] - p.x); p.held = false;
+        if (z) for (const q of fast) { if (Math.hypot(q[0] - z.J.pos[0], q[1] - z.J.pos[1]) > z.J.radius + CW.HELD_REACH) continue; for (let k = 0; k < 4 && !p.held; k++) { const u = CW.HELD[0] * k / 3, x = q[0] + Math.cos(q[2]) * q[3] * u, y = q[1] + Math.sin(q[2]) * q[3] * u, s = clamp((x - z.pts[0][0]) * z.dir[0] + (y - z.pts[0][1]) * z.dir[1], 0, z.width); if (Math.hypot(x - z.pts[0][0] - z.dir[0] * s, y - z.pts[0][1] - z.dir[1] * s) < CW.HELD[1]) p.held = true; } }
+        const v = z ? pace(p, z, t, true) : (a === p || a.mode !== PED.WAIT) && p.wait > 0.35 && (quiet || clear([p.x, p.y], w.to, veh)) ? p.speed * 1.06 : null; goal = 0;
+        if (v !== null) { p.mode = PED.CROSS; p.way.shift(); p.c0 = [p.x, p.y]; p.c1 = w.to; p.hurry = clamp(Math.max(v, p.speed), 1, CW.SPEED_MAX); p.stall = 0; if (z) { const s = pedSignal(z.J, z.phase, t)[0]; if (s === 0) stats.redStarts++; else if (s === 2) stats.lateStarts++; } goal = p.hurry; }
+        else if (d > 0.35) { goal = Math.min(0.8, d); head = Math.atan2(dy, dx); }
+      } else if (p.mode === PED.CROSS) {
+        goal = p.hurry; const z = p.cw >= 0 ? zebras[p.cw] : null; if (z && pedSignal(z.J, z.phase, t)[0] !== 1) goal = Math.max(goal, 1.65); let stop = false, round = null;
+        for (const q of veh) { const rx = q[0] - p.x, ry = q[1] - p.y; if (rx * rx + ry * ry > 90) continue; const c = Math.cos(q[2]), s = Math.sin(q[2]), l = q[4] / 2, b = q[5] / 2; if (q[3] > 0.12 && Math.abs(-rx * s + ry * c) < b + 0.2 && -rx * c - ry * s > l) { goal = Math.max(goal, 2.5); continue; }      // before a car that moves: out of its way
+          for (const k of [0.6, 1.3, 2.0]) { const ax = p.x + dx / (d || 1) * k - q[0], ay = p.y + dy / (d || 1) * k - q[1], fw = ax * c + ay * s, sd = Math.abs(-ax * s + ay * c); const m = p.stall > 9 && q[3] < 0.2 ? 0.02 : 0.35; if (sd < b + m && fw > -l - m && fw < l + m + q[3] * 0.7) { stop = true; if (q[3] < 0.2) { const e = -rx * c - ry * s > -0.3 ? 1 : -1; round = [c * e, s * e]; } else round = 0; } } }      // round: the way to the nearer end of a car that stands
+        if (stop && round && p.stall > 1.2 && p.stall < 14) { goal = 0.9; p.stall += dt; head = Math.atan2(round[1], round[0]); } else if (stop) { goal = 0; p.stall += dt; if (p.stall > 3 && !p.back) { p.back = true; stats.retreats++; const a = p.c0; p.way.unshift({ k: 'cross', x: a[0], y: a[1], X: w.X }); } } else p.stall = Math.max(0, p.stall - dt);
+        if (d < 0.35 || (d < 1.2 && (p.c1[0] - p.c0[0]) * dx + (p.c1[1] - p.c0[1]) * dy < 0)) { if (p.back) { p.back = false; p.stall = 0; } else { p.mode = PED.WALK; p.cw = -1; p.cool = uni(12, 60); stats.crossed++; } p.way.shift(); if (!p.way.length) next(p, ego); continue; }
+      } else {
+        // reached: a corner, the kerb, or passed it
+        if (w.k === 'kerb') { const b = w.back; dx += (w.x - w.to[0]) * 0.1 * b; dy += (w.y - w.to[1]) * 0.1 * b; d = Math.hypot(dx, dy); if (d < 0.55) { p.mode = PED.WAIT; p.cw = w.X.z; p.cwFrom = w.from; p.wait = 0; p.react = uni(0.3, 1.8); w.x = p.x; w.y = p.y; } }
+        else { p.near = d < 1.7 ? (p.near || 0) + dt : 0; if (d < 0.6 || p.near > 1.6 || (d < 2 && w.k === 'near')) { p.near = 0; next(p, ego); continue; } }
+        if (p.group.length > 1 && p !== p.group[0]) { const a = p.group[0], b = Math.cos(a.yaw) * (a.x - p.x) + Math.sin(a.yaw) * (a.y - p.y), one = w.k === 'on' && (w.e > 0 ? w.A.l : w.A.r).road; goal = clamp(a.speed + 0.7 * (b - (one ? 0.9 * p.group.indexOf(p) : 0)), a.rest > 0 || a.mode === PED.WAIT ? 0.0 : 0.5, 1.6); if (a.rest > 0 && Math.hypot(a.x - p.x, a.y - p.y) < 1.6) { p.rest = a.rest; p.face = Math.atan2(a.y - p.y, a.x - p.x) + 0.3; } }
+        if (w.k === 'on' && p.cool <= 0 && !quiet && p === p.group[0]) {
+          const B = w.e > 0 ? w.A.l : w.A.r, O = w.e > 0 ? w.A.r : w.A.l, s = (p.x - w.A.p[0]) * w.A.u[0] + (p.y - w.A.p[1]) * w.A.u[1], inner = s > 11 && s < w.A.L - 11, r = rnd(); p.cool = uni(6, 14);
+          let go = r < 0.05 * over && B.road, by = false; if (!go && ego) { const ex = p.x - ego.x, ey = p.y - ego.y, al = ex * eu[0] + ey * eu[1]; if (al > 20 && al < 45 && Math.abs(ex * eu[1] - ey * eu[0]) < 9 && r > 1 - 0.10 * over) go = by = true; }
+          if (go && inner && w.A.name !== 'chuo') { const to = on(w.A, s + 1.2, -w.e * across(O, p.f)); if (clear([p.x, p.y], to, veh)) { for (const q of p.group) { const s2 = (q.x - w.A.p[0]) * w.A.u[0] + (q.y - w.A.p[1]) * w.A.u[1], b = on(w.A, s2 + 1.2, -w.e * across(O, q.f)), N = w.N, m = N.arms.length, c = m === 1 ? 1 - w.c : w.e > 0 ? (w.c + 1) % m : (w.c + m - 1) % m, [x, y] = corner(N, c, q.f); q.way = [{ k: 'cross', x: b[0], y: b[1], X: w.A }, { k: 'on', x, y, A: w.A, e: -w.e, N, c }]; q.mode = PED.CROSS; q.cw = -1; q.c0 = [q.x, q.y]; q.c1 = b; q.hurry = Math.max(q.speed, 1.25); q.stall = 0; } stats.midStarts++; if (by) stats.egoStarts++; continue; } }
+          else if (r > 0.5 && r < 0.62 && inner) { const T = uni(6, 34); for (const q of p.group) rest(q, T * uni(0.95, 1.05), B, w.A, w.e); }
+        }
+      }
+      // ---- the others, what stands about, the walls and the kerb
+      let hx = Math.cos(head), hy = Math.sin(head), px = 0, py = 0, slow = 1;
+      if (goal > 0.05) {
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const l = cells.get(key(p.x + i * 2.5, p.y + j * 2.5)); if (l) for (const q of l) { if (q === p) continue; const rx = q.x - p.x, ry = q.y - p.y, r = Math.hypot(rx, ry); if (q.group === p.group) { if (r < 0.5 && r > 1e-3) { px -= rx / r * (1 - r / 0.5) * 1.5; py -= ry / r * (1 - r / 0.5) * 1.5; } continue; } if (r > 2.4 || r < 1e-3) continue; const f = (rx * hx + ry * hy) / r; if (f < 0.1 && r > 2 * BODY) continue; const off = -rx * hy + ry * hx, meet = Math.cos(q.yaw - head) < 0 || q.vel < 0.2, side = Math.abs(off) < 0.06 ? 1 : -Math.sign(off), k = Math.max(0, 1 - Math.abs(off) / (2.6 * BODY)) * Math.max(0, 1 - (r - 2 * BODY) / (meet ? 2.0 : 1.2)); px += -hy * side * k * 1.1; py += hx * side * k * 1.1; if (r < 2.4 * BODY) { px -= rx / r * 0.8 * (1 - r / (2.4 * BODY)); py -= ry / r * 0.8 * (1 - r / (2.4 * BODY)); } if (f > 0.75 && r < 1.1) slow = Math.min(slow, meet ? 0.6 : clamp((r - 0.5) / 0.6, 0.15, 1)); } }
+        const l = fixed.get(key(p.x, p.y)); if (l) for (const q of l) { const rx = q[0] - p.x, ry = q[1] - p.y, r = Math.hypot(rx, ry), R = q[2] + 0.3; if (r > R + 1.4) continue; const off = -rx * hy + ry * hx, ah = rx * hx + ry * hy; if (ah > -0.1 && Math.abs(off) < R) { const k = (1 - Math.abs(off) / R) * clamp(1.6 - (r - R), 0, 1.6); px += hy * Math.sign(off || 1) * k; py -= hx * Math.sign(off || 1) * k; } if (r < R) { px -= rx / r * 1.2; py -= ry / r * 1.2; } }
+        if (p.mode === PED.WALK) { const B = w.k === 'on' ? (w.e > 0 ? w.A.l : w.A.r) : null, u = S.pubSd(p.x + hx * 0.3, p.y + hy * 0.3); if (u < 0.42) { const g = S.grad(S.pub, p.x, p.y), k = clamp((0.42 - u) * 3, 0, 1.6); px += g[0] * k; py += g[1] * k; } const r = S.roadSd(p.x, p.y), far = B && B.road ? 1.15 : -0.32; if (B && r > far) { const g = S.grad(S.sd, p.x, p.y), k = clamp((r - far) * 1.6, 0, 1.4); px -= g[0] * k; py -= g[1] * k; } }
+        hx += px; hy += py; const n = Math.hypot(hx, hy) || 1; hx /= n; hy /= n; if (n < 0.35) slow *= 0.4;
+      }
+      const want = goal > 0.05 ? Math.atan2(hy, hx) : head, turn = wrap(want - p.yaw), rate = TURN * dt * (goal > 0.05 ? 1 : 0.7); p.yaw += clamp(turn, -rate, rate); goal *= slow * (Math.abs(turn) > 1.2 ? 0.35 : 1); p.vel += clamp(goal - p.vel, -2.6 * dt, (goal > 2 ? 3.2 : 1.5) * dt); if (p.vel < 0.02) p.vel = 0;
+      p.x += Math.cos(p.yaw) * p.vel * dt; p.y += Math.sin(p.yaw) * p.vel * dt; p.phase += p.vel * dt * TAU / stride(p); p.stand = p.vel < 0.05 ? p.stand + dt : 0;
+    }
+    cwT = null;
+  }
+  const roadside = (p) => p.mode === PED.WALK && S.roadSd(p.x, p.y) > 0.1, onRoad = (p) => p.mode === PED.CROSS || roadside(p);
+  /** The ones within r of (x, y), as web/src/world/actors.js wants them. */
+  const drawList = (x, y, r = 140) => people.filter((p) => Math.abs(p.x - x) < r && Math.abs(p.y - y) < r).map((p) => [p.id, p.x, p.y, p.yaw, p.height, 60, 60, 60, 40, 40, 40, 200, 160, 130, p.phase]);
+  reset(); return { step, reset, people, stats, blocked, anyone: (t) => onZebras(t).size > 0, uses: () => true, cwOn: zebras.length > 0, crossings: zebras, lanes: W.lanes, roadside, onRoad, drawList, ways: W, get n() { return people.length; } };
+}
+/** Two steps of somebody who walks as fast as p does now, m. */
+export const stride = (p) => p.height / 1.7 * (0.62 + 0.60 * clamp(p.vel, 0.25, 2));
