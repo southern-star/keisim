@@ -54,6 +54,7 @@ const YIELD_GAP = 5.0;                                      // keisim/traffic.py
 const YIELD_CLEAR = 2.4;                                    // keisim/roadnet.py YIELD_CLEAR
 const RANK = { right: 0, left: 1, straight: 2 };            // the lower-ranked movement yields
 const MIRROR_PASS = 3.6;                                    // keisim/roadnet.py MIRROR_PASS
+const ENTRY_PAST = 0.5;                                     // keisim/traffic.py ENTRY_PAST
 const KIND_RANK = { alley: 0, residential: 1, street: 2, main: 3 };   // road types: the minor road gives way
 const STOP_SIGN_SETBACK = 2.0;                              // keisim/roadnet.py: 止まれ line before the minor approach's end
 const STOP_SIGN_NPC_AT = 1.0, STOP_SIGN_NPC_ZONE = 3.0;     // keisim/traffic.py: stop 1 m before it, once (standing within 3 m)
@@ -297,7 +298,9 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
    *  movements that cross (the right turns at a skewed junction), one gives way (equalGivesWay).
    *  Priority crossings (unsignalised, 3+ arms; real towns): the minor road's connectors give way to every movement
    *  of the priority road they would touch, whatever the turns; movements of the same road rank as above. With
-   *  mirrored_turn_yield a right turn also waits at its entry for the oncoming left turn around the same corner.
+   *  mirrored_turn_yield a right turn also waits at its entry for the oncoming left turn around the same corner. Out
+   *  of a minor road that left turn waits instead (keisim TownConfig.side_left_waits), at its own entry, for a right
+   *  turn off the priority road: entryYields; the right turn then waits only for one already past it: onlyInside.
    *  Towns with 止まれ signs: every approach of the minor road gets its stop line (lane.stopSign, arc length). */
   function makeYields() {
     const byJunction = new Map();
@@ -354,7 +357,11 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
             if (b.from.road !== a.to.road || b.to.road !== a.from.road) continue;   // not the same corner the other way round
             let best = Infinity;
             for (const p of a.pts) for (const q of b.pts) best = Math.min(best, Math.hypot(p[0] - q[0], p[1] - q[1]));
-            if (best < MIRROR_PASS) a.yields.push({ b, here: 0, there: b.len });
+            if (best >= MIRROR_PASS) continue;
+            const waits = data.side_left_waits !== false && prio && b.yields.length > 0 &&
+              major.get(a.from.id) === 0 && major.get(b.from.id) === 1;
+            a.yields.push({ b, here: 0, there: b.len, onlyInside: waits });
+            if (waits) (b.entryYields = b.entryYields || []).push({ b: a, here: 0, there: a.len });
           }
         }
       }
@@ -558,9 +565,9 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
    *  (0: already in it). Cars that will stop at their red / yellow line do not count, nor do cars queued behind one
    *  that stands still to go elsewhere (e.g. an oncoming car waiting to turn right itself). A car standing for one its
    *  body would touch (waits: sweepWait) does not come, nor do the cars behind it on b and on the lane before b. */
-  function minArrival(conn, t, occ) {
+  function minArrival(conn, t, occ, yields = conn.yields) {
     let best = Infinity;
-    for (const { b, there: s2 } of conn.yields) {
+    for (const { b, there: s2, onlyInside } of yields) {
       const vmax = b.speed ? 1.05 * b.speed : VMAX;           // lane graph: the connector's speed limit
       const on = occ.onConn.get(b) || [];
       let held = -Infinity;                                   // the front one of the cars on b standing for a car
@@ -573,6 +580,13 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
       }
       if (held > -Infinity) continue;
       const pred = b.from;
+      if (onlyInside) {                                       // it waits at its entry for the cars on conn: only the
+        for (const o of occ.onLane.get(pred.id) || []) {      // ones past it (their centre may be on the approach)
+          const front = o.s + o.L / 2 - pred.len;
+          if (o.next === b && front > ENTRY_PAST && !o.waits) best = Math.min(best, arrival(s2 - front, o.v, vmax, o.ego));
+        }
+        continue;
+      }
       // a car standing at the entry of one of pred's other connectors blocks the whole approach lane
       if (pred.next.some((x) => x.conn !== b && (occ.onConn.get(x.conn) || []).some((e) => e.v < 0.5 && e.s < 4))) continue;
       const J = junctions.get(pred.to), ph = phaseOf.get(pred.id);
@@ -590,7 +604,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
         break;                                                // the cars behind it arrive later
       }
     }
-    if (bikes) for (const { b, there: s2 } of conn.yields) best = Math.min(best, bikes.arrival(b, s2, t));
+    if (bikes) for (const { b, there: s2 } of yields) best = Math.min(best, bikes.arrival(b, s2, t));
     return best;
   }
 
@@ -1341,12 +1355,18 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
       // would arrive within YIELD_GAP s; past the wait point, or too close to stop gently, the movement goes on
       // (keisim Traffic._yield_gaps)
       if (yielding) {
-        let yc = null, dW = 0;
+        let yc = null, dW = 0, dIn = -Infinity;
         if (g.kind === 'conn') {
           if (g.conn.yields.length) { yc = g.conn; dW = g.conn.wait - (c.s - g.s0 + c.L / 2); }
         } else if (ap) {
           const nx = segs[apK + 1];
-          if (nx && nx.kind === 'conn' && nx.conn.yields.length) { yc = nx.conn; dW = ap.s1 - (c.s + c.L / 2) + nx.conn.wait; }
+          if (nx && nx.kind === 'conn' && nx.conn.yields.length) { yc = nx.conn; dIn = ap.s1 - (c.s + c.L / 2); dW = dIn + nx.conn.wait; }
+        }
+        if (yc && yc.entryYields && dIn >= -ENTRY_PAST && dIn <= 40 && !(c.v > 1 && dIn < c.v * c.v / 8) &&
+            minArrival(yc, t, occ, yc.entryYields) < YIELD_GAP) {
+          const gi = Math.max(dIn, 0) + IDM.s0 - 0.3;
+          c.givingWay = true;
+          if (gi < gap) { gap = gi; vl = 0; }
         }
         if (yc && dW >= -0.5 && dW <= 40 && !(c.v > 1 && dW < c.v * c.v / 8) && minArrival(yc, t, occ) < YIELD_GAP) {
           const gw = Math.max(dW, 0) + IDM.s0 - 0.3;          // the IDM stands still s0 behind the gap: at the point

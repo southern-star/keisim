@@ -89,6 +89,9 @@ class Lane:
         self.arrow = False                # a right-turn lane under a right arrow (TownConfig.right_arrow)
         self.mirrored = frozenset()       # connectors: the ones in `yields` that it passes without crossing (the
         #                                   oncoming left turns round the same corner: Town.mirrored_turn_yield)
+        self.only_inside = frozenset()    # connectors: the ones in `yields` whose cars count only once they are past
+        #                                   their entry, not on their approach (TownConfig.side_left_waits)
+        self.entry_yields = []            # connectors: as `yields`, but waited for at this one's entry, not at wait_s
 
     def __repr__(self):
         return f"Lane({self.id},{self.kind},L={self.length:.1f},turn={self.turn})"
@@ -1442,12 +1445,17 @@ class Town:
         (concentric arcs 3 m apart; the car's corners and its tracking error eat the rest), which cost the expert
         two collisions in the Sapporo town at junction radius 6 m; the procedural towns' 3.5 m streets and 9.5 m
         junctions leave more room and keep the old rules.
+        When that left turn comes out of the minor road (止まれ) and the right turn leaves the priority road, the minor
+        road's car waits (TownConfig.side_left_waits): at its entry (entry_yields), while its wait point for the
+        priority road's other cars stays where it was, metres into the junction. A car that is already in there cannot
+        make room, so the right turn still waits for that one (only_inside).
         Towns from a graph (stop_signs) also put a 止まれ stop line on every approach of the minor road to a priority
         crossing, STOP_SIGN_SETBACK before the end of its lane (Lane.stop_sign_s; _make_markings paints it): the
         expert stops there once, then goes on to its connector's wait point and gives way from there."""
         rank = {"right": 0, "left": 1, "straight": 2}
         for lane in self.lanes:
             lane.yields, lane.wait_s, lane.stop_sign_s, lane.mirrored = [], None, None, frozenset()
+            lane.only_inside, lane.entry_yields = frozenset(), []
         for J in self.junctions:
             narrow = not J.signalized and self.cfg.road_types == "mixed" and len(J.arms) < 3
             prio = not J.signalized and len(J.arms) >= 3
@@ -1510,6 +1518,10 @@ class Town:
                         if d.min() < MIRROR_PASS:            # wait at the entry until the left turn has cleared
                             a.yields.append((b.id, 0.0, float(b.length)))
                             a.mirrored |= {b.id}
+                            if self.cfg.side_left_waits and prio and b.yields and \
+                                    major[a.pred[0]] == 0 and major[b.pred[0]] == 1:
+                                a.only_inside |= {b.id}
+                                b.entry_yields.append((a.id, 0.0, float(a.length)))
             for a in conns:
                 if not a.yields:
                     continue

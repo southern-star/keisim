@@ -107,6 +107,12 @@ class TownConfig:
     # arrow or ramp) has no lights; the minor road (Town._priority_groups) gets 止まれ and gives way, as in the towns
     # from a graph. Own random stream (one draw per signalised junction), so the rest of the town is that of 0.
     unsignalized: float = 0.0
+    # towns from a graph (Town.mirrored_turn_yield), a right turn off the priority road and the left turn out of the
+    # minor road round the same corner. True (label version 9): the one from the 止まれ road waits at its entry
+    # (Lane.entry_yields; the ego only for a car it can see turning, Expert.plan), and the right turn waits only for
+    # one that is already in the junction (Lane.only_inside).
+    # False (label versions up to 8): the right turn waited for it, also while it stood at its stop line.
+    side_left_waits: bool = True
     # how a junction connector gets its turn (Lane.turn: the navigation command of the routes through it).
     # heading: by its change of heading alone (left over 0.5 rad, right under -0.5 rad, else straight); at a skewed
     # junction two exits of one approach can then share "left" (or "right"). ordered: the same, but where two exits of
@@ -394,7 +400,7 @@ TOWN_STYLES = {
 # TownConfig fields added after town_tag() was introduced: part of the tag only when they differ from the
 # default, so the tags (and exported town names) of the existing styles stay the same.
 _TAG_LATER = ("road_types", "main_roads", "road_mix", "main_lanes", "ramps", "scramble", "scramble_green",
-              "main_median", "turn_rule", "right_arrow", "right_arrow_s", "unsignalized")
+              "main_median", "turn_rule", "right_arrow", "right_arrow_s", "unsignalized", "side_left_waits")
 
 
 def town_config(style="classic"):

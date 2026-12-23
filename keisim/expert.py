@@ -18,7 +18,7 @@ from .parked import (PARKED_OWNER, PK_CLEAR, PK_DECIDE, PK_GAP0, PK_GIVE_ROOM, P
                      PK_PASS_V, PK_SLOW_AT, PK_SLOW_B, PK_WAIT, PK_ZONE)
 from .route import LC_CHECK, LC_PUSH, LC_PUSH_TO, change_room, link_map
 from .traffic import (BIKE_END, BIKE_FREE, BIKE_IN, BIKE_KEEP, BIKE_LEFT, BIKE_LEFT_WAIT, BIKE_MIN, BIKE_OUT,
-                      BIKE_PASS_DV, BIKE_PASS_V, CW_MARGIN, CW_REACH, HIDE_DIMS, OVERTAKE_AHEAD, PASS_SPEED,
+                      BIKE_PASS_DV, BIKE_PASS_V, CW_MARGIN, CW_REACH, ENTRY_PAST, HIDE_DIMS, OVERTAKE_AHEAD, PASS_SPEED,
                       YIELD_GAP, Traffic, corridor_gaps, sweep_gaps, vehicle_circles)
 
 def _seg_cross(a, b, c, d):
@@ -40,7 +40,7 @@ def _seg_frac(c, d, a, b):
 
 RIDER_SIDE = 0.5                         # m beside the body: Expert.rider_crossings gives way where a rider's line comes
 PATH_S = np.arange(1, 11) * 2.0          # label waypoints every 2 m up to 20 m
-LABEL_VERSION = 8                        # 3: yellow per traffic law; 4: at yellow, stop whenever the ego still can;
+LABEL_VERSION = 9                        # 3: yellow per traffic law; 4: at yellow, stop whenever the ego still can;
                                          # 5: and always when creeping (< 1 m/s) with the bumper at the line;
                                          # 6: 止まれ: 徐行 (CROSSING_V) from the stop line to the wait point;
                                          # 7: past a turn's wait point every crossing ahead counts (not only the
@@ -48,7 +48,9 @@ LABEL_VERSION = 8                        # 3: yellow per traffic law; 4: at yell
                                          # box stops short of the junction's entry;
                                          # 8: priority crossings too: past the wait point each real crossing ahead
                                          # counts, up to LATE_COMMIT before the first one (in towns from a graph the
-                                         # check ended at a right turn's entry, 5-9 m before it)
+                                         # check ended at a right turn's entry, 5-9 m before it);
+                                         # 9: a right turn off the priority road no longer waits for a left turn that
+                                         # still stands at its 止まれ line: that one waits (TownConfig.side_left_waits)
 YELLOW_VERSION = 5                       # the last label version that changed the yellow rule
 TL_MARGIN = 2.5                          # stop this far before the stop line (keeps it in view)
 BOX_V = 3.0                              # m/s: slower than this, a car past the point where it can stop at the line
@@ -871,7 +873,18 @@ class Expert:
                             on_h = self.with_hidden(conn, on, pose)
                             if on_h is not on:
                                 tta = min(tta, tr.min_arrival(conn, w.t, on_h))
-                        yield_tta = min(tta, YIELD_TTA_MAX)
+                        d_in = jn["s_in"] - s_front
+                        if conn.entry_yields and d_in >= -ENTRY_PAST:       # out of a 止まれ road to the left: it waits
+                            # at the entry for a right turn into it round the same corner, once that one is in the
+                            # junction: before, nothing tells it from a car going straight on (NPCs have no
+                            # indicators; the NPCs themselves know, and wait for the ego if it is in first)
+                            t_in = tr.min_arrival(conn, w.t, on, yields=conn.entry_yields, inside=True)
+                            if t_in < YIELD_GAP:
+                                v_y = stop_profile(max(d_in, 0.0), self.B_COMF)
+                                if v_y < target:
+                                    target, reason, hidden = v_y, "yield", False
+                            yield_tta = min(t_in, YIELD_TTA_MAX)
+                        yield_tta = min(tta, YIELD_TTA_MAX, yield_tta if yield_tta == yield_tta else math.inf)
                         if tta < YIELD_GAP:
                             v_y = stop_profile(max(d_wait, 0.0), self.B_COMF)
                             if v_y < target:

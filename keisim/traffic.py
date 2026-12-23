@@ -177,6 +177,7 @@ HIDE_DIMS = (3.4, 1.48)     # m: EnvConfig.expert_hidden_cars: the smallest car 
 #                             car), as a box at the spots Traffic.hidden_spot tests
 HIDE_STEP = 1.0             # m between those spots along a lane
 YIELD_GAP = 5.0             # s: a yielding turn goes only if no car with priority reaches the crossing sooner
+ENTRY_PAST = 0.5            # m: a front bumper this far past a connector's entry: the car is in (Lane.entry_yields, only_inside)
 LC_GIVE_UP = 8.0            # s: an NPC waiting this long at the end of its lane change window stays in its lane (two
                             # cars side by side that want each other's lane would wait for ever)
 PASS_SPEED = 3.0            # m/s: passing someone who walks in the 路側帯 beside the lane (road types)
@@ -1077,7 +1078,7 @@ class Traffic:
         YIELD_GAP seconds (see min_arrival)."""
         return self.min_arrival(conn, t, on_lane) < YIELD_GAP
 
-    def min_arrival(self, conn, t, on_lane, moving_only=False, yields=None):
+    def min_arrival(self, conn, t, on_lane, moving_only=False, yields=None, inside=False):
         """Earliest time [s] a car with priority over connector `conn` can be in its crossing (0: already in it;
         inf: none coming). Cars that will stop at a red or yellow light do not count, nor do cars queued behind
         one that is standing still to go elsewhere (e.g. an oncoming car waiting to turn right itself).
@@ -1090,7 +1091,9 @@ class Traffic:
         crossing is shorter than LOOKBACK_LANE and holds nobody bound for it, a car still inside the junction before
         (on one of the approach lane's predecessors) whose route then takes the crossing counts too. Real blocks are
         short (25 m in Sapporo): a car with priority 3 s away was often still in the previous junction, so the minor
-        road did not see it until it was too close to stop, and drove into it (one expert collision in 60 routes)."""
+        road did not see it until it was too close to stop, and drove into it (one expert collision in 60 routes).
+        The connectors in conn.only_inside count only the cars past their entry (ENTRY_PAST: from there on such a car
+        no longer waits for conn's, _yield_gaps); inside: so do all of them."""
         town = self.town
         lanes = town.lanes
         best = math.inf
@@ -1112,6 +1115,12 @@ class Traffic:
             if held:
                 continue
             pred = lanes[b].pred[0]
+            if inside or b in conn.only_inside:                 # it waits at its entry for the cars on conn
+                for s, v, L, ego, nxt, *_, waits in on_lane.get(pred, ()):
+                    front = s + L / 2 - lanes[pred].length      # (its centre may still be on the approach)
+                    if nxt == b and front > ENTRY_PAST and not waits and not (moving_only and v < 0.5):
+                        best = min(best, self._arrival(s2 - front, v, vmax, ego))
+                continue
             # a car standing at the entry of one of pred's other connectors blocks the whole approach lane
             if any(e[1] < 0.5 and e[0] < 4.0 for c in lanes[pred].succ if c != b for e in on_lane.get(c, ())):
                 continue
@@ -1269,7 +1278,8 @@ class Traffic:
                     break
 
     def _yield_gaps(self, stop_gap, t, ego_info, hl):
-        """Turns that give way wait at their connector's wait point while must_yield holds."""
+        """Turns that give way wait at their connector's wait point while must_yield holds, and at its entry while a
+        car on Lane.entry_yields comes."""
         lanes = self.town.lanes
         tables = None
         for i in range(self.n):
@@ -1282,6 +1292,12 @@ class Traffic:
             elif k + 1 < len(r) and lanes[r[k + 1]].yields:
                 c = lanes[r[k + 1]]
                 d = cur.length - (self.s[i] + hl[i]) + c.wait_s
+                d_in = cur.length - (self.s[i] + hl[i])
+                if c.entry_yields and -ENTRY_PAST <= d_in <= 40.0 and not (self.v[i] > 1.0 and d_in < self.v[i] ** 2 / 8.0):
+                    if tables is None:
+                        tables = self.yield_tables(ego_info)
+                    if self.min_arrival(c, t, tables, yields=c.entry_yields) < YIELD_GAP:
+                        stop_gap[i] = min(stop_gap[i], max(d_in, 0.0))
             else:
                 continue
             if d < -0.5 or d > 40.0:
