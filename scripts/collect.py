@@ -834,7 +834,7 @@ def parse_args(argv=None):
     ap.add_argument("--near_route", type=float, default=0.0,
                     help="m: the NPC vehicles start within this far of the ego's route only, --vehicle_spacing apart "
                          "(TrafficConfig.near_route; 0: all over the town. In the real towns the spacing alone changes "
-                         "nothing: TrafficConfig.max_vehicles is reached at one car per 260-400 m)")
+                         "nothing: the cap, twice TrafficConfig.max_vehicles, is reached at one car per 130-210 m)")
     ap.add_argument("--focus_arrow", type=float, default=0.0,
                     help="with --focus_yield < 1, frames are also in focus under a lit right arrow of the ego's lane or "
                          "within this many m before a stop line of a lane under a right arrow (arrow_near)")
