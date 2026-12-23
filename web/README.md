@@ -40,6 +40,7 @@ uv run scripts/export_town.py --town 3001 3008 --style bigjunction --walk   # �
 uv run scripts/import_osm.py --name osm_sapporo --out web/towns     # 実在の町（札幌、OpenStreetMap）→ town_osm_sapporo.json（同梱、data/osm/ の抜き出しから）
 uv run scripts/export_town.py --bypass                        # 郊外のバイパス（架空、KeiSim Next用）→ town_bypass_v1.json（同梱）
 python scripts/export_irohazaka.py                          # いろは坂（第一・第二、実在の道、KeiSim Next用）→ town_irohazaka_v1.json、irohazaka_v1.bin（同梱）
+python scripts/export_ginza.py                              # 銀座の裏通り（実在の道と建物、KeiSim Next用）→ town_ginza_v1.json、ginza_v1.bin（同梱）
 uv run scripts/export_town.py --curve                         # カーブの試験コース 10 種類と弱点の試験コース 2 種類 → town_curve_*.json（同梱）
 cd web && node tools/serve.mjs                               # → http://localhost:5174/?town=1000
 ```
