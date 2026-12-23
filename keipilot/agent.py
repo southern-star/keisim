@@ -30,6 +30,8 @@ def checkpoint_rig(ckpt):
 
 
 class KeiPilotAgent:
+    speed_decode = None     # evaluate.py --speed_decode: "q30", ... (keipilot.safety.apply_safety); None: the mean
+
     def __init__(self, ckpt, device=None, brake_hold=False, red_hold=False, yield_hold=None, start_hold=False):
         """yield_hold: None (off), True (YieldHold's defaults) or its (on, margin, v, stand[, brake[, none_p,
         after_m]]). start_hold: the red hold also holds starts from a stand (RedHold start=True; implies red_hold)."""
@@ -125,6 +127,6 @@ class KeiPilotAgent:
         self.stand_m = stand_update(self.stand_m, speed, dt)
         p = self.plan(rgb_bgr, command, target_point, with_seg=with_seg, speed=speed, prev_bgr=prev,
                       stand_m=self.stand_m, route=route, goal_d=goal_d)
-        apply_safety(p, speed, dt, command, self.stand_m, self.hold, self.red_hold, self.yield_hold)
+        apply_safety(p, speed, dt, command, self.stand_m, self.hold, self.red_hold, self.yield_hold, self.speed_decode)
         action = self.follower(p["path"], p["target_speed"], speed, dt)
         return action, p

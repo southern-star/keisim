@@ -114,10 +114,43 @@ class YieldHold:
         return 0.0 if self.t < self.until else target
 
 
-def apply_safety(p, speed, dt, command, stand_m, hold=None, red_hold=None, yield_hold=None):
+def quantile_speed(probs, q):
+    """The speed head's probabilities (bins of 1 m/s from 0) read at quantile q: bin k's probability is spread evenly
+    over k - 0.5 .. k + 0.5 m/s, and the result is the speed with a share q of it below (never under 0). The mean
+    reads a clean two-hot label back exactly; this reads it lower for q under a half (a label of 5.5 m/s as 5.1 at
+    0.3). Where the head is of two minds it takes a side, which the mean does not: half on 0 and half on 5 m/s is
+    2.5 as a mean and 0.1 here at 0.3, and with only a quarter on 0 it is 3.75 as a mean and 4.6 here - a stop's
+    share under q reads as the other speed, above the mean.
+    tools/long_report.py's quantile_decode is the same on arrays (docs/longitudinal.md L1 D, L4)."""
+    total = float(sum(float(x) for x in probs))
+    below = 0.0
+    for k, x in enumerate(probs):
+        mass = float(x) / total
+        if below + mass >= q or k == len(probs) - 1:
+            return max(k - 0.5 + (q - below) / max(mass, 1e-9), 0.0)
+        below += mass
+
+
+def speed_decode_q(how):
+    """evaluate.py --speed_decode's value -> the quantile (None for the mean, the decode in use): "q30" -> 0.3.
+    Quantiles from 10 to 50 % only (one above a half reads a clean label as faster than it is)."""
+    if how in (None, "mean"):
+        return None
+    if isinstance(how, str) and how[:1] == "q" and how[1:].isdigit() and 10 <= int(how[1:]) <= 50:
+        return int(how[1:]) / 100.0
+    raise ValueError(f"speed_decode is mean or q10 .. q50, not {how!r}")
+
+
+def apply_safety(p, speed, dt, command, stand_m, hold=None, red_hold=None, yield_hold=None, speed_decode=None):
     """The safety layers on a plan p (KeiPilotAgent.plan's dict), in KeiPilotAgent.act's order; p["target_speed"]
     becomes the held target and, with any layer on, p["target_speed_raw"] keeps the model's own. p["held"]: which
-    layers asked for less than the model did at this step (for a display; nothing here reads it)."""
+    layers asked for less than the model did at this step (for a display; nothing here reads it).
+    speed_decode ("q30", ...; None or "mean": as decoded): before the layers, the model's own target is read again
+    from p["speed_probs"] at that quantile (quantile_speed); a stop probability over 0.5 still reads as 0."""
+    q = speed_decode_q(speed_decode)
+    if q is not None:
+        probs = p["speed_probs"]
+        p["target_speed"] = 0.0 if float(probs[0]) > 0.5 else quantile_speed(probs, q)
     raw = p["target_speed"]
     held = p["held"] = {"brake": False, "red": False, "yield": False}
     if hold or red_hold or yield_hold:

@@ -210,6 +210,39 @@ def view_snapshot(env, obs, mp_, rt, agent, title):
             "tl_probs": None if mp_ is None else np.array(mp_["tl_probs"], copy=True)}
 
 
+# --long_log: the columns of one control step (docs/longitudinal.md). The first three are --step_log's, with more
+# digits: accelerations and jerks are differences of v at 10 Hz, and v to 0.01 m/s would leave them 0.7 m/s^3 of noise
+LONG_KEYS = ["t", "s", "v", "action", "reason", "tl_gt", "target_expert", "gap", "lead_o", "lead_v",
+             "target_model", "target_raw", "held", "speed_probs", "tl_probs", "yield_tta"]
+
+
+def long_row(env, plan, mp_, action):
+    """One row of --long_log, for the state the expert's plan `plan` (env.plan) and the agent's plan `mp_` (None:
+    the expert drives) are of, before `action` (what reaches the car, after --act_delay) is applied.
+
+    gap / lead_o: the plan's gap and what it is to (>= 0: a car of world.traffic, <= -2: a person or a rider, -1:
+    nothing). lead_v: that car's speed along the ego's heading, as corridor_gaps has it (None unless a car).
+    target_model / target_raw: the agent's target speed after / before the safety layers; held: which of the layers
+    (brake, red, yield) asked for less than the model at this step."""
+    from keisim.geometry import wrap
+    e, tr = env.world.ego, env.world.traffic
+    g, o = float(plan["gap"]), int(plan["lead_owner"])
+    lead_v = None
+    if 0 <= o < tr.n:
+        lead_v = round(float(tr.v[o] * math.cos(wrap(tr.yaw[o] - e.yaw))), 3)
+    row = [round(float(env.elapsed), 2), round(float(env.s_ego), 2), round(float(e.v), 4),
+           [round(float(x), 3) for x in action], plan["reason"], int(plan["tl_state"]),
+           round(float(plan["target_speed"]), 3), round(g, 2) if math.isfinite(g) else None, o, lead_v]
+    if mp_ is None:
+        return row + [None] * 6
+    held = mp_.get("held") or {}
+    probs = lambda k: [round(float(x), 3) for x in mp_[k]] if mp_.get(k) is not None else None
+    return row + [round(float(mp_["target_speed"]), 3),
+                  round(float(mp_.get("target_speed_raw", mp_["target_speed"])), 3),
+                  [int(bool(held.get(k))) for k in ("brake", "red", "yield")], probs("speed_probs"), probs("tl_probs"),
+                  round(float(mp_["yield_tta"]), 2) if mp_.get("yield_tta") is not None else None]
+
+
 def run_route(job):
     global _ENV
     (town, ep), args, idx = job
@@ -241,6 +274,9 @@ def run_route(job):
     cfg.expert_bike_visible = bool(args.get("bike_visible", False))
     cfg.expert_bike_sweep = bool(args.get("bike_sweep", False))
     cfg.expert_wait_back = float(args.get("expert_wait_back", 0.0))
+    cfg.expert_b_comf = float(args.get("expert_b_comf", 2.5))          # docs/longitudinal.md L2: all three off = as before
+    cfg.ctrl_jerk = tuple(args["ctrl_jerk"]) if args.get("ctrl_jerk") else None
+    cfg.ctrl_soft_stop = tuple(args["soft_stop"]) if args.get("soft_stop") else None
     cfg.traffic.ego_patience_s = float(args.get("ego_patience", 0.0))
     cfg.traffic.light_past_line = int(args.get("npc_past_line", 0)) >= 1
     cfg.traffic.past_line_light_only = int(args.get("npc_past_line", 0)) >= 2
@@ -295,6 +331,9 @@ def run_route(job):
                 from keipilot.agent import KeiPilotAgent
                 _AGENT = KeiPilotAgent(args["ckpt"], **safety)
         agent = _AGENT
+        if args["agent"] != "remote":     # --ctrl_jerk / --soft_stop: the agent's own controller, as the expert's
+            agent.follower.sc.jerk, agent.follower.sc.soft_stop = cfg.ctrl_jerk, cfg.ctrl_soft_stop
+            agent.speed_decode = args.get("speed_decode")       # --speed_decode (docs/longitudinal.md L4)
         if args["agent"] == "remote":
             agent.reset(f"{town}:{ep}")
         else:
@@ -333,6 +372,7 @@ def run_route(job):
     t0 = time.time()
     speeds = []
     log = []            # per-step decisions, saved around failures (runs/failures/)
+    long_rows = [] if args.get("long_log") else None     # --long_log: the longitudinal log's rows (long_row)
     # --expert_delay: the expert's decisions reach the car this many control steps late, standing in for a driving
     # model's late decisions (a FIFO). Mode "speed": its target speed (0 until the first arrives; the controller
     # follows it and the expert's path live, as it does a model's plan). Mode "action": the whole action, steering
@@ -378,6 +418,8 @@ def run_route(job):
             log.append((round(env.elapsed, 1), round(float(env.s_ego), 1), round(float(e.v), 2), plan["reason"],
                         int(plan["tl_state"]), None if mp_ is None else int(mp_["tl"]),
                         None if mp_ is None else round(float(mp_["target_speed"]), 2), round(float(plan["target_speed"]), 2)))
+            if long_rows is not None:
+                long_rows.append(long_row(env, plan, mp_, action))
             if video is not None:
                 plan = env.plan
                 paths = [(plan["path"], (80, 255, 80))]
@@ -502,6 +544,12 @@ def run_route(job):
             json.dump({"keys": ["t", "s", "v", "reason", "tl_gt", "tl_pred", "target_model", "target_expert"],
                        "rows": log, "stops": [[float(s), int(l)] for s, l in env.route.stops],
                        "s_start": float(env.route.s_start), "result": {k: v for k, v in m.items()}}, f)
+    if long_rows is not None:
+        os.makedirs(args["long_log"], exist_ok=True)
+        with open(os.path.join(args["long_log"], f"{town}_{ep}.json"), "w") as f:
+            json.dump({"keys": LONG_KEYS, "rows": long_rows, "stops": [[float(s), int(l)] for s, l in env.route.stops],
+                       "s_start": float(env.route.s_start), "result": {k: v for k, v in m.items()}, "dt": dt,
+                       "args": {k: v for k, v in args.items() if k not in ("video_dir", "fail_dir")}}, f)
     if (m["status"] != "success" or m["infractions"]) and args.get("fail_dir"):
         keys = ("t", "s", "v", "reason", "tl_gt", "tl_pred", "target_model", "target_expert")
         spans = [(i["t"] - 12.0, i["t"] + 3.0) for i in m["infractions"]]
@@ -939,15 +987,62 @@ def main():
     ap.add_argument("--expert_delay_mode", default="speed", choices=["speed", "action"],
                     help="--expert_delay: delay the expert's target speed (its path and the controller live, as for a "
                          "model) or its whole action, steering too (suffix _act)")
+    ap.add_argument("--expert_b_comf", type=float, default=None, metavar="B",
+                    help="the deceleration of the expert's stopping profiles, m/s^2 (EnvConfig.expert_b_comf; default "
+                         "2.5; docs/longitudinal.md L2, evaluation only); suffix _bc<B>")
+    ap.add_argument("--ctrl_jerk", type=float, nargs="+", default=None, metavar="X",
+                    help="a jerk limit in the speed controller of the expert and of --agent model / onnx: J_UP J_DN "
+                         "A_PASS [J_REL] - the wanted acceleration moves at most +J_UP / -J_DN m/s^3 while it is above "
+                         "-A_PASS m/s^2 (harder braking passes); with J_REL braking is let go at J_REL m/s^3 instead "
+                         "of J_UP (keisim/control.py SpeedController; default: none); suffix "
+                         "_jerk<J_UP>-<J_DN>-<A_PASS>[-<J_REL>]")
+    ap.add_argument("--soft_stop", type=float, nargs="*", default=None, metavar="X",
+                    help="a softer end of a stop in the same controllers: V_SOFT A_SOFT V_HOLD (no values: 1.0 1.0 0.3) - "
+                         "with a target of zero the car brakes at max(A_SOFT, 2 v) m/s^2 below V_SOFT m/s instead of "
+                         "max(4, 2 v), and the full brake that holds it comes below V_HOLD m/s (default: 4 m/s^2 down "
+                         "to 0.3 m/s); suffix _soft[<V_SOFT>-<A_SOFT>-<V_HOLD>]")
+    ap.add_argument("--speed_decode", default=None, metavar="mean|qNN",
+                    help="--agent model / onnx: how the target speed is read from the speed head's distribution, before "
+                         "the safety layers - mean (default: as before) or a quantile of it, q10 .. q50 (q30: the "
+                         "speed with 30 %% of the probability below; lower where the head is of two minds; a stop "
+                         "probability over 0.5 still reads as 0; keipilot/safety.py, docs/longitudinal.md L4); "
+                         "suffix _sd<qNN>")
     ap.add_argument("--signal_heads", default="large", choices=["large", "real", "none"],
                     help="KeiSim renderer: how the signal heads are drawn (none: not at all; the lights still work)")
     ap.add_argument("--step_log", default=None, metavar="DIR",
                     help="save every route's per-step log (t, s, v, reason, tl_gt, tl_pred, ...) to DIR/TOWN_EP.json")
+    ap.add_argument("--long_log", default=None, metavar="DIR",
+                    help="save every route's longitudinal log to DIR/TOWN_EP.json: per control step the action, the "
+                         "expert's plan, its gap and the lead car's speed, the agent's target before and after the "
+                         "safety layers and its speed distribution (LONG_KEYS; tools/long_report.py reads it). The "
+                         "driving and --step_log are as without it")
     ap.add_argument("--only", nargs="+", default=None, metavar="TOWN:EP",
                     help="only these routes of the suite (e.g. 1018:9400), for checks on picked routes; give --out")
     args = ap.parse_args()
     if args.expert_delay and args.agent != "expert":
         ap.error("--expert_delay is for --agent expert only")
+    if args.ctrl_jerk is not None and (len(args.ctrl_jerk) not in (3, 4) or min(args.ctrl_jerk) <= 0):
+        ap.error("--ctrl_jerk takes J_UP J_DN A_PASS [J_REL], all above zero")
+    if args.soft_stop is not None:
+        if len(args.soft_stop) not in (0, 3):
+            ap.error("--soft_stop takes no values or V_SOFT A_SOFT V_HOLD")
+        args.soft_stop = list(args.soft_stop) or [1.0, 1.0, 0.3]
+    if (args.ctrl_jerk or args.soft_stop) and args.agent == "remote":
+        ap.error("--ctrl_jerk and --soft_stop are for the expert and --agent model / onnx (a remote agent has its own "
+                 "controller)")
+    if args.expert_b_comf is not None and args.expert_b_comf <= 0:
+        ap.error("--expert_b_comf is above 0")
+    if args.speed_decode == "mean":
+        args.speed_decode = None
+    if args.speed_decode is not None:
+        from keipilot.safety import speed_decode_q
+        try:
+            speed_decode_q(args.speed_decode)
+        except ValueError as e:
+            ap.error(f"--speed_decode: {e}")
+        if args.agent not in ("model", "onnx"):
+            ap.error("--speed_decode is for --agent model / onnx (the expert has no speed head; a remote agent reads "
+                     "its own)")
     try:
         MapError.parse(args.map_error or None)
     except ValueError as ex:
@@ -1112,6 +1207,11 @@ def main():
         ("" if args.dart_out == suite_do else f"_do{args.dart_out:g}") + \
         ("" if int(args.cap_scale) == suite_cap else f"_cap{args.cap_scale}") + \
         (f"_wb{args.expert_wait_back:g}" if args.expert_wait_back else "") + \
+        (f"_bc{args.expert_b_comf:g}" if args.expert_b_comf is not None else "") + \
+        ("_jerk" + "-".join(f"{x:g}" for x in args.ctrl_jerk) if args.ctrl_jerk else "") + \
+        (("_soft" + ("" if args.soft_stop == [1.0, 1.0, 0.3] else "-".join(f"{x:g}" for x in args.soft_stop)))
+         if args.soft_stop else "") + \
+        (f"_sd{args.speed_decode}" if args.speed_decode else "") + \
         ("" if int(args.via_nav) == suite_nav else ("_nav" if args.via_nav else "_nonav")) + \
         ("" if args.nav_map == "town" else f"_nav{args.nav_map}") + ("_reroute" if args.reroute else "") + \
         (f"_me{map_error_tag(args.map_error)}" if map_error_tag(args.map_error) else "") + \
@@ -1176,7 +1276,12 @@ def main():
             if args.expert_delay else {}),
          **({"act_delay": args.act_delay} if args.act_delay else {}),
          **({"realtime": True} if args.realtime else {}),
-         **({"view": args.view} if args.view else {})}
+         **({"view": args.view} if args.view else {}),
+         **({"long_log": args.long_log} if args.long_log else {}),
+         **({"expert_b_comf": args.expert_b_comf} if args.expert_b_comf is not None else {}),
+         **({"ctrl_jerk": list(args.ctrl_jerk)} if args.ctrl_jerk else {}),
+         **({"soft_stop": list(args.soft_stop)} if args.soft_stop else {}),
+         **({"speed_decode": args.speed_decode} if args.speed_decode else {})}
     t0 = time.time()
     ctx = mp.get_context("spawn")
     with ctx.Pool(args.workers) as pool:

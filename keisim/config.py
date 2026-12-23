@@ -482,6 +482,16 @@ class EnvConfig:
     # corner hit a rider standing at the start of the exit road with 0.53 m beside the path (bigjunction 3004/9801).
     # Off: as before (the bicycle evaluations of PR #35).
     expert_bike_sweep: bool = False
+    # The longitudinal investigation (docs/longitudinal.md L2): smoother stops, for evaluation only. With these set
+    # the expert's labels are no longer the ones the models were trained on: never collect data with them.
+    # expert_b_comf: the deceleration of the stopping profiles inside Expert.plan (m/s^2). The class's Expert.B_COMF,
+    #   which target_for_speed and keipilot/data.py use, stays 2.5. 2.5: as before.
+    # ctrl_jerk: the jerk limit (j_up, j_dn, a_pass) or (j_up, j_dn, a_pass, j_rel) of the expert's SpeedController
+    #   (env.follower). None: as before.
+    # ctrl_soft_stop: its softer end of a stop (v_soft, a_soft, v_hold). None: as before.
+    expert_b_comf: float = 2.5
+    ctrl_jerk: tuple | None = None
+    ctrl_soft_stop: tuple | None = None
 
     @property
     def cameras(self):

@@ -215,6 +215,7 @@ class KeiEnv:
             # lighting from its own stream so the simulation is identical to the KeiSim-rendered episode
             light_rng = np.random.default_rng([0 if episode_seed is None else int(episode_seed), 7707])
             kv.new_episode(light_rng if self.cfg.weather == "random" else None)
+        self.follower.sc.jerk, self.follower.sc.soft_stop = self.cfg.ctrl_jerk, self.cfg.ctrl_soft_stop
         self.follower.reset()
         self.s_ego = self.route.s_start
         self.lat = 0.0

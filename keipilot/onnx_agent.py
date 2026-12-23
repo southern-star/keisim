@@ -98,6 +98,8 @@ def file_sha256(path):
 
 
 class OnnxAgent:
+    speed_decode = None     # evaluate.py --speed_decode: "q30", ... (keipilot.safety.apply_safety); None: the mean
+
     def __init__(self, onnx_path, brake_hold=False, red_hold=False, yield_hold=None, start_hold=False, threads=None,
                  providers=None):
         """Arguments as KeiPilotAgent's (onnx_path: a file of scripts/export_onnx.py). threads: ONNX Runtime's
@@ -240,7 +242,7 @@ class OnnxAgent:
         raw = self.infer(names, feeds, ms)
         t2 = time.perf_counter()
         p = self.decode(dict(zip(names, raw)), with_seg)
-        apply_safety(p, speed, dt, command, self.stand_m, self.hold, self.red_hold, self.yield_hold)
+        apply_safety(p, speed, dt, command, self.stand_m, self.hold, self.red_hold, self.yield_hold, self.speed_decode)
         action = self.follower(p["path"], p["target_speed"], speed, dt)
         if ms is not None:
             ms.update(pre=(t1 - t0) * 1e3, infer=(t2 - t1) * 1e3, post=(time.perf_counter() - t2) * 1e3)

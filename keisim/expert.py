@@ -635,6 +635,8 @@ class Expert:
 
     def plan(self, pose=None, s=None):
         env = self.env
+        # EnvConfig.expert_b_comf (docs/longitudinal.md L2): this plan's stopping profiles; the class's B_COMF stays
+        self.B_COMF = float(getattr(env.cfg, "expert_b_comf", Expert.B_COMF))
         w = env.world
         route = env.route
         ego = w.ego
