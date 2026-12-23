@@ -115,7 +115,8 @@ export function buildGraph(data) {
     speed: c.speed, pts: c.pts, yields: [], wait: c.wait ?? null }));
   g.conns.forEach((c, i) => {
     const conn = conns[i];
-    for (const [b, here, there] of c.yields || []) conn.yields.push({ b: conns[b], here, there });
+    for (const [b, here, there, inside] of c.yields || []) conn.yields.push({ b: conns[b], here, there, onlyInside: !!inside });
+    if (c.entry) conn.entryYields = c.entry.map(([b, here, there]) => ({ b: conns[b], here, there }));
     conn.from.next.push({ lane: conn.to, turn: conn.turn, conn });
     conn.to.pred.push(conn);
   });

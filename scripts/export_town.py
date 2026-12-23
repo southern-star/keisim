@@ -458,8 +458,8 @@ def lane_graph(town: Town):
     lanes the demo does not rebuild itself: the road and ramp lanes ({id, kind, road, from / to junction, index (0 =
     kerb lane), n (lanes of its direction), sib (siblings), width, speed, signal phase, 止まれ line (stop_sign), pts,
     links: [[lane, lo, hi, lo there, scale (null: siblings)]], ramps: junction and turn}), the junction connectors
-    ({from, to, junction, turn, speed, pts, yields: [[connector, s here, s there]], wait: Lane.wait_s}) and the lanes
-    trucks may use (Town.truck_lanes). Ids are positions in these lists. None for other towns."""
+    ({from, to, junction, turn, speed, pts, yields: [[connector, s here, s there]] (a fourth element 1: Lane.only_inside),
+    wait: Lane.wait_s, entry: as yields, Lane.entry_yields}) and the lanes trucks may use (Town.truck_lanes). Ids are positions in these lists. None for other towns."""
     if not (getattr(town, "scenic", None) or town.ramps or any(rd.spec.lanes > 1 for rd in town.roads)):
         return None
     own = [l for l in town.lanes if l.kind in ("road", "ramp", "pocket")]
@@ -486,7 +486,10 @@ def lane_graph(town: Town):
         d = {"from": lid[c.pred[0]], "to": lid[c.succ[0]], "junction": int(c.junction), "turn": c.turn,
              "speed": round(float(c.speed_limit), 4), "pts": r2(simplify(c.pts, LINE_EPS, False))}
         if c.yields:
-            d["yields"] = [[cid[b], round(float(h), 3), round(float(t), 3)] for b, h, t in c.yields]
+            d["yields"] = [[cid[b], round(float(h), 3), round(float(t), 3)] + ([1] if b in c.only_inside else [])
+                           for b, h, t in c.yields]
+            if c.entry_yields:
+                d["entry"] = [[cid[b], round(float(h), 3), round(float(t), 3)] for b, h, t in c.entry_yields]
             d["wait"] = round(float(c.wait_s), 3)
         out.append(d)
     g = {"lanes": lanes, "conns": out}
@@ -503,6 +506,8 @@ def real_town_fields(town: Town) -> dict:
         out["max_vehicle_dims"] = [round(float(v), 2) for v in town.max_vehicle_dims]
     if getattr(town, "mirrored_turn_yield", False):
         out["mirrored_turn_yield"] = True
+        if not town.cfg.side_left_waits:
+            out["side_left_waits"] = False
     osm = getattr(town, "osm", None)
     if osm:
         out["source"] = {"osm_bbox": [round(float(v), 6) for v in osm["bbox"]]} if osm.get("bbox") else {"osm": True}
