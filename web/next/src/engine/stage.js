@@ -59,7 +59,7 @@ export class Stage {
   /** A plain view (model cameras): linear HDR into a render target. */
   sensor(cam, target) {
     const keep = [F.uForwardFog.value, F.uAOOn.value]; F.uForwardFog.value = 1; F.uAOOn.value = 0; if (this.ssr) this.ssr.uSSR.value = 0; this.view(cam, target.width, target.height);
-    const { sun = 1, fog = 1, paved = [1, 1], wet = 1 } = this.sensorLight || {}, e = F.uSunE.value.clone(), d = F.uFog.value.x, w = F.uWet.value; F.uWet.value = Math.min(w, wet); F.uMaxL.value = this.sensorMax || 6000; F.uSunE.value.multiplyScalar(sun); F.uPaved.value.set(...paved); F.uFog.value.x = d * fog;
-    this.r.setRenderTarget(target); this.r.clear(); this.r.render(this.world.scene, cam); this.r.setRenderTarget(null); F.uMaxL.value = 6000; F.uSunE.value.copy(e); F.uPaved.value.set(1, 1); F.uFog.value.x = d; F.uWet.value = w; [F.uForwardFog.value, F.uAOOn.value] = keep; if (this.ssr) this.ssr.uSSR.value = this.ssrOn === false ? 0 : 1;
+    const { sun = 1, fog = 1, paved = [1, 1], wet = 1, lamp = 1 } = this.sensorLight || {}, lit = F.uLampC.value.map((c) => c.clone()), e = F.uSunE.value.clone(), d = F.uFog.value.x, w = F.uWet.value; F.uWet.value = Math.min(w, wet); F.uMaxL.value = this.sensorMax || 6000; F.uSunE.value.multiplyScalar(sun); F.uPaved.value.set(...paved); F.uFog.value.x = d * fog; F.uLampC.value.forEach((c) => c.multiplyScalar(lamp));
+    this.r.setRenderTarget(target); this.r.clear(); this.r.render(this.world.scene, cam); this.r.setRenderTarget(null); F.uMaxL.value = 6000; F.uSunE.value.copy(e); F.uPaved.value.set(1, 1); F.uFog.value.x = d; F.uWet.value = w; F.uLampC.value.forEach((c, i) => c.copy(lit[i])); [F.uForwardFog.value, F.uAOOn.value] = keep; if (this.ssr) this.ssr.uSSR.value = this.ssrOn === false ? 0 : 1;
   }
 }

@@ -192,7 +192,7 @@ function wideLanes(lanes) {
  */
 export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesPerKm = 0, parked: parkedPerKm = 0,
   sweep = true, axles = true, boxFix = true, bikeDefer = true, peds: pedsOn = true, walkerCount, scramble = true, inRoad = true, crossRate = undefined,
-  people: ownPeople = null } = {}) {
+  people: ownPeople = null, egoReach = 1.9 } = {}) {
   let st = seed >>> 0 || 1;
   const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296);
   const junctions = new Map(data.junctions.map((j) => [j.id, j]));
@@ -619,6 +619,8 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
    *  waits for this one (its leader at the last step): the two would wait for each other. With axles the box sits as
    *  the bodies do (axlesPose), and the cars beside the body count too, not only those ahead of its centre (keisim
    *  suburban 2008/9851: a truck turning right cut in on a car standing beside it).
+   *  egoReach (option): how far from the path the ego's centre still counts, instead of 1.9 m (wide one-way streets, where
+   *  the ego keeps further to the left than the cars, whose line is the middle: they drove past it and into its side).
    *  Returns { gap, vl, who (the leader: a car's id, -1 the ego, null none), swept (found by the body test) }. */
   function leader(c, ego) {
     let gap = Infinity, vl = 0, who = null, swept = false;
@@ -643,8 +645,9 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
       for (const o of others) {
         if (Math.abs(o.xy[0] - p[0]) > 2.6 + (o.ends ? o.L / 2 : 0) || Math.abs(o.xy[1] - p[1]) > 2.6 + (o.ends ? o.L / 2 : 0)) continue;
         let g = Infinity;
-        if (Math.hypot(o.xy[0] - p[0], o.xy[1] - p[1]) < 1.9) g = a - c.L / 2 - o.L / 2;
-        else if (o.ends && o.ends.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 1.9)) g = a - c.L / 2 - o.W / 2;
+        const reach = o.id === -1 ? egoReach : 1.9;
+        if (Math.hypot(o.xy[0] - p[0], o.xy[1] - p[1]) < reach) g = a - c.L / 2 - o.L / 2;
+        else if (o.ends && o.ends.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < reach)) g = a - c.L / 2 - o.W / 2;
         if (g < Infinity) o.seen = true;
         if (g < gap) {
           gap = g;
