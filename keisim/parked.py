@@ -74,6 +74,8 @@ PK_CONVOY_GAP = 12.0        # m: ... when no further behind it than this (bumper
 PK_CONVOY_ROOM = 2.0        # m: has room for them all to pull back in (PK_EXIT, then a car's length and this per car)
 PK_GIVE_ROOM = 6.0         # m: an oncoming car giving way to a car out round parked cars stops this far short of
                             # the passing stretch (room for it to pull back in)
+PK_GIVE_REACH = 40.0        # m: ... they do so from this far before the stretch on
+PK_GIVE_MIN = 2.0           # s: an ego that stood too long gives way at least this long (TrafficConfig.ego_patience_s)
 PARKED_OWNER = 2_000_000    # owner ids of their circles (corridor_gaps): this + the parked car's index
 DART_TRIGGER = (10.0, 16.0)  # m: a hidden child runs out when the ego's front bumper is this far before their line
 DART_SPEED = (2.2, 3.0)     # m/s: running

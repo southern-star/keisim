@@ -123,6 +123,34 @@ class StandPert:
         return a, False
 
 
+class ParkedStand(StandPert):
+    """--stand_parked: behind that share of the parked cars the expert is about to pass (Expert.parked_scan: set off to
+    pass them), the car brakes to a stand with its front bumper `near` m before them, stands for --stand_hold s and is
+    then handed back. The expert waits behind parked cars for the oncoming lane, but moves off the moment it is clear:
+    a car standing behind them was nearly always waiting (round 17's sets: 360 frames against 71), and mc22p stood
+    there for good, nobody coming (docs/roadmap.md 2r). These frames carry the expert's "go" and its way out."""
+
+    def __init__(self, env, rng, p, hold, near=(2.5, 12.0), brake=3.0):
+        self.rng, self.p, self.hold, self.near, self.brake = rng, p, hold, near, brake
+        self.want = {}                                      # group -> where to stand behind it (m; None: not there)
+        self.at = []
+        self.on = self.tail = False
+        self.left = 0.0
+
+    def __call__(self, env, a, dt):
+        e, plan = env.world.ego, env.plan
+        if not (self.on or self.tail):
+            o = min((o for o in env.expert.last_parked or () if o["ahead"] > 0.0), key=lambda o: o["ahead"], default=None)
+            if o is not None and o["go"] and plan["target_speed"] > 2.0:
+                if o["g"] not in self.want:
+                    self.want[o["g"]] = float(self.rng.uniform(*self.near)) if self.rng.random() < self.p else None
+                d = self.want[o["g"]]
+                if d is not None and o["ahead"] - e.v ** 2 / (2 * self.brake) <= d:
+                    self.want[o["g"]] = None
+                    self.on, self.left = True, float(self.rng.uniform(*self.hold))
+        return super().__call__(env, a, dt)
+
+
 def random_offset(rng, virtual_prob):
     """Virtual camera displacement (lateral m, yaw rad, pitch) or None."""
     if rng.random() < virtual_prob:
@@ -246,6 +274,30 @@ def parked_near(env, plan, ahead):
     return False
 
 
+def parked_kind(env, plan):
+    """What a frame by parked cars shows, for the report: pk_wait / pk_go, the car stands (< 0.3 m/s) behind parked
+    cars and the expert waits there / drives on; pk_give, the expert slows or stands for an oncoming car that is out round
+    parked cars on its side (Expert.parked_rules: reason parked, their passing stretch within 40 m); pk_narrow, on the way out round them (16-3 m before) in an alley (a lane under 2.9 m); None: none."""
+    from keisim.parked import PK_GIVE_REACH
+    v = env.world.ego.v
+    o = min((o for o in env.expert.last_parked or () if o["ahead"] > 0.0), key=lambda o: o["ahead"], default=None)
+    if o is not None and o["ahead"] < 13.0 and v < 0.3:
+        if plan["target_speed"] <= 0.5 and not o["go"]:
+            return "pk_wait"
+        return "pk_go" if o["go"] and plan["target_speed"] > 2.0 else None
+    active = set(env.world.traffic.pk_go.values())
+    if active and plan["reason"] == "parked" and (o is None or o["go"]):
+        r, front = env.route, env.s_ego + env.world.ego.LENGTH / 2
+        for k in range(r.lane_index_at(env.s_ego), r.lane_index_at(env.s_ego + 45.0) + 1):
+            for g in env.world.parked.opp_groups.get(r.lanes[k], ()):
+                d = float(r.offsets[k] - r.s0[k]) + env.world.parked.groups[g]["opp_zone"][0] - front
+                if g in active and 0.0 < d < PK_GIVE_REACH and plan["target_speed"] < math.sqrt(2.0 * 2.5 * d):
+                    return "pk_give"
+    if o is not None and o["go"] and 3.0 < o["ahead"] < 16.0 and o["lane"].width < 2.9:
+        return "pk_narrow"
+    return None
+
+
 def priority_near(env, ahead):
     """--focus_priority: the ego's front is within `ahead` m before a priority crossing without lights on its route
     (a 3+-arm junction that is not signalised: TownConfig.unsignalized, Sapporo), or in it."""
@@ -305,11 +357,13 @@ def osm_spec(spec):
 
 # per-worker counts (stats_wNN.json, saved with every shard so a resumed run keeps them): every recording step
 # (steps_*) and the kept frames
+PK_KINDS = ("pk_wait", "pk_go", "pk_give", "pk_narrow")         # parked_kind
 STAT_KEYS = ("steps", "steps_focus", "steps_lead_edge", "frames", "focus", "lead_edge", "lead_edge_vehicle",
              "lead_edge_tl_none", "lead_edge_tl_none_red", "steps_freeze", "freeze", "freezes", "stand_perts",
              "stand_pert", "steps_ramp", "ramp", "ramp_early_dropped",
              "scene", "crosswalk", "crosswalk_near", "bicycle", "bicycle_near", "parked", "parked_near",
-             "priority_near", "left_empty_dropped", "arrow", "nav_episodes", "nav_map_episodes", "nav_no_route", "nav_arrived", "goal")
+             "priority_near", "left_empty_dropped", "arrow", "nav_episodes", "nav_map_episodes", "nav_no_route", "nav_arrived", "goal",
+             "stand_parked", "plain_dropped") + tuple(k + s for k in PK_KINDS for s in ("", "_moments"))
 FREEZE_REASONS = ("curve", "cruise")    # --freeze_reasons: the expert drives on along the road, no one to wait for
 
 
@@ -502,6 +556,8 @@ def worker(wid, args, quota, out_dir, counter):
         beta_t = 0.0
         frozen_t = 0.0                                      # --freeze_takeover: s the model has stood against the expert
         stand_pert = StandPert(env, rng, args.stand_pert, args.stand_hold) if args.stand_pert > 0 else None
+        stand_pk = ParkedStand(env, rng, args.stand_parked, args.stand_hold) if args.stand_parked > 0 else None
+        pk_was = None
         if agent is not None:
             agent.reset()
         done = False
@@ -550,6 +606,11 @@ def worker(wid, args, quota, out_dir, counter):
                 was = stand_pert.on
                 a, standing = stand_pert(env, a, dt)
                 stats["stand_perts"] += int(stand_pert.on and not was)
+            if stand_pk is not None:
+                was = stand_pk.on
+                a, on_pk = stand_pk(env, a, dt)
+                standing = standing or on_pk
+                stats["stand_parked"] += int(stand_pk.on and not was)
             if env._step % args.every == 0:
                 plan = env.plan
                 stopped = env.world.ego.v < 0.2 and plan["target_speed"] == 0.0
@@ -568,6 +629,12 @@ def worker(wid, args, quota, out_dir, counter):
                         (v_model is not None and abs(v_model - plan["target_speed"]) > args.focus_disagree) or edge \
                         or (args.focus_ramp and near_ramp) or cw_near or bk_near or pk_near or pr_near or ar_near
                     keep = keep and (focus or standing or rng.random() < args.focus_yield)
+                if args.parked_plain_keep < 1.0 and keep and not standing and \
+                        parked_kind(env, plan) is None and plan["reason"] != "pedestrian" and \
+                        not (v_model is not None and abs(v_model - plan["target_speed"]) > args.focus_disagree) and \
+                        rng.random() >= args.parked_plain_keep:
+                    keep = False
+                    stats["plain_dropped"] += 1
                 if args.left_empty_keep < 1.0 and keep and left_empty(env, plan) and rng.random() >= args.left_empty_keep:
                     keep = False
                     stats["left_empty_dropped"] += 1
@@ -592,6 +659,12 @@ def worker(wid, args, quota, out_dir, counter):
                     stats["bicycle_near"] += int(bk_near if args.focus_bicycle > 0 else
                                                  env.world.bikes is not None and bicycle_near(env, plan, BK_FOCUS_AHEAD))
                     stats["parked"] += int(plan["reason"] == "parked")
+                    if env.world.parked is not None:
+                        pk_kind = parked_kind(env, plan)
+                        if pk_kind:
+                            stats[pk_kind] += 1
+                            stats[pk_kind + "_moments"] += int(pk_kind != pk_was)
+                        pk_was = pk_kind
                     stats["priority_near"] += int(pr_near)
                     stats["arrow"] += int(bool(plan.get("arrow", False)))
                     stats["goal"] += int(plan["reason"] == "goal")
@@ -674,6 +747,10 @@ def report(out_dir):
         print(f"parked cars: {tot['parked']} frames ({tot['parked'] / fr:.1%}) with the expert's reason parked, "
               f"{tot['parked_near']} ({tot['parked_near'] / fr:.1%}) by parked cars or a child running out "
               f"(parked_near: within --focus_parked m, {PK_FOCUS_AHEAD:g} m without it)")
+        print("  " + "; ".join(f"{what} {tot.get(k, 0)} frames, {tot.get(k + '_moments', 0)} moments" for k, what in (
+            ("pk_wait", "standing behind them and waiting"), ("pk_go", "standing and to go"),
+            ("pk_give", "slowing for an oncoming car out round its own"), ("pk_narrow", "moving out in an alley")))
+              + f"; stands made (--stand_parked) {tot.get('stand_parked', 0)}")
     if tot.get("priority_near"):
         print(f"priority crossings: {tot['priority_near']} frames ({tot['priority_near'] / fr:.1%}) before or in a "
               f"crossing without lights (--focus_priority)")
@@ -727,10 +804,13 @@ def parse_args(argv=None):
     ap.add_argument("--stand_pert", type=float, default=0.0,
                     help="share of the priority junctions where the car is made to stand a while although the expert "
                          "drives on (StandPert; 0: off)")
-    ap.add_argument("--stand_hold", type=float, nargs=2, default=[1.0, 4.0], help="--stand_pert: s standing (range)")
+    ap.add_argument("--stand_parked", type=float, default=0.0,
+                    help="share of the parked cars the expert is about to pass where the car is made to stand a while "
+                         "behind them (ParkedStand; 0: off)")
+    ap.add_argument("--stand_hold", type=float, nargs=2, default=[1.0, 4.0], help="--stand_pert, --stand_parked: s standing (range)")
     ap.add_argument("--ego_patience", type=float, default=0.0,
                     help="s the ego may stand before the NPCs that give way to it stop waiting for it "
-                         "(TrafficConfig.ego_patience_s; 0: they wait for ever)")
+                         "(TrafficConfig.ego_patience_s; 0: they wait for ever), at parked cars too")
     ap.add_argument("--npc_past_line", type=int, default=0, choices=[0, 1, 2],
                     help="1: NPCs standing a little past their stop line still obey its light "
                          "(TrafficConfig.light_past_line); 2: and only its light (past_line_light_only)")
@@ -828,6 +908,10 @@ def parse_args(argv=None):
     ap.add_argument("--via_left", type=float, default=0.0,
                     help="share of the episodes whose route starts before a left turn that gives way at a crossing "
                          "without lights (route.give_way_left_route)")
+    ap.add_argument("--parked_plain_keep", type=float, default=1.0,
+                    help="keep only this fraction of the frames (left after --focus_yield) that show none of "
+                         "parked_kind's four (waiting, to go, giving way, moving out in an alley), no pedestrian to "
+                         "slow for and no speed the driving model gets wrong (--focus_disagree)")
     ap.add_argument("--left_empty_keep", type=float, default=1.0,
                     help="keep only this fraction of the frames before and in a left turn that gives way while nobody "
                          "is due within 5 s (left_empty)")
@@ -937,11 +1021,13 @@ def main():
                **({"focus_priority": args.focus_priority} if args.focus_priority > 0 else {}),
                **({"via_right": args.via_right} if args.via_right > 0 else {}),
                **({"via_left": args.via_left} if args.via_left > 0 else {}),
+               **({"parked_plain_keep": args.parked_plain_keep} if args.parked_plain_keep < 1 else {}),
                **({"left_empty_keep": args.left_empty_keep} if args.left_empty_keep < 1 else {}),
                **({"near_route": args.near_route, "vehicle_spacing": args.vehicle_spacing} if args.near_route > 0 else {}),
                **({"focus_arrow": args.focus_arrow} if args.focus_arrow > 0 else {}),
                **({"freeze_reasons": args.freeze_reasons} if args.freeze_takeover > 0 else {}),
                **({"stand_pert": args.stand_pert, "stand_hold": args.stand_hold} if args.stand_pert > 0 else {}),
+               **({"stand_parked": args.stand_parked, "stand_hold": args.stand_hold} if args.stand_parked > 0 else {}),
                **({"via_ramp": args.via_ramp} if args.via_ramp > 0 else {}),
                **({"focus_ramp": 1} if args.focus_ramp else {}),
                **({"ramp_early_drop": 1} if args.ramp_early_drop else {}),

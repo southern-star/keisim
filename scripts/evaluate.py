@@ -866,7 +866,7 @@ def main():
                     help="camera rig (keisim CAMERA_RIGS); default: the model's (front for the expert)")
     ap.add_argument("--ego_patience", type=float, default=0.0,
                     help="s the ego may stand before the NPCs that give way to it stop waiting for it "
-                         "(TrafficConfig.ego_patience_s; 0: they wait for ever); suffix _pat<S>")
+                         "(TrafficConfig.ego_patience_s; 0: they wait for ever), at parked cars too; suffix _pat<S>")
     ap.add_argument("--npc_past_line", type=int, nargs="?", const=1, default=None, choices=[0, 1, 2],
                     help="1: NPCs standing a little past their stop line still obey its light "
                          "(TrafficConfig.light_past_line); 2: and only its light (past_line_light_only; the _bk8 "

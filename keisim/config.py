@@ -180,6 +180,8 @@ class TrafficConfig:
     # this long before the crossing (s; 0: it waits as long as the ego stands). Without it, an NPC at its 止まれ waits
     # for a standing ego for ever, and a model that cannot tell a standing car from a coming one waits for the NPC:
     # neither goes (about three quarters of mc5b's long stands in Sapporo). Drivers go when the other car stays put.
+    # The same with parked cars (parked > 0): the cars coming the other way stop waiting for an ego that was to pass
+    # parked cars on its side but stands behind them this long (Traffic._parked_give); then it is the ego that waits.
     ego_patience_s: float = 0.0
     # An NPC standing or creeping (< 1 m/s) up to NPC_OVER m past its stop line still obeys the light there (and the
     # box rule). Without it, one that had stopped with its front a little over the line at green (in a queue, or
