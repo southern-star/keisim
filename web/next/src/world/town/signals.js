@@ -19,8 +19,8 @@ export function arrowOn(J, phase, t) {
 }
 
 export class Signals {
-  /** reach: m from a car at the stop line to the light it looks at, over the junction. */
-  constructor(world, data, material, org, ground, reach = 35) { this.reach = reach;
+  /** reach: m from a car at the stop line to the light it looks at, over the junction. green: how bright the green lamp is for KeiPilot. */
+  constructor(world, data, material, org, ground, reach = 35, green = 0.30) { this.reach = reach;
     const box = (g) => { const b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]; for (let i = 0; i < g.p.length; i++) { b[i % 3] = Math.min(b[i % 3], g.p[i]); b[3 + i % 3] = Math.max(b[3 + i % 3], g.p[i]); } g.box = b; return g; }, add = (K, o) => mesh(world, box(K.take()), material, o), J = new Map(data.junctions.map((j) => [j.id, j]));
     this.heads = []; const K = new Kit();
     for (const s of data.signals) {
@@ -30,9 +30,9 @@ export class Signals {
         for (let i = 0; i < 3; i++) { const cx = (i - 1) * 0.39, n = 12; Q.mat(M.plastic, LAMPS[i][1].map((c) => 0.016 + 0.03 * c), 0.5); Q.poly(ring(cx, 0.148, 0.070, 24, q)); Q.mat(M.metal, [0.50, 0.50, 0.48], 0.6, 0, 0.7, 0); for (let j = 0; j < n; j++) { const a = Math.PI * (-0.08 + 1.16 * j / n), b = Math.PI * (-0.08 + 1.16 * (j + 1) / n), p = (t, z) => [q(cx + 0.165 * Math.cos(t)), q(0.165 * Math.sin(t)), q(z)], d = (t) => 0.07 + 0.20 * Math.max(0.25, Math.sin(t)); Q.poly([p(b, 0.065), p(a, 0.065), p(a, d(a)), p(b, d(b))]); } }
         // the right arrow: a box of its own under the red lamp
         if (s.arrow) { Q.mat(M.metal, [0.56, 0.56, 0.54], 0.6, 0, 0.7, 0); Q.box(q(0.19), q(0.61), q(-0.64), q(-0.24), q(-0.10), q(0.06), 'fblrtd'); Q.mat(M.plastic, [0.03, 0.03, 0.032], 0.4); Q.box(q(0.21), q(0.59), q(-0.62), q(-0.26), q(0.06), q(0.065), 'f'); } };
-      const lamps = (k, gain) => LAMPS.map(([, col], i) => { const Q = new Kit(); Q.at(hx, s.z, hz, rot).mat(M.lamp, col, 0.5, gain); Q.poly(ring((i - 1) * 0.39, 0.148, 0.074, 24, (x) => x * k)); return add(Q, { shadow: false }); });
+      const lamps = (k, gain, first = gain) => LAMPS.map(([, col], i) => { const Q = new Kit(); Q.at(hx, s.z, hz, rot).mat(M.lamp, col, 0.5, i ? gain : first); Q.poly(ring((i - 1) * 0.39, 0.148, 0.074, 24, (x) => x * k)); return add(Q, { shadow: false }); });
       const turn = (k, gain) => { if (!s.arrow) return []; const Q = new Kit(), e = (x, y) => [k * (0.40 + x), k * (-0.44 + y), 0.074 * k]; Q.at(hx, s.z, hz, rot).mat(M.lamp, LAMPS[0][1], 0.5, gain); Q.poly([e(-0.13, -0.033), e(0.02, -0.033), e(0.02, 0.033), e(-0.13, 0.033)]); Q.poly([e(0.015, -0.105), e(0.135, 0), e(0.015, 0.105)]); return [add(Q, { shadow: false })]; };
-      const small = new Kit(), big = new Kit(); head(small, 1); head(big, 2.2); this.heads.push({ s, J: J.get(s.junction), real: [add(small, { maxCascade: 2 }), ...lamps(1, 0.42), ...turn(1, 0.42)], eyes: [add(big, { shadow: false }), ...lamps(2.2, 0.30), ...turn(2.2, 0.30)] });
+      const small = new Kit(), big = new Kit(); head(small, 1); head(big, 2.2); this.heads.push({ s, J: J.get(s.junction), real: [add(small, { maxCascade: 2 }), ...lamps(1, 0.42), ...turn(1, 0.42)], eyes: [add(big, { shadow: false }), ...lamps(2.2, 0.30, green), ...turn(2.2, 0.30)] });
     }
     if (data.signals.length) add(K, { maxCascade: 2 }); this.view(false);
   }
