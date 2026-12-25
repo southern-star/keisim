@@ -6,7 +6,8 @@ import { makeMaterial } from '../../engine/core.js';
 
 export { CAFE, CURTAIN, FINS, GALLERY, JEWEL, LANTERN, LOBBY, MODE, PUNCHED, RIBBON, SLOTS } from './kinds.js';
 
-export const facadeMaterial = (X) => makeMaterial({
+/** day: blinds that catch the light of the sky. */
+export const facadeMaterial = (X, { day = false } = {}) => makeMaterial({
   name: 'facade', shadowSide: THREE.DoubleSide, uniforms: { tTA: { value: X.a }, tTN: { value: X.n } }, sunTaps: 7,
   vertPars: 'in vec4 aA, aB; out vec4 vA, vB;', vertWorld: 'vA = aA; vB = aB;',
   fragPars: /* glsl */`in vec4 vA, vB; uniform mediump sampler2DArray tTA, tTN;
@@ -65,7 +66,7 @@ export const facadeMaterial = (X) => makeMaterial({
     }`,
   frag: /* glsl */`
     int m = int(vA.w * 255. + .5); vec3 tint = vA.rgb * vA.rgb; float seed = vB.x * 255., dist = distance(uCam, vW); vec2 uv = vUv; vec3 T = normalize(vec3(N.z, 0., -N.x)), B = cross(N, T), V = normalize(uCam - vW), rd = -vec3(dot(V, T), dot(V, B), dot(V, N)); rd.z = -rd.z; rd.z = abs(rd.z);
-    float pw = max(length(vec2(dFdx(uv.x), dFdy(uv.x))), length(vec2(dFdx(uv.y), dFdy(uv.y)))); vec3 tn = vec3(0., 0., 1.); bool glass = false; vec3 inside = vec3(0.);
+    float pw = max(length(vec2(dFdx(uv.x), dFdy(uv.x))), length(vec2(dFdx(uv.y), dFdy(uv.y)))); vec3 tn = vec3(0., 0., 1.); bool glass = false; vec3 inside = vec3(0.);${day ? ' float blind = 0.;' : ''}
     if (m >= 8) { vec3 sz = vec3(vB.z * 25.5, vB.y * 6., m == 12 ? 4.5 : 6.5), h = hash32(vec2(seed, 3.)); inside = shop(uv, rd, sz, m, h, pw) * vB.w * 2.; glass = true; }
     else {
       float fh = vB.y * 6., bay = vB.z * 6., lit = vB.w; vec2 fl = vec2(floor(uv.x / bay), floor(uv.y / fh)), p = uv - fl * vec2(bay, fh); vec4 a = texture(tTA, vec3(uv * .59, 4.)), n = texture(tTN, vec3(uv * .59, 4.)); float grain = fbm(uv * vec2(1.4, .5) + seed), streak = fbm(vec2(uv.x * 5. + seed, uv.y * .15));
@@ -87,7 +88,7 @@ export const facadeMaterial = (X) => makeMaterial({
           // curtain walls and strips have mullions; a room takes several bays
           float mull = m == 0 ? line(min(abs(q.x - .035), abs(bay - .035 - q.x)), .02, pw) : m == 1 ? line(min(q.x, bay - q.x), .03, pw) : m == 2 || m == 5 ? max(line(q.x - lo.x, .05, pw), max(line(hi.x - q.x, .05, pw), line(q.x - .5 * (lo.x + hi.x), .025, pw))) : line(min(q.x, bay - q.x), .03, pw); mull = max(mull, max(line(q.y - lo.y, .04, pw), line(hi.y - q.y, .04, pw)));
           float per = m == 2 || m == 5 ? 1. : 1. + floor(3. * hash12(vec2(seed, 5.))); float ri = floor(fl.x / per); vec3 h = hash32(vec2(ri + seed * 1.7, fl.y * 3.1 + seed)), hf = hash32(vec2(fl.y, seed + 40.)); vec3 sz = vec3(bay * per, fh - .45, 5. + 3. * h.y); vec2 rp = vec2(uv.x + q.x - p.x - ri * per * bay, max(q.y - .05, .01)); rp.x = clamp(rp.x, .01, sz.x - .01); bool on = mix(h.z, hf.x, .6) < lit * .8 + .1 * (lit - .5) && lit > .02;
-          vec3 hh = vec3(hf.y > .35 ? step(.5, hf.z) * .4 + .3 * hf.z + .3 : h.x, hf.z, h.y); vec3 r = room(rp, rd, sz, hh, pw); float bl = hash12(vec2(ri * 7. + fl.y, seed + 9.)), drop = bl < .35 ? hi.y - lo.y : bl < .7 ? (hi.y - lo.y) * (bl - .35) * 1.6 : 0.; if (hi.y - q.y < drop) r = (hh.x > .55 ? COOL : SOFT) * (.018 + .016 * h.y) * (.85 + .15 * mix(step(.25, fract(q.y / .05)), .8, smoothstep(.01, .05, pw)));
+          vec3 hh = vec3(hf.y > .35 ? step(.5, hf.z) * .4 + .3 * hf.z + .3 : h.x, hf.z, h.y); vec3 r = room(rp, rd, sz, hh, pw); float bl = hash12(vec2(ri * 7. + fl.y, seed + 9.)), drop = bl < .35 ? hi.y - lo.y : bl < .7 ? (hi.y - lo.y) * (bl - .35) * 1.6 : 0.; if (hi.y - q.y < drop) r = (hh.x > .55 ? COOL : SOFT) * (.018 + .016 * h.y) * (.85 + .15 * mix(step(.25, fract(q.y / .05)), .8, smoothstep(.01, .05, pw)));${day ? ' blind = step(hi.y - q.y, drop) * (.55 + .45 * h.x) * (.8 + .2 * mix(step(.25, fract(q.y / .05)), .8, smoothstep(.01, .05, pw)));' : ''}
           inside = r * (on ? 1. : .015) * (1. - mull); glass = mull < .5; if (!glass) { wall = m == 0 ? vec3(.10, .10, .105) : vec3(.05); rough = .4; inside = vec3(0.); }
         } else if (open) { bool side = qx.x <= lo.x || qx.x >= hi.x; shade = side ? .55 : q.y > hi.y ? .30 : .80; }
         else if (m == 0) { wall = mix(vec3(.05, .055, .06), tint, .35); float j = max(line(p.x, .02, pw), line(p.y - .72, .015, pw)); wall *= 1. - .5 * j; rough = .10; s.coat = 1.; s.coatRough = .03; }
@@ -96,6 +97,6 @@ export const facadeMaterial = (X) => makeMaterial({
         s.albedo = wall * shade; s.rough = rough; s.f0 = .045; s.ao = mix(1., shade, .5); if (!glass && m != 0) tn = normalize(vec3((n.xy * 2. - 1.) * .35, 1.));
       }
     }
-    if (glass) { vec2 wob = vec2(vnoise(vW.xz * .9 + vW.y) - .5, vnoise(vW.xz * 1.1 + vW.y * .9 + 7.) - .5) * .014; tn = normalize(vec3(wob, 1.)); s.albedo = vec3(.012); s.rough = .02; s.f0 = .06; s.metal = 0.; s.ao = 1.; float fr = .06 + .94 * pow(1. - clamp(rd.z, 0., 1.), 5.); s.emissive += inside * (1. - fr); }
+    if (glass) { vec2 wob = vec2(vnoise(vW.xz * .9 + vW.y) - .5, vnoise(vW.xz * 1.1 + vW.y * .9 + 7.) - .5) * .014; tn = normalize(vec3(wob, 1.)); s.albedo = vec3(.012)${day ? ' + vec3(.40, .39, .36) * blind' : ''}; s.rough = .02; s.f0 = .06; s.metal = 0.; s.ao = 1.; float fr = .06 + .94 * pow(1. - clamp(rd.z, 0., 1.), 5.); s.emissive += inside * (1. - fr); }
     s.N = normalize(T * tn.x + B * tn.y + N * tn.z);`,
 });

@@ -23,9 +23,9 @@ export function ears(p) {
 }
 
 const WALLS = [[0.42, 0.40, 0.36], [0.30, 0.29, 0.27], [0.55, 0.53, 0.49], [0.36, 0.30, 0.25], [0.24, 0.25, 0.27], [0.48, 0.44, 0.37], [0.60, 0.60, 0.58], [0.20, 0.17, 0.15]];
-/** The plain parts of a house: walls that do not look at a street, what rises over them, the roofs. skip(side): built elsewhere. */
+/** The plain parts of a house: walls that do not look at a street, what rises over them, the roofs. skip(side): built elsewhere. b.paint, b.clad: its colour and material, if known. */
 export function body(K, b, P3, base, skip = () => false) {
-  const r = rng(b.id * 131 + 7), tint = b.tint = WALLS[Math.floor(r() * WALLS.length)], seed = r(), q = r(), m = b.skin = q < 0.45 ? M.tile : q < 0.78 ? M.paint : M.concrete, wall = (a, c, lo, hi, dim = 1) => { const [x, z] = P3(...a), L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 0.05 || hi - lo < 0.1) return; const nx = (c[1] - a[1]) / L, ny = -(c[0] - a[0]) / L; K.at(x, 0, z, frontRot(nx, ny)).mat(m, tint.map((t) => t * dim), seed, 0, 0.3, 0.3); K.poly([[0, lo, 0], [L, lo, 0], [L, hi, 0], [0, hi, 0]], [[0, lo], [L, lo], [L, hi], [0, hi]]); };
+  const r = rng(b.id * 131 + 7), own = WALLS[Math.floor(r() * WALLS.length)], tint = b.tint = b.paint || own, seed = r(), q = r(), m = b.skin = b.clad || (q < 0.45 ? M.tile : q < 0.78 ? M.paint : M.concrete), wall = (a, c, lo, hi, dim = 1) => { const [x, z] = P3(...a), L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 0.05 || hi - lo < 0.1) return; const nx = (c[1] - a[1]) / L, ny = -(c[0] - a[0]) / L; K.at(x, 0, z, frontRot(nx, ny)).mat(m, tint.map((t) => t * dim), seed, 0, 0.3, 0.3); K.poly([[0, lo, 0], [L, lo, 0], [L, hi, 0], [0, hi, 0]], [[0, lo], [L, lo], [L, hi], [0, hi]]); };
   for (const s of b.sides) if (!skip(s)) { const lo = s.other > 2 ? Math.max(base, Math.min(s.other - 0.3, s.h)) : base; wall(s.a, s.c, lo, s.h, 0.8); }
   const lid = (p, z) => { K.at(0, 0, 0, 0).mat(M.concrete, [0.34, 0.34, 0.33], seed); for (const t of ears(p)) K.poly(t.map((i) => { const [x, y] = P3(...p[i]); return [x, z, y]; })); };
   const least = Math.min(...b.sides.map((s) => s.h), b.h); lid(b.ring, Math.max(2.5, Math.min(least, ...b.roofs.map((q) => q.z)) - 0.06));

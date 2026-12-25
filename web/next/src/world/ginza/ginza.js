@@ -27,7 +27,7 @@ export function own(build, all, data) {
   // what leads out of the quarter only is no way on, nor is a street that ends in one
   for (let n = -1; n !== alive.size;) { n = alive.size; for (const L of [...alive]) if (!L.next.some((o) => alive.has(o.lane))) alive.delete(L); }
   own2.forEach((L) => { if (L.next.some((o) => alive.has(o.lane))) L.next = L.next.filter((o) => alive.has(o.lane)); });
-  const twin = new Map(own2.graph.conns.map((c, i) => [c, all.graph.conns[i]])); own2.same = (d) => d && { ...d, lane: all[d.lane.id], conn: twin.get(d.conn) }; return own2;
+  const pairs = own2.graph && new Map(own2.graph.conns.map((c, i) => [c, all.graph.conns[i]])), twin = (c) => (pairs ? pairs.get(c) : c && (all[c.from.id].next.find((o) => o.lane.id === c.to.id) || {}).conn); own2.same = (d) => d && { ...d, lane: all[d.lane.id], conn: twin(d.conn) }; return own2;
 }
 
 export async function buildGinza({ world, streets, open, renderer, baker, textures, progress = () => {} }) {

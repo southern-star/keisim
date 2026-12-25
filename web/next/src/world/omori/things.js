@@ -1,0 +1,81 @@
+// What stands along the street beside 大森駅, piece by piece where the survey has it (scripts/omori_survey.py THINGS).
+import { M } from '../town/bricks.js';
+import { frontRot } from '../town/layout.js';
+import { LOT } from '../../physics/streets.js';
+import { rng } from '../../physics/noise.js';
+import { ATLAS } from './atlas.js';
+import { car, truck } from './cars.js';
+import { quad } from './front.js';
+
+const steel = (K, c = [0.55, 0.55, 0.54]) => K.mat(M.metal, c, 0.3), coat = (K, c) => K.mat(M.metal, c, 0.4, 0, 0.7, 0), WHITE = [0.66, 0.66, 0.64], BROWN = [0.10, 0.065, 0.045], uvs = ([a, b, c, d]) => [[a, b], [c, b], [c, d], [a, d]];
+const disc = (K, x, y, z, r, name, n = 26) => { const [a, b, c, d] = ATLAS[name], P = [], U = []; for (let i = 0; i < n; i++) { const t = i / n * 6.2832; P.push([x + r * Math.cos(t), y + r * Math.sin(t), z]); U.push([a + (c - a) * (0.5 + 0.5 * Math.cos(t)), b + (d - b) * (0.5 + 0.5 * Math.sin(t))]); } K.mat(M.print, [1, 1, 1], 0.3); K.poly(P, U); steel(K); K.poly(P.map((p) => [p[0], p[1], z - 0.012]).reverse()); };
+export const back = (K, x0, x1, y0, y1, z, c = [0.45, 0.45, 0.44]) => { coat(K, c); K.poly([[x1, y0, z], [x0, y0, z], [x0, y1, z], [x1, y1, z]]); };
+
+/** One plate on a post: a disc, the inverted triangle, a square. */
+function plate(K, name, y) {
+  if (name === 'tomare') { const [a, b, c, d] = ATLAS.stop, w = 0.40, h = 0.70; K.mat(M.print, [1, 1, 1], 0.3); K.poly([[0, y - h / 2, 0.045], [w, y + h / 2, 0.045], [-w, y + h / 2, 0.045]], [[(a + c) / 2, b + 0.006], [c - 0.002, d], [a + 0.002, d]]); steel(K); K.poly([[0, y - h / 2, 0.03], [-w, y + h / 2, 0.03], [w, y + h / 2, 0.03]]); return 0.76; }
+  if (name === 'crossing') { quad(K, -0.3, 0.3, y - 0.3, y + 0.3, 0.045, 'crossing'); back(K, -0.3, 0.3, y - 0.3, y + 0.3, 0.03); return 0.66; } disc(K, 0, y, 0.045, 0.29, name); return 0.64;
+}
+
+/** A row along a polyline: f(K at the place facing the road, t, step). */
+function every(line, side, step, kit, P3, f) { let rest = step / 2; for (let i = 0; i + 1 < line.length; i++) { const [a, b] = [line[i], line[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L; for (; rest < L; rest += step) { const x = a[0] + ux * rest, y = a[1] + uy * rest, [X, Z] = P3(x, y), K = kit(x, y); K.at(X, 0, Z, frontRot(uy * side, -ux * side)); f(K, x, y); } rest -= L; } }
+/** Straight pieces of a polyline: f(K, length), x along the piece, the front to the road. */
+function pieces(line, side, kit, P3, f) { for (let i = 0; i + 1 < line.length; i++) { const [a, b] = side > 0 ? [line[i], line[i + 1]] : [line[i + 1], line[i]], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, [X, Z] = P3(...a), K = kit(...a); K.at(X, 0, Z, frontRot(uy, -ux)); f(K, L, i, a); } }
+
+export function vending(K, k, y = 0) { coat(K, [[0.62, 0.62, 0.60], [0.02, 0.10, 0.33], [0.66, 0.62, 0.54], [0.03, 0.14, 0.08]][k % 4]); K.box(-0.5, 0.5, y + 0.05, y + 1.83, -0.36, 0.34, 'blrtd'); quad(K, -0.5, 0.5, y + 0.05, y + 1.83, 0.34, `m${k % 4}`, 0.05); }
+function bicycle(K, r) { const z0 = 0.02 * (r() - 0.5), col = [[0.05, 0.05, 0.06], [0.45, 0.45, 0.45], [0.30, 0.05, 0.04], [0.06, 0.12, 0.28]][Math.floor(r() * 4)], lean = 0.06, P = (z, y) => [lean * y + z0, y, z]; K.mat(M.plastic, [0.02, 0.02, 0.02], 0.3); for (const z of [-0.54, 0.54]) { let q = null; for (let i = 0; i <= 14; i++) { const t = i / 14 * 6.2832, p = P(z + 0.32 * Math.cos(t), 0.33 + 0.32 * Math.sin(t)); if (q) K.rod(q, p, 0.017, undefined, 4); q = p; } } K.mat(M.metal, col, 0.3, 0, 0.7, 0); for (const [a, b] of [[[-0.54, 0.33], [-0.2, 0.33]], [[-0.2, 0.33], [-0.32, 0.86]], [[-0.2, 0.33], [0.36, 0.78]], [[-0.30, 0.72], [0.36, 0.84]], [[0.54, 0.33], [0.36, 0.98]], [[-0.54, 0.33], [-0.30, 0.72]]]) K.rod(P(...a), P(...b), 0.016, undefined, 5); K.box(-0.26, 0.26, 0.97, 1.0, 0.30, 0.34); K.mat(M.plastic, [0.03, 0.03, 0.03], 0.3); K.box(-0.07, 0.10, 0.86, 0.92, -0.44, -0.2); if (r() < 0.7) { K.mat(M.metal, [0.35, 0.35, 0.35], 0.3); K.box(-0.17, 0.17, 0.72, 0.96, 0.44, 0.74, 'fblrd'); } }
+
+/** out: {trees, cherries, hedges, bushes, slabs (what a car runs into), posts, cars}. */
+export function things({ kit, P3, S, list, out }) {
+  const poles = [], cy = (t) => frontRot(-Math.cos(t.th), -Math.sin(t.th));
+  const slab = (a, b, w = 0.12) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / L * w, ny = (b[0] - a[0]) / L * w; out.slabs.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, a[0] + nx, a[1] + ny, b[0] + nx, b[1] + ny, b[0] - nx, b[1] - ny, a[0] - nx, a[1] - ny]); };
+  for (const t of list) {
+    const r = rng(Math.floor(Math.abs((t.x ?? t.p[0][0]) * 91 + (t.y ?? t.p[0][1]) * 17)) + 5), v = t.v;
+    if (t.p) {
+      const K0 = kit, g = S.heightAt(...t.p[0]);
+      if (t.k === 'hedge') { const h = v[0]; every(t.p, t.s, 0.44, K0, P3, (K, x, y) => { const [X, Z] = P3(x, y); out.hedges.push(X, S.heightAt(x, y) - 0.02, Z, h * (0.94 + 0.12 * r()), K.rot + (r() < 0.5 ? Math.PI : 0), 0, 0, r()); }); for (let i = 0; i + 1 < t.p.length; i++) slab(t.p[i], t.p[i + 1], 0.22); if (Math.abs(t.s) && h < 1) pieces(t.p, t.s, K0, P3, (K, L) => { K.mat(M.concrete, [0.46, 0.45, 0.43], r()); K.box(0, L, 0, g + 0.10, 0.30, 0.42, 'fbt'); }); }
+      else if (t.k === 'guard') { pieces(t.p, t.s, K0, P3, (K, L, i, a) => { const y = S.heightAt(...a); coat(K, WHITE); for (const x of [0, L / 2]) { K.rod([x, y, 0], [x, y + 0.80, 0], 0.032, undefined, 9, true); coat(K, [0.04, 0.24, 0.13]); K.rod([x, y, 0], [x, y + 0.10, 0], 0.05, undefined, 9, true); coat(K, WHITE); } for (const h of [0.30, 0.54, 0.79]) K.rod([0, y + h, 0], [L, y + h, 0], h > 0.7 ? 0.030 : 0.020, undefined, 7); }); for (let i = 0; i + 1 < t.p.length; i++) slab(t.p[i], t.p[i + 1], 0.05); }
+      else if (t.k === 'net') { pieces(t.p, t.s, K0, P3, (K, L, i, a) => { const y = S.heightAt(...a); coat(K, WHITE); K.box(-0.03, 0.03, y, y + 0.98, -0.03, 0.03, 'fblrt'); K.box(0, L, y + 0.90, y + 0.95, -0.025, 0.025, 'fbtd'); K.box(0, L, y + 0.10, y + 0.14, -0.02, 0.02, 'fbtd'); for (let x = 0.13; x < L; x += 0.13) K.box(x - 0.008, x + 0.008, y + 0.14, y + 0.90, -0.008, 0.008, 'fblr'); }); for (let i = 0; i + 1 < t.p.length; i++) slab(t.p[i], t.p[i + 1], 0.05); }
+      else if (t.k === 'louver') { pieces(t.p, t.s, K0, P3, (K, L) => { K.mat(M.concrete, [0.30, 0.30, 0.30], 0.3); K.poly([[0, 0, -0.16], [L, 0, -0.16], [L, v[0], -0.16], [0, v[0], -0.16]]); coat(K, [0.40, 0.41, 0.41]); for (let y = 0.15; y < v[0]; y += 0.24) K.box(0, L, y, y + 0.17, -0.12, 0, 'flrtd'); for (const x of [0, L - 0.08]) K.box(x, x + 0.08, 0, v[0], -0.14, 0.03, 'flr'); }); }
+      else if (t.k === 'steelfence') { pieces(t.p, t.s, K0, P3, (K, L) => { coat(K, WHITE); for (let y = 0.2; y < v[0]; y += 0.17) K.box(0, L, y, y + 0.12, -0.03, 0, 'fbtd'); for (const x of [0, L / 2, L - 0.06]) K.box(x, x + 0.06, 0, v[0] + 0.04, -0.09, -0.03, 'fblrt'); }); }
+      else if (t.k === 'wallgate') { pieces(t.p, t.s, K0, P3, (K, L, i) => { if (i % 2) { coat(K, [0.33, 0.33, 0.32]); for (let x = 0.05; x < L; x += 0.11) K.box(x, x + 0.03, 0.15, 1.35, -0.09, -0.06, 'fblrt'); K.box(0, L, 1.33, 1.39, -0.1, -0.05); } else { K.mat(M.block, [0.46, 0.46, 0.45], r()); K.box(0, L, 0, 1.30, -0.14, 0, 'fblrt'); } }); for (let i = 0; i + 1 < t.p.length; i++) slab(t.p[i], t.p[i + 1]); }
+      else if (t.k === 'planter') { const [h, q] = v; pieces(t.p, t.s, K0, P3, (K, L) => { if (h > 0.7) K.mat(M.wood, [0.24, 0.13, 0.075], r()); else K.mat(M.tile, [0.20, 0.12, 0.085], r(), 0, 0.2, 0.6); K.box(0, L, 0, h, -0.45, 0.05, 'fblr'); K.mat(M.soil, [0.1, 0.08, 0.06], 0.3); K.poly([[0, h - 0.04, 0.05], [L, h - 0.04, 0.05], [L, h - 0.04, -0.45], [0, h - 0.04, -0.45]]); }); every(t.p, t.s, 0.42, K0, P3, (K, x, y) => { const [X, Z] = P3(x, y), z = 0.36 * q * (0.8 + 0.5 * r()); out.shrubs.push(X, h + z * 0.7, Z, z, r() * 6.28, 0, 0, r()); }); for (let i = 0; i + 1 < t.p.length; i++) slab(t.p[i], t.p[i + 1], 0.2); }
+      else if (t.k === 'bikes') every(t.p, t.s, 0.52, K0, P3, (K, x, y) => { K.y = S.heightAt(x, y); bicycle(K, r); K.y = 0; });
+      continue;
+    }
+    if (t.k === 'cherry') { out.cherries.push([t.x, t.y, v[0], 2.3 + 0.5 * r()]); continue; } if (t.k === 'green') { out.trees.push([t.x, t.y, v[0], v[1]]); continue; }
+    const [X, Z] = P3(t.x, t.y), K = kit(t.x, t.y), g = S.heightAt(t.x, t.y), road = frontRot(Math.sin(t.th) * t.s, -Math.cos(t.th) * t.s); K.at(X, g, Z, road); const post = () => out.posts.push([t.x, t.y]);
+    if (t.k === 'pole') poles.push({ k: poles.length, x: t.x, y: t.y, nx: Math.sin(t.th) * t.s, ny: -Math.cos(t.th) * t.s, h: 10.6 + 0.5 * r(), tr: v[0] === 1, lamp: poles.length % 2 === 0 }), post();
+    else if (t.k === 'lamp') { coat(K, BROWN); K.rod([0, 0, 0], [0, 0.5, 0], 0.07, undefined, 10, true); K.rod([0, 0.5, 0], [0, 3.5, 0], 0.045, 0.036, 10); K.box(-0.15, 0.15, 3.86, 3.90, -0.15, 0.15); K.mat(M.lamp, [0.80, 0.78, 0.70], 0.3, 0.008); K.rod([0, 3.5, 0], [0, 3.86, 0], 0.09, 0.13, 10); post(); }
+    else if (t.k === 'bigpole' || t.k === 'streetlamp') { coat(K, [0.42, 0.43, 0.43]); K.rod([0, 0, 0], [0, 7.4, 0], 0.085, 0.055, 12); K.rod([0, 7.35, 0], [0, 7.9, 1.7], 0.04, 0.035, 8); K.box(-0.14, 0.14, 7.86, 7.98, 1.6, 2.3); K.box(-0.17, 0.17, 0.9, 1.5, -0.24, -0.06); post(); }
+    else if (t.k === 'sign') { const e = v[1]; K.at(X, g, Z, cy(t) + (e < 0 ? Math.PI : 0)); steel(K); K.rod([0, 0, 0], [0, 3.05, 0], 0.03, undefined, 10, true); let y = 2.72; for (const n of v[0].split(' ')) { if (n === 'crossing') y -= 0.06; y -= plate(K, n, y); } post(); }
+    else if (t.k === 'hydrant') { K.at(X, g, Z, cy(t)); coat(K, [0.42, 0.03, 0.03]); K.rod([0, 0, 0], [0, 2.8, 0], 0.035, undefined, 10, true); disc(K, 0, 2.45, 0.05, 0.28, 'hydrant'); quad(K, -0.2, 0.2, 1.75, 1.95, 0.05, 'board'); post(); }
+    else if (t.k === 'ubar') { steel(K, [0.62, 0.62, 0.61]); for (const x of [-0.4, 0.4]) K.rod([x, 0, 0], [x, 0.72, 0], 0.03, undefined, 9); K.rod([-0.4, 0.72, 0], [0.4, 0.72, 0], 0.03, undefined, 9, true); K.rod([-0.4, 0.38, 0], [0.4, 0.38, 0], 0.02, undefined, 7); post(); }
+    else if (t.k === 'bollard') { coat(K, [0.60, 0.60, 0.58]); K.rod([0, 0, 0], [0, 0.82, 0], 0.057, undefined, 12, true); coat(K, [0.60, 0.42, 0.05]); K.rod([0, 0.62, 0], [0, 0.70, 0], 0.061, undefined, 12); post(); }
+    else if (t.k === 'board') { coat(K, BROWN); for (const x of [-0.42, 0.42]) K.rod([x, 0, 0], [x, 2.0, 0], 0.03, undefined, 8, true); quad(K, -0.42, 0.42, 0.75, 1.95, 0.035, 'notice'); back(K, -0.42, 0.42, 0.75, 1.95, 0.02, BROWN); post(); }
+    else if (t.k === 'guide') { coat(K, BROWN); for (const x of [-0.62, 0.62]) K.box(x - 0.05, x + 0.05, 0, 2.1, -0.05, 0.05, 'fblrt'); quad(K, -0.57, 0.57, 0.85, 1.75, 0.03, 'guide'); back(K, -0.57, 0.57, 0.85, 1.75, 0.015, BROWN); post(); }
+    else if (t.k === 'letterbox') { coat(K, [0.46, 0.035, 0.03]); K.box(-0.22, 0.22, 0.42, 1.28, -0.2, 0.2, 'fblrtd'); K.rod([0, 0, 0], [0, 0.42, 0], 0.09, undefined, 10); K.mat(M.plastic, [0.02, 0.02, 0.02], 0.3); K.box(-0.16, 0.16, 1.06, 1.11, 0.2, 0.206, 'f'); K.mat(M.paint, [0.7, 0.7, 0.68], 0.3); K.box(-0.13, 0.13, 0.60, 0.86, 0.2, 0.206, 'f'); post(); }
+    else if (t.k === 'vending') { vending(K, v[0]); if (v[0] === 0) { K.mat(M.plastic, [0.32, 0.33, 0.33], 0.3); K.box(0.55, 0.85, 0, 1.0, -0.2, 0.15, 'fblrt'); } slab([t.x + Math.cos(t.th) * 0.5, t.y + Math.sin(t.th) * 0.5], [t.x - Math.cos(t.th) * 0.5, t.y - Math.sin(t.th) * 0.5], 0.33); }
+    else if (t.k === 'icebox') { coat(K, [0.55, 0.60, 0.62]); K.box(-0.55, 0.55, 0.05, 0.92, -0.36, 0.3, 'fblrt'); }
+    else if (t.k === 'aboard') { K.at(X, g, Z, cy(t) + 0.12 * t.s); const n = `p${Math.floor(r() * 3)}`; coat(K, [0.12, 0.08, 0.06]); for (const s of [1, -1]) { const q = [[-0.27, 0, s * 0.24], [0.27, 0, s * 0.24], [0.27, 0.95, s * 0.03], [-0.27, 0.95, s * 0.03]]; K.poly(s > 0 ? q : q.reverse()); K.mat(M.print, [1, 1, 1], 0.3); const e = (y) => s * (0.24 - 0.21 * y / 0.95 + 0.006), p = [[-0.23, 0.16, e(0.16)], [0.23, 0.16, e(0.16)], [0.23, 0.90, e(0.90)], [-0.23, 0.90, e(0.90)]], u = uvs(ATLAS[n]); K.poly(s > 0 ? p : [p[1], p[0], p[3], p[2]], u); coat(K, [0.12, 0.08, 0.06]); } post(); }
+    else if (t.k === 'cone') { K.mat(M.plastic, t.v.length === 3 ? t.v : [0.62, 0.15, 0.03], 0.3); K.box(-0.18, 0.18, 0, 0.03, -0.18, 0.18, 'fblrt'); K.rod([0, 0.03, 0], [0, 0.70, 0], 0.13, 0.03, 12, true); K.mat(M.plastic, [0.62, 0.62, 0.60], 0.3); K.rod([0, 0.34, 0], [0, 0.48, 0], 0.092, 0.070, 12); post(); }
+    else if (t.k === 'mirror') { coat(K, [0.50, 0.16, 0.02]); K.rod([0, 0, 0], [0, 3.0, 0], 0.045, undefined, 10, true); K.rod([0, 2.7, 0.05], [0, 2.7, 0.10], 0.40, undefined, 26, true); K.mat(M.metal, [0.80, 0.82, 0.82], 0.3, 0, 0, 1); const n = 24, c0 = K.vert([0, 2.7, 0.15], [0, 0, 1], [0, 0]), ids = Array.from({ length: n }, (_, i) => { const a = i / n * 6.2832; return K.vert([0.36 * Math.cos(a), 2.7 + 0.36 * Math.sin(a), 0.105], [0.36 * Math.cos(a), 0.36 * Math.sin(a), 0.93], [0, 0]); }); ids.forEach((q, i) => K.tri(c0, q, ids[(i + 1) % n])); post(); }
+    else if (t.k === 'booth') { coat(K, [0.34, 0.36, 0.36]); for (const x of [-0.45, 0.41]) for (const z of [-0.45, 0.41]) K.box(x, x + 0.04, 0, 2.25, z, z + 0.04, 'fblr'); K.box(-0.47, 0.47, 2.1, 2.3, -0.47, 0.47); K.box(-0.45, 0.45, 0, 0.25, -0.45, 0.45); K.mat(M.plastic, [0.05, 0.22, 0.10], 0.3); K.box(-0.2, 0.2, 1.0, 1.55, -0.4, -0.1); coat(K, [0.40, 0.42, 0.42]); for (const y of [0.9, 1.5]) K.box(-0.45, 0.45, y, y + 0.03, 0.42, 0.45); post(); }
+    else if (t.k === 'car' || t.k === 'truck') { const along = t.k === 'truck' || v[2] === 1, yaw = along ? t.th : t.th + (t.s > 0 ? -Math.PI / 2 : Math.PI / 2) + 0.02 * (r() - 0.5), c = Math.cos(yaw), s = Math.sin(yaw), a = t.k === 'truck' ? 2.1 : v[0] === 'kei' ? 1.7 : 2.3, w = t.k === 'truck' ? 0.8 : v[0] === 'kei' ? 0.74 : 0.86, q = (x, y) => [t.x + c * x - s * y, t.y + s * x + c * y]; K.at(X, g, Z, yaw); if (t.k === 'truck') truck(K); else car(K, ...v); out.slabs.push([t.x, t.y, ...q(a, w), ...q(-a, w), ...q(-a, -w), ...q(a, -w)]); }
+  }
+  const spans = []; for (let i = 0; i + 1 < poles.length; i++) if (Math.hypot(poles[i].x - poles[i + 1].x, poles[i].y - poles[i + 1].y) < 60) spans.push([poles[i], poles[i + 1], true]); return { poles, spans };
+}
+
+/** The bus terminal: islands with trees and roofs, buses at the kerbs, taxis. */
+export function terminal({ kit, P3, S, isles, out }) {
+  isles.forEach(([x0, y0, x1, y1, w], k) => {
+    const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, r = rng(k * 7 + 3), at = (s, d) => [x0 + ux * s - uy * d, y0 + uy * s + ux * d], g = KERB0, frame = (s, d) => { const [x, y] = at(s, d), [X, Z] = P3(x, y), K = kit(x, y); K.at(X, g, Z, frontRot(-uy, ux)); return K; };
+    // roof: x runs against the island's direction in this frame, so it is laid from the middle
+    const K = frame(L / 2, 0), h = L / 2 - 1.5; coat(K, [0.115, 0.07, 0.05]); K.box(-h, h, 2.72, 2.92, -1.25, 1.25, 'fblrtd'); K.mat(M.paint, [0.42, 0.40, 0.36], 0.3); K.poly([[-h, 2.715, -1.2], [h, 2.715, -1.2], [h, 2.715, 1.2], [-h, 2.715, 1.2]]); coat(K, [0.115, 0.07, 0.05]); for (let x = -h + 1.2; x < h; x += 4.2) for (const z of [-0.12]) { K.box(x, x + 0.14, 0, 2.72, z, z + 0.24, 'fblr'); K.box(x - 0.02, x + 0.16, 2.45, 2.72, -1.0, 1.0, 'fblrd'); }
+    for (let x = -h + 2.2; x < h - 2; x += 4.2) { K.mat(M.wood, [0.30, 0.20, 0.13], 0.3); K.box(x, x + 1.7, 0.40, 0.46, -0.55, -0.15); coat(K, [0.2, 0.2, 0.2]); for (const e of [0.15, 1.5]) K.box(x + e, x + e + 0.05, 0, 0.40, -0.5, -0.2, 'fblr'); }
+    for (const x of [-h + 3, h - 4]) { coat(K, WHITE); K.rod([x, 0, 1.2], [x, 2.35, 1.2], 0.03, undefined, 8, true); K.box(x - 0.24, x + 0.24, 1.0, 1.65, 1.17, 1.19, 'fblrtd'); disc(K, x, 2.2, 1.24, 0.25, 'stopname'); quad(K, x - 0.21, x + 0.21, 1.1, 1.35, 1.195, 'stoptable'); }
+    for (let s = 2; s < L - 1; s += 6.3) { const q = at(s, -0.0); if (Math.abs(s - L / 2) > h || k % 2 === 0) out.pollards.push([...at(s, w / 2 - 0.55), 2.9 + 0.4 * r(), 1.05 + 0.25 * r()]); out.posts.push(q); }
+    for (let s = 1; s < L - 0.5; s += 0.45) if (s % 6.3 < 4.6) { const [x, y] = at(s, w / 2 - 0.42), [X, Z] = P3(x, y); out.hedges.push(X, g, Z, 0.55 + 0.1 * r(), frontRot(-uy, ux), 0, 0, r()); }
+  });
+}
+export const KERB0 = 0.15;
