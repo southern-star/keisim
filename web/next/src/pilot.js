@@ -95,7 +95,7 @@ export class Pilot {
     // In 銀座: a wet street full of lights stopped it within 100 m, so its cameras see it a third as wet (a filter before the
     // lens does much the same). And at night its own headlamps burnt out the back of a car standing before it: it took the white for
     // paint on the road, stopped late or set off again into that car. Its cameras see the light of the headlamps at a fifth.
-    this.lowSun = { sun: 0.1, fog: 1 }; this.clear = { sun: 0.1, fog: 0, wet: 0.5 }; this.day = road.town ? { sun: 1, fog: 1, paved: [1, 0.5] } : this.lowSun; if (road.lamplit) for (const q of [this.day, this.lowSun]) Object.assign(q, { wet: 0.3, lamp: 0.2 }); stage.sensorLight = this.day; this.E = 0.6; this.speed = speedController(); this.safety = safetyLayers(); this.mode = 'pilot'; this.guard = params.get('safety') !== '0'; this.calls = []; this.gen = 0; this.reset();
+    this.lowSun = { sun: 0.1, fog: 1 }; this.clear = { sun: 0.1, fog: 0, wet: 0.5 }; this.day = road.town ? { sun: 1, fog: 1, paved: [1, 0.5] } : this.lowSun; if (road.lamplit) for (const q of [this.day, this.lowSun]) Object.assign(q, { wet: 0.3, lamp: 0.2 }); stage.sensorLight = this.day; this.E = 0.6; this.speed = speedController(); this.safety = safetyLayers(); this.mode = 'pilot'; this.guard = params.get('safety') !== '0'; this.calls = []; this.gen = 0; this.frameDt = 1 / 60; this.reset();
   }
   async load(progress = () => {}) {
     const dir = this.params.get('ort') ? new URL(this.params.get('ort'), location.href).href : ORT; const bytes = await fetchBytes(this.params.get('model') || '../models/keipilot_mc.onnx', progress);
@@ -124,9 +124,12 @@ export class Pilot {
     const { p, q } = pose, yaw = s.yaw * Math.PI / 180, pit = s.pitch * Math.PI / 180, c = this.cam, f = new THREE.Vector3(Math.cos(yaw) * Math.cos(pit), -Math.sin(pit), -Math.sin(yaw) * Math.cos(pit)).applyQuaternion(q);
     c.fov = 2 * Math.atan(Math.tan(s.fov * Math.PI / 360) * s.height / s.width) * 180 / Math.PI; c.aspect = s.width / s.height; c.updateProjectionMatrix(); c.position.set(s.x, s.z, -s.y).applyQuaternion(q).add(p); c.up.set(0, 1, 0).applyQuaternion(q); c.lookAt(c.position.x + f.x, c.position.y + f.y, c.position.z + f.z);
   }
-  /** Once per drawn frame, after stage.prepare(): takes the model's pictures, one shot per frame (all: at once). */
+  /** Once per drawn frame, after stage.prepare(): takes the model's pictures, one shot per frame (all: at once). When the
+   *  frames come slowly, several: at 30 fps with one each the answers were 0.27 s old (at 60 fps 0.14 s), and the car no
+   *  longer came to a stand before a red light. */
   capture(time, body, all = false) {
     if (!this.session || this.mode === 'off') return;
+    const dt = time - (this.drawnT ?? time); this.drawnT = time; if (dt > 4e-3 && dt < 0.2) this.frameDt += (dt - this.frameDt) * 0.15; const n = all || this.frameDt > 0.037 ? this.shots.length : Math.max(1, Math.ceil(this.frameDt * 60 - 0.3));
     if (!this.stage1) {
       if (this.busy || (this.lastT !== undefined && time - this.lastT < CDT - 1e-3 && time >= this.lastT)) return; const car = this.V.car;
       if (this.signals) this.stage.sensorLight = this.signals.ahead(car.x, car.y, car.yaw) ? this.lowSun : this.day;
@@ -134,7 +137,7 @@ export class Pilot {
       this.lastT = time; this.flightT = time; this.stage1 = { i: 0, gen: this.gen, t: time, v: car.v, stand: this.standM, pose: { x: car.x, y: car.y, yaw: car.yaw }, body: { p: body.position.clone(), q: body.quaternion.clone() }, inp: { ...this.ahead(this.nav.inputs(), car), route: this.useRoute ? this.nav.routeInput() : null } };
     }
     const S = this.stage1, r = this.stage.r, vis = this.hide.map((o) => o.visible); this.hide.forEach((o) => { o.visible = false; }); if (this.signals) this.signals.view(true);
-    do { const q = this.shots[S.i]; this.aim(q.s, S.body); this.stage.sensorMax = 1.2 / this.E; /* glints clip like a camera's, before they are averaged into a pixel */ this.stage.sensor(this.cam, this.hdr[S.i]); S.i++; } while (all && S.i < this.shots.length);
+    let taken = 0; do { const q = this.shots[S.i]; this.aim(q.s, S.body); this.stage.sensorMax = 1.2 / this.E; /* glints clip like a camera's, before they are averaged into a pixel */ this.stage.sensor(this.cam, this.hdr[S.i]); S.i++; } while (++taken < n && S.i < this.shots.length);
     this.hide.forEach((o, i) => { o.visible = vis[i]; }); if (this.signals) this.signals.view(false);
     if (S.i < this.shots.length) return; this.stage1 = null; this.busy = true;
     const P = this.stage.post; this.sensor.uniforms.E.value = this.E; P.quad.material = this.sensor;

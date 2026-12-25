@@ -35,7 +35,8 @@ export function passable(lanes) {
   return lanes;
 }
 export function guide(nav, loop) {
-  const only = loop.map((L, i) => L.next.filter((o) => o.lane === loop[(i + 1) % loop.length])), all = loop.map((L) => L.next), on = (f) => (...a) => { loop.forEach((L, i) => { L.next = only[i]; }); try { return f(...a); } finally { loop.forEach((L, i) => { L.next = all[i]; }); } };
+  const only = loop.map((L, i) => L.next.filter((o) => o.lane === loop[(i + 1) % loop.length])), all = loop.map((L) => L.next), links = loop.map((L) => L.links), none = new Map();      // links: the lanes beside it, from which other turns could be made
+  const on = (f) => (...a) => { loop.forEach((L, i) => { L.next = only[i]; L.links = none; }); try { return f(...a); } finally { loop.forEach((L, i) => { L.next = all[i]; L.links = links[i]; }); } };
   return Object.assign(Object.create(nav), { reset: on(nav.reset), track: on(nav.track) });
 }
 

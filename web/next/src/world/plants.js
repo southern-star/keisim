@@ -105,11 +105,11 @@ vec3 unpackN(vec4 t, float k){ vec2 n = (t.xy * 2. - 1.) * k; return vec3(n, sqr
 export function leafMaterial(name, sprayTex, o = {}) {
   return scatterMaterial({
     name, side: THREE.DoubleSide, sway: 'aInfo.z * iPos.w * 6. + max(0., P.y - 1.) * ' + (o.bend || '0.'),
-    uniforms: { tA: tex(sprayTex.a), tN: tex(sprayTex.n), tA2: tex((o.alt || sprayTex).a), uTintA: tex(new THREE.Vector3(...(o.tint || [1, 1, 1]))), uTintB: tex(new THREE.Vector3(...(o.tint2 || o.tint || [1, 1, 1]))) },
+    uniforms: { tA: tex(sprayTex.a), tN: tex(sprayTex.n), tA2: tex((o.alt || sprayTex).a), uTintA: tex(new THREE.Vector3(...(o.tint || [1, 1, 1]))), uTintB: tex(new THREE.Vector3(...(o.tint2 || o.tint || [1, 1, 1]))), ...o.uniforms },
     vertPars: 'in vec4 aInfo; out vec4 vInfo;', vertWorld: `vInfo = aInfo; { float f = sin(uTime * (5. + 3. * aInfo.x) + aInfo.x * 40. + W.x) , g = sin(uTimePrev * (5. + 3. * aInfo.x) + aInfo.x * 40. + W.x); W += N * f * aInfo.z * .12 * uWind.z; Wp += N * g * aInfo.z * .12 * uWind.z; }`,
-    fragPars: 'in vec4 vInfo; uniform sampler2D tA, tN, tA2; uniform vec3 uTintA, uTintB;' + NMAP,
+    fragPars: 'in vec4 vInfo; uniform sampler2D tA, tN, tA2; uniform vec3 uTintA, uTintB;' + (o.pars || '') + NMAP,
     alpha: `vec4 ta = vInfo.w > .5 && vInfo.w < 1.5 ? texture(tA2, vUv) : texture(tA, vUv); if (vInfo.w < 1.5) { vec2 ts = vec2(textureSize(tA, 0)); vec2 gx = dFdx(vUv) * ts, gy = dFdy(vUv) * ts; float lod = max(0., .5 * log2(max(dot(gx, gx), dot(gy, gy)))); alpha = (ta.a * (1. + lod * .22) - mix(.28, .62, dither)) * 8. + .5; }`,
-    frag: `if (vInfo.w < 1.5) { vec3 alb = ta.rgb * ta.rgb; float r1 = fract(vSeed * 13.7 + vInfo.x * .37); alb *= mix(uTintA, uTintB, smoothstep(.2, .9, fract(vSeed * 7.31))) * (.78 + .5 * r1); vec3 n = unpackN(texture(tN, vUv), .8);
+    frag: `if (vInfo.w < 1.5) { vec3 alb = ta.rgb * ta.rgb; float r1 = fract(vSeed * 13.7 + vInfo.x * .37); alb *= mix(uTintA, uTintB, smoothstep(.2, .9, fract(vSeed * 7.31))) * (.78 + .5 * r1);${o.tone || ''} vec3 n = unpackN(texture(tN, vUv), .8);
       s.N = normalize(cotan(N, vW, vUv) * n); s.albedo = alb; s.trans = alb * vec3(1.35, 1.5, .55) * ${o.trans || '1.0'}; s.rough = ${o.rough || '.52'}; s.ao = vInfo.y; s.f0 = .035; s.envK = ${o.env || '.35'}; }
       else { s.albedo = vec3(.07, .052, .038); s.rough = .8; s.ao = .8; }`,
   });
