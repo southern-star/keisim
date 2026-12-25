@@ -18,9 +18,9 @@ const WALK = [1.0, 1.42], TURN = 3.2, BODY = 0.27;                  // m/s, rad/
 export function footways(data, S) {
   const name = []; for (const k in data.streets) for (const i of data.streets[k]) name[i] = k;
   const strip = (R, e) => { const o = R.sides && R.sides[e]; if (o) { const q = o.lo === undefined ? sound(R, e) : { road: false }; return { ...q, ...o, off: !o.flow }; } return sound(R, e); };
-  const sound = (R, e) => {      // from the middle of the road: the kerb, the wall and what lies between them for walking
+  const sound = (R, e) => {      // from the middle of the road (from, if an island stands there; up to reach): the kerb, the wall and what lies between them for walking
     const a = R.center[0], c = R.center.at(-1), L = Math.hypot(c[0] - a[0], c[1] - a[1]), ux = (c[0] - a[0]) / L, uy = (c[1] - a[1]) / L, K = [], W = [], m = L < 18 ? L / 3 : 6;
-    for (let s = m; s < L - m; s += 2) { let k = null, w = null; for (let q = 1; q < 16 && w === null; q += 0.1) { const x = a[0] + ux * s - uy * e * q, y = a[1] + uy * s + ux * e * q; if (k === null && S.roadSd(x, y) < 0) k = q; if (S.pubSd(x, y) < 0) w = q; } K.push(k ?? R.half_width); W.push(w ?? (k ?? R.half_width) + 3); }
+    for (let s = m; s < L - m; s += 2) { let k = null, w = null; for (let q = R.from || 1; q < (R.reach || 16) && w === null; q += 0.1) { const x = a[0] + ux * s - uy * e * q, y = a[1] + uy * s + ux * e * q; if (k === null && S.roadSd(x, y) < 0) k = q; if (S.pubSd(x, y) < 0) w = q; } K.push(k ?? R.half_width); W.push(w ?? (k ?? R.half_width) + 3); }
     const mid = (l) => l.sort((p, q) => p - q)[l.length >> 1], kerb = mid(K), wall = mid(W), w = wall - kerb; return w >= 1.2 ? { kerb, wall, lo: kerb + Math.min(1.15, w * 0.32), hi: wall - 0.45, road: false } : { kerb, wall, lo: kerb - 0.72, hi: kerb - 0.40, road: true };
   };
   const strips = data.roads.map((R) => ({ 1: strip(R, 1), [-1]: strip(R, -1) })), nodes = new Map(data.junctions.map((j) => [j.id, { id: j.id, J: j, arms: [] }]));

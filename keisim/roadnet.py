@@ -100,9 +100,10 @@ class Lane:
 class RoadSpec:
     """Cross-section of a road. kind: street | main | residential | alley. shoulder: from the lane's outer edge to
     the edge of the road surface (the 路側帯 where people walk on roads without a sidewalk); sidewalk: width of the
-    raised sidewalk on each side (0: none). center / edge: paint (see config.ROAD_KINDS). oneway: a single lane on
-    the centre line, driven from the road's junction a to b (Town.from_graph towns), no centre line paint.
-    lanes: lanes per direction (two-way roads; 2 = 片側2車線), side by side from the centre line outwards, with
+    raised sidewalk on each side (0: none). center / edge: paint (see config.ROAD_KINDS). oneway: driven from the
+    road's junction a to b only (Town.from_graph towns), its lanes (as a rule a single one) in the middle of the road,
+    no centre line paint.
+    lanes: lanes per direction (2 = 片側2車線), side by side from the centre line outwards, with
     dashed white lane lines between them. guardrail: ガードレール along the road's edges (Town.from_graph roads:
     "both", "left" / "right" of the direction a -> b, or None), GUARDRAIL_OFFSET outside the road surface;
     guardrail_beam: its beam's (bottom, top) above the ground in m (None: keisim/render/meshes.py GUARDRAIL_BEAM).
@@ -116,8 +117,6 @@ class RoadSpec:
         self.speed_limit = speed_limit
         self.center, self.edge = (center, edge) if not oneway else ("none", edge)
         self.oneway = bool(oneway)
-        if self.oneway and lanes != 1:
-            raise ValueError("one-way roads have a single lane")
         self.lanes = int(lanes)
         if guardrail not in (None, "both", "left", "right"):
             raise ValueError(f"guardrail: {guardrail!r}")
@@ -135,7 +134,7 @@ class RoadSpec:
         # lanes before the junctions (Town._make_pockets)
         self.median = 0.0 if self.oneway else float(median)
         # the lanes' outer edge, from the centre line
-        self.lane_outer = lane_width / 2.0 if oneway else self.median / 2.0 + lane_width * self.lanes
+        self.lane_outer = lane_width * self.lanes / 2.0 if oneway else self.median / 2.0 + lane_width * self.lanes
         self.half_width = self.lane_outer + shoulder  # road surface, centre line to edge
         self.walk_outer = self.half_width + sidewalk  # outer edge of the sidewalk (= half_width without one)
 
@@ -150,7 +149,7 @@ class RoadSpec:
         """Lateral offsets (+ = the driving side: left with left-hand traffic) of one direction's lane centres from
         the road's centre line, kerb lane first."""
         if self.oneway:
-            return [0.0]
+            return [((self.lanes - 1) / 2.0 - k) * self.lane_width for k in range(self.lanes)]
         return [self.median / 2.0 + (self.lanes - k - 0.5) * self.lane_width for k in range(self.lanes)]
 
     @classmethod
@@ -665,7 +664,7 @@ class Town:
         side = 1.0 if cfg.left_hand_traffic else -1.0
         for road in self.roads:
             rs = road.spec
-            # one-way roads: a single lane on the centre line; two-way roads: rs.lanes per direction, kerb lane first
+            # one-way roads: rs.lanes in the middle of the road; two-way roads: rs.lanes per direction; kerb lane first
             for k, off in enumerate(rs.lane_offsets()):
                 ab = Lane(len(self.lanes), offset_polyline(road.center, side * off), "road", rs.speed_limit,
                           rs.lane_width)
@@ -1176,7 +1175,7 @@ class Town:
             else:                                    # up to the edge line
                 outer = side * (rs.lane_width / 2.0 + 0.2)
             if rs.oneway:
-                inner = -outer
+                inner = -outer - side * (lane.nlanes - 1) * rs.lane_width
             a0 = p + n * inner
             a1 = p + n * outer
             w = 0.45
@@ -1273,7 +1272,7 @@ class Town:
                     self.markings.append(strip(c[m], 0.0, mw))
             # lane lines between the lanes of one direction (車線境界線): white, dashed 5 m / 5 m, solid over the
             # last 20 m before a signalised junction (no lane changes there)
-            if not rs.oneway and rs.lanes > 1:
+            if rs.lanes > 1:
                 solid_a = 20.0 if sig_a else 0.0
                 solid_b = 20.0 if sig_b else 0.0
                 seg = [(0.0, min(solid_a, L))] if solid_a > 0 else []
@@ -1284,11 +1283,12 @@ class Town:
                 if solid_b > 0:
                     seg.append((max(0.0, L - solid_b), L))
                 for k in range(1, rs.lanes):
-                    for sgn in (1, -1):
+                    for off in ([(k - rs.lanes / 2.0) * rs.lane_width] if rs.oneway else
+                                [sgn * (rs.median / 2.0 + k * rs.lane_width) for sgn in (1, -1)]):
                         for s0, s1 in seg:
                             m = (s >= s0) & (s <= s1)
                             if m.sum() >= 2:
-                                self.markings.append(strip(c[m], sgn * (rs.median / 2.0 + k * rs.lane_width), mw))
+                                self.markings.append(strip(c[m], off, mw))
             # stop lines and crosswalks at signalised ends; a stop line only at the minor road's 止まれ
             # (one-way roads: no lane arrives at their start, so no stop line there; the crosswalk stays)
             for end, J in (("a", self.junctions[road.a]), ("b", self.junctions[road.b])):

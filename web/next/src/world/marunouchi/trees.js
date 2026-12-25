@@ -1,0 +1,18 @@
+// The trees of 丸の内 in December: ginkgos, tall and yellow; bare zelkovas; pines, trained in clouds, on the lawns and banks;
+// evergreens. Trunks and boughs go into the kit, crowns into the scatters of marunouchi.js. [x, y, kind, height, ground].
+import { rng } from '../../physics/noise.js';
+import { M } from '../town/bricks.js';
+
+const GREY = [0.125, 0.112, 0.095], PALE = [0.17, 0.155, 0.13], RED = [0.14, 0.092, 0.065];
+const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
+
+/** Boughs that part and part again, ever thinner; up: how strongly they strive upwards. */
+function bough(K, p, d, L, w, n, r, up) { let q = p; for (let i = 0; i < 2; i++) { const e = q.map((v, k) => v + d[k] * L / 2); K.rod(q, e, w * (1 - 0.22 * i), w * (0.78 - 0.24 * i), w > 0.07 ? 7 : w > 0.035 ? 5 : 3); q = e; d = unit([d[0] + (r() - 0.5) * 0.35, d[1] + up * (r() - 0.25), d[2] + (r() - 0.5) * 0.35]); } if (n > 0) { const m = 3, a0 = r() * 6.28; for (let k = 0; k < m; k++) { const a = a0 + k * 2.1 + 0.6 * r(), s = 0.42 + 0.22 * r(); bough(K, q, unit([d[0] + Math.cos(a) * s, d[1] + up * 0.3, d[2] + Math.sin(a) * s]), L * (0.62 + 0.18 * r()), w * 0.50, n - 1, r, up); } } }
+
+export function plant(kit, P3, [x, y, kind, h, z0], ground, out) {
+  const r = rng(Math.floor(Math.abs(x * 97 + y * 31)) + 5), [X, Z] = P3(x, y), z = z0 || ground(x, y), K = kit(x, y); K.at(X, z, Z, r() * 6.28);
+  if (kind === 'ginkgo') { const w = 0.06 + h * 0.0085, R = (h - 2.5) / 3.25 * (0.94 + 0.12 * r()); K.mat(M.bark, GREY, r()); K.rod([0, -0.1, 0], [0, h * 0.30, 0], w * 1.2, w, 10); K.rod([0, h * 0.30, 0], [0, h * 0.94, 0], w, 0.02, 7); for (let i = 0; i < 9; i++) { const a = i * 2.4 + r(), y0 = h * (0.24 + 0.065 * i), l = R * (1.05 - 0.07 * i); K.rod([0, y0, 0], [Math.cos(a) * l * 0.72, y0 + l * 0.95, Math.sin(a) * l * 0.72], w * 0.36, 0.012, 4); } out.ginkgo.push(X, z + 2.1 + (h - 2.1) * 0.5, Z, R, r() * 6.283, (r() - 0.5) * 0.04, (r() - 0.5) * 0.04, r()); return; }
+  if (kind === 'bare') { const w = 0.055 + h * 0.0095, t = h * 0.24; K.mat(M.bark, PALE, r()); K.rod([0, -0.1, 0], [0, t, 0], w * 1.25, w, 10); const m = 5, a0 = r() * 6.28; for (let i = 0; i < m; i++) { const a = a0 + i * 6.283 / m + 0.4 * r(), s = i ? 0.42 + 0.2 * r() : 0.1; bough(K, [0, t * (0.86 + 0.14 * r()), 0], unit([Math.cos(a) * s, 1, Math.sin(a) * s]), h * 0.29, w * 0.62, 3, r, 0.5); } return; }
+  if (kind === 'pine') { const w = 0.09 + h * 0.014, lean = 0.9 * (r() - 0.5), top = [lean * 1.4, h * 0.86, lean]; K.mat(M.bark, RED, r()); K.rod([0, -0.1, 0], [lean * 0.4, h * 0.45, lean * 0.7], w * 1.2, w * 0.85, 9); K.rod([lean * 0.4, h * 0.45, lean * 0.7], top, w * 0.85, w * 0.35, 7); const add = (p, s) => out.pine.push(X + Math.cos(K.rot) * p[0] + Math.sin(K.rot) * p[2], z + p[1], Z - Math.sin(K.rot) * p[0] + Math.cos(K.rot) * p[2], s, r() * 6.283, (r() - 0.5) * 0.12, (r() - 0.5) * 0.12, r()); add([top[0], top[1] + 0.35, top[2]], h * 0.19); const m = 5; for (let i = 0; i < m; i++) { const a = i * 2.4 + r(), u = 0.45 + 0.42 * i / m, l = h * (0.34 - 0.20 * (u - 0.45) / 0.42) * (0.8 + 0.4 * r()), b = [lean * (0.4 + u), h * u, lean * u], e = [b[0] + Math.cos(a) * l, b[1] + 0.12 * l, b[2] + Math.sin(a) * l]; K.rod(b, e, w * 0.45, w * 0.18, 5); add([e[0], e[1] + 0.3, e[2]], h * (0.155 + 0.05 * r())); } return; }
+  const R = h * (0.27 + 0.05 * r()), th = h - R * 1.75, w = 0.08 + h * 0.012; K.mat(M.bark, GREY, r()); K.rod([0, -0.1, 0], [0, th, 0], w * 1.2, w, 8); for (let i = 0; i < 4; i++) { const a = i * 1.6 + r(); K.rod([0, th * 0.9, 0], [Math.cos(a) * R * 0.5, th + R * 0.9, Math.sin(a) * R * 0.5], w * 0.5, w * 0.15, 5); } out.tree.push(X, z + h - R * 0.95, Z, R, r() * 6.283, 0, 0, r());
+}

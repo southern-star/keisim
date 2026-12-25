@@ -22,9 +22,11 @@ export class Stage {
     this.renderFrame = 0; this.envEvery = 2; this.tmp = { m: new THREE.Matrix4() };
   }
   /** Sun direction and air -> every light in the scene. */
-  setLight({ sun, haze = 1.6, overcast = 0, glow = null }) {
+  setLight({ sun, haze = 1.6, overcast = 0, glow = null, plain = null }) {
     const A = this.air.compute(sun, haze, overcast); if (glow) A.glow(glow); this.sun = sun.clone(); F.uSunDir.value.copy(sun); F.uSunE.value.copy(A.sunE); A.sh.forEach((q, i) => F.uSH.value[i].copy(q));
     F.uGround.value.copy(A.mean).multiplyScalar(0.10).addScaledVector(A.sunE, 0.09 * Math.max(0.05, sun.y) / Math.PI * 0.5); F.uFogSky.value.copy(A.mean).multiplyScalar(0.62); this.envDirty = true;
+    // plain: [sky, sun], how far their light on things is brought towards white: between tall houses much of the shade's light comes off their walls, and a camera sets its white by what it sees
+    if (plain) { const grey = (v, k) => { const l = v.x * 0.3 + v.y * 0.6 + v.z * 0.1; v.set(v.x + (l - v.x) * k, v.y + (l - v.y) * k, v.z + (l - v.z) * k); }; F.uSH.value.forEach((v) => grey(v, plain[0])); grey(F.uSunE.value, plain[1]); }
   }
   setSize(w, h) { this.r.setSize(w, h, false); this.post.setSize(w, h); }
 
@@ -59,7 +61,7 @@ export class Stage {
   /** A plain view (model cameras): linear HDR into a render target. */
   sensor(cam, target) {
     const keep = [F.uForwardFog.value, F.uAOOn.value]; F.uForwardFog.value = 1; F.uAOOn.value = 0; if (this.ssr) this.ssr.uSSR.value = 0; this.view(cam, target.width, target.height);
-    const { sun = 1, fog = 1, paved = [1, 1], wet = 1, lamp = 1 } = this.sensorLight || {}, lit = F.uLampC.value.map((c) => c.clone()), e = F.uSunE.value.clone(), d = F.uFog.value.x, w = F.uWet.value; F.uWet.value = Math.min(w, wet); F.uMaxL.value = this.sensorMax || 6000; F.uSunE.value.multiplyScalar(sun); F.uPaved.value.set(...paved); F.uFog.value.x = d * fog; F.uLampC.value.forEach((c) => c.multiplyScalar(lamp));
+    const { sun = 1, fog = 1, paved = [1, 1], wet = 1, lamp = 1, haze = 0 } = this.sensorLight || {}, lit = F.uLampC.value.map((c) => c.clone()), e = F.uSunE.value.clone(), d = F.uFog.value.x, w = F.uWet.value; F.uWet.value = Math.min(w, wet); F.uMaxL.value = this.sensorMax || 6000; F.uSunE.value.multiplyScalar(sun); F.uPaved.value.set(...paved); F.uFog.value.x = Math.max(d * fog, haze); F.uLampC.value.forEach((c) => c.multiplyScalar(lamp));
     this.r.setRenderTarget(target); this.r.clear(); this.r.render(this.world.scene, cam); this.r.setRenderTarget(null); F.uMaxL.value = 6000; F.uSunE.value.copy(e); F.uPaved.value.set(1, 1); F.uFog.value.x = d; F.uWet.value = w; F.uLampC.value.forEach((c, i) => c.copy(lit[i])); [F.uForwardFog.value, F.uAOOn.value] = keep; if (this.ssr) this.ssr.uSSR.value = this.ssrOn === false ? 0 : 1;
   }
 }

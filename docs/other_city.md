@@ -145,6 +145,8 @@ flowchart TD
 
 BとCは組み合わせられます。赤坂では、建物の輪郭と高さを3D都市モデルから、外壁と店先を動画から取りました（[`scripts/akasaka_survey.py`](../scripts/akasaka_survey.py)、[`scripts/export_akasaka.py`](../scripts/export_akasaka.py)）。高さを目測しなくて済み、測った距離のずれも建物の順番に合わせて直せます。
 
+丸の内も同じ組み合わせです（[`scripts/marunouchi_survey.py`](../scripts/marunouchi_survey.py)、[`scripts/export_marunouchi.py`](../scripts/export_marunouchi.py)）。片側に何車線もある広い道と、東京駅やお濠のような一点ものの建物を足すときの見本になります。
+
 ### 歩く人を足す
 
 人の動きは [`web/next/src/world/ginza/crowd.js`](../web/next/src/world/ginza/crowd.js) を共通で使います。新しい街では、[`omori/walk.js`](../web/next/src/world/omori/walk.js) のように、歩ける場所と1 mあたりの人数を渡します。大森駅前は127人で60 fpsでした（Mac mini）。
@@ -204,6 +206,14 @@ node next/tools/shot.mjs run1 "$(cat drive.js)" --q "place=nishioi&pilot=1&intro
 | 脇道の車と互いに待つ | どちらも相手を優先した | 町のデータに優先順位を書く（交差点の `minor`） |
 | 渡っている人に当たる | 徐行のあと、目の前の人へ加速した | 車がほぼ止まるまで、人のほうが待つ |
 | 止まった車の左を擦る | KeiPilotの癖 | 直っていない。走行の記録に残す |
+| 青信号を黄信号と読む | 信号のそばの黄色い銀杏の葉 | KeiPilotのカメラにだけ、葉をくすんだ色で見せる。交差点の近くに植えない |
+| 広い交差点で青信号を見送る | 手前の角にある、横の道の赤信号を自分の信号と見た | KeiPilotのカメラにだけ、斜め横から見た信号の灯りを消す（`marunouchi.js` の `signals.view`） |
+| 青と読めているのに発進をためらう | 正面の高層ビルがくっきり重なっていた | 信号の手前でだけ、KeiPilotのカメラに薄いもやを足す（`lowSun.haze`） |
+| 検証では止まるのに、画面で走らせると赤信号を越える | コマ数が低く、KeiPilotの判断が遅れていた。検証用の走行は毎回答えを待つので気づけない | コマ数が低いときは1コマに撮る画像を増やす（`pilot.js` の `capture`）。実際の画面でも赤信号で止まるかを見る |
+| 高いビルの陰で路面が紺色、日なたで茶色に見える | 空と太陽の光の色を、計算どおりそのまま当てていた | 光の色を白に寄せる（`main.js` の `plain`） |
+| 広い車線の左端に寄って走る | 路側の白線がなく、縁石を車線の端と見た | 縁石との間が0.9 mを超えるところに白線を引く |
+| 決めた周回から外れる | 並んだ車線へ移り、そこから別の道へ曲がった | 周回の間だけ、隣の車線への移動を閉じる（`town.js` の `guide`） |
+| 人が車道を歩き続ける | 道の中央の島を歩道の縁と見なした | 縁石を探し始める位置を、中央の島より外にする（`walk.js` の `from`） |
 | Linuxで推論が1回6秒 | 画面なしのChromeがCPUで推論した | [準備](#準備)の3つのフラグを足す |
 | SSHから起動すると約10倍遅い | 仮想の画面でCPUが描いた | `DISPLAY` をデスクトップの画面に合わせ、ログインしたままにする |
 

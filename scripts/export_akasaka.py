@@ -79,13 +79,13 @@ class Line:
         return d / np.maximum(np.hypot(d[..., 0], d[..., 1]), 1e-9)[..., None]
 
 
-def middle(road, line, s0, s1):
+def middle(road, line, s0, s1, reach=14.0):
     """The middle of the carriageway along a street of the map between two junctions, and its width: measured across it every
     metre away from the junctions, smoothed, and drawn on straight into them."""
     S = np.arange(s0, s1 + 0.01, 1.0)
     P, U = line.at(S), line.u(S, 4.0)
     N = np.stack([-U[:, 1], U[:, 0]], 1)
-    d = np.arange(0.0, 14.0, RES)
+    d = np.arange(0.0, reach, RES)
     off, wide = np.full(len(S), np.nan), np.full(len(S), np.nan)
     for i, (p, n) in enumerate(zip(P, N)):
         if min(S[i] - s0, s1 - S[i]) < min(9.0, (s1 - s0) * 0.3) or not road.at(*p):
