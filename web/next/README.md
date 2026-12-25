@@ -242,4 +242,8 @@ node next/tools/physics_check.mjs
 node next/tools/shot.mjs /tmp/ks "KS.place(1,420); await KS.run(6)" --q "pilot=1" --limit 60
 ```
 
-`KS.run(秒)` は推論を一回ずつ待ちながら固定刻みで走らせます。GitHub Pagesに載せるには `.github/workflows/pages.yml` に `web/next` を加える必要があります（未変更）。
+`KS.run(秒)` は推論を一回ずつ待ちながら固定刻みで走らせます。`main` に入れると、`.github/workflows/pages.yml` がこの画面もGitHub Pagesに載せます。
+
+## 別の都市を足す
+
+地図から新しい町を作り、KeiPilotが走れるか確かめて公開するまでの手順は、[docs/other_city.md](../../docs/other_city.md) にあります。

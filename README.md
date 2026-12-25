@@ -573,6 +573,7 @@ long3c / long3d だけでは、件数の差がばらつきに埋もれたため�
 
 **実在の町: 札幌** (`evaluate.py --osm_town osm_sapporo`、v0.9 から)
 OpenStreetMap の道路と建物から、KeiSim の街を作ります (`keisim/realworld.py`、`scripts/import_osm.py`)。地図データは © OpenStreetMap contributors (ODbL) です。
+別の都市を足して、実写風の画面 ([KeiSim Next](web/next/README.md)) で走らせる手順は [docs/other_city.md](docs/other_city.md) にあります。
 * 評価用の町は、札幌市東区の約 1 km 角 (北緯 43.088〜43.097°、東経 141.360〜141.372°) です。信号のある交差点が 11 か所、信号のない交差点が約 185 か所あります。
 * 信号のない 3 本以上の腕の交差点は、優先道路の交差点にします (`Town._priority_groups`)。道路の種類が上の側、同じなら長い側が優先道路で、反対側の車は優先道路のすべての動きに譲ります。
 * 生活道路は幅 6 m ほどで歩道がなく、人は路側帯を歩きます。交差点の半径は道幅から決めます (生活道路で 8 m)。
