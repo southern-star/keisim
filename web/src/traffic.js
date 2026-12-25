@@ -325,7 +325,8 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
           if (b.from === a.from) continue;
           // priority crossing, a and b from different roads: the minor one gives way whatever the turns
           const minor = prio && major.get(a.from.id) !== major.get(b.from.id);
-          if (minor && major.get(a.from.id) === 0) continue;
+          const rolls = minor && major.get(a.from.id) === 0;   // a has priority: only where the town names the minor road
+          if (rolls && !J.minor) continue;                    // it looks whether the ego there really stops
           if (!prio && (ga === undefined || ga !== gb)) continue;
           const equal = RANK[a.turn] === RANK[b.turn];      // equal pairs once each, in keisim's order
           if (!minor && (RANK[a.turn] > RANK[b.turn] || (equal && (a.from.id > b.from.id || (a.from.id === b.from.id && a.to.id > b.to.id))))) continue;
@@ -338,11 +339,11 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
           }
           if (best >= 2.2) continue;
           if (equal && !minor) equals.push({ a, b, here, there });
-          else a.yields.push({ b, here, there });
+          else a.yields.push(rolls ? { b, here, there, rolls } : { b, here, there });
         }
       }
       // approaches each connector gives way to by rank (taken before the equal pairs: order-independent)
-      const ranked = new Map(conns.map((c) => [c, new Set(c.yields.map((y) => y.b.from.id))]));
+      const ranked = new Map(conns.map((c) => [c, new Set(c.yields.filter((y) => !y.rolls).map((y) => y.b.from.id))]));
       for (const { a, b, here, there } of equals) {
         if (equalGivesWay(J, a, b, ranked)) a.yields.push({ b, here, there });
         else b.yields.push({ b: a, here: there, there: here });
@@ -387,6 +388,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
    *  road kind, then the longer one. Every arm counts for the pair, also one that only leaves the junction (the
    *  start of a one-way road); only the approaches are in the map. */
   function priorityGroups(J, conns) {
+    if (J.minor) return new Map(conns.map((c) => [c.from.id, J.minor.includes(c.from.road) ? 1 : 0]));      // the town says it: these roads give way
     const arms = [];
     for (const c of conns) {
       if (arms.some((a) => a.L === c.from)) continue;
@@ -561,13 +563,25 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
     return { onLane, onConn, box };
   }
 
+  /** A car with priority at a junction whose minor road the town names (J.minor): when the ego comes out of that road
+   *  over its connector b without stopping. One that stands, or slows down before its line, does not count: the car goes
+   *  first, as the sign says (waiting for it, too, left both of them standing). */
+  function egoRolls(b, s2, occ) {
+    const on = (occ.onConn.get(b) || []).find((o) => o.ego), at = on || (occ.onLane.get(b.from.id) || []).find((o) => o.ego && o.next === b);
+    if (!at) return Infinity;
+    const front = at.s + at.L / 2 - (on ? 0 : b.from.len), line = (b.from.stopSign ?? b.from.len) - b.from.len;
+    if (at.v < (front > line + 0.5 ? 0.5 : 2) || front - at.L > s2 + 1.5) return Infinity;
+    return arrival(Math.max(s2 - front, 0), at.v, b.speed ? 1.05 * b.speed : VMAX);
+  }
+
   /** keisim Traffic.min_arrival: earliest time a car with priority over connector `conn` can be in its crossing
    *  (0: already in it). Cars that will stop at their red / yellow line do not count, nor do cars queued behind one
    *  that stands still to go elsewhere (e.g. an oncoming car waiting to turn right itself). A car standing for one its
    *  body would touch (waits: sweepWait) does not come, nor do the cars behind it on b and on the lane before b. */
   function minArrival(conn, t, occ, yields = conn.yields) {
     let best = Infinity;
-    for (const { b, there: s2, onlyInside } of yields) {
+    for (const { b, there: s2, onlyInside, rolls } of yields) {
+      if (rolls) { best = Math.min(best, egoRolls(b, s2, occ)); continue; }
       const vmax = b.speed ? 1.05 * b.speed : VMAX;           // lane graph: the connector's speed limit
       const on = occ.onConn.get(b) || [];
       let held = -Infinity;                                   // the front one of the cars on b standing for a car

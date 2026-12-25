@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import { TILE } from '../../engine/bake.js';
 import { F, makeMaterial, rollPrev, trackPrev } from '../../engine/core.js';
 import { LOT } from '../../physics/streets.js';
+import { crowd } from '../ginza/crowd.js';
 import { facadeMaterial } from '../ginza/facade.js';
+import { People } from '../ginza/figures.js';
 import { leafMaterial } from '../plants.js';
 import { Scatter } from '../scatter.js';
 import { Kit } from '../town/bricks.js';
@@ -17,6 +19,7 @@ import { Signals } from '../town/signals.js';
 import { Parked, openTown } from '../town/town.js';
 import { car } from './cars.js';
 import { printAtlas } from './print.js';
+import { walkways } from './walk.js';
 
 export const openOmori = (buildLanes) => openTown(buildLanes, { worker: new Worker(new URL('./builder.js', import.meta.url), { type: 'module' }), url: '../towns/town_omori_v1.json' });
 
@@ -48,6 +51,9 @@ export async function buildOmori({ world, streets, open, renderer, baker, textur
     else if (m.type === 'tiles') for (const [k, t] of m.tiles) G.tiles.put(k, t); else if (m.type === 'open') { Object.assign(info, { ms: m.ms }, m.count); done = true; } };
   progress(0.75, '街並み'); while (!done) { if (inbox.fail) throw inbox.fail; while (inbox.list.length) take(inbox.list.shift()); await new Promise((r) => setTimeout(r, 4)); }
   api.focus = () => {}; api.ready = () => true; api.settle = async () => {}; api.update = (cam, ego, force) => { F.uLodCam.value.copy(cam); F.uLodEgo.value.copy(ego); for (const s of green.all) s.update(cam, ego, force); };
+  /** The people on foot (walk.js says where; busy: 1 = as in the video): the traffic steps them, show() puts them on the screen. */
+  api.crowd = (busy) => (seed) => { const posts = api.bushes.map((b) => [b.x + org[0], org[1] - b.z, b.r]); return (api.folk = crowd(walkways(data, open.lanes, streets, posts, api.layout.houses), streets, { seed, busy, posts })); };
+  api.show = async () => { api.people = new People(world, api.folk, org, (x, y) => streets.heightAt(x, y), { mix: { kimono: 0, suit: 0.5, trench: 0.6, coat: 0.7, office: 0.7, down: 1.9, parka: 2.2, jacket: 1.5, knit: 1.7, elder: 1.6 } }); await api.people.ready; };
   // ------------------------------------------------------------------ the other cars far off: plain bodies
   const moving = kitMaterial(Z, mat.uniforms.tAtlas.value, { dynamic: true }), make = (build) => { const K = new Kit(); build(K); const g = K.take(), b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9]; g.p.forEach((v, i) => { b[i % 3] = Math.min(b[i % 3], v); b[3 + i % 3] = Math.max(b[3 + i % 3], v); }); g.box = b; const m = mesh(world, g, moving, { shadow: false }); world.scene.remove(m); return m.geometry; };
   const shape = [['van', 'white'], ['hatch', 'silver'], ['kei', 'beige'], ['sedan', 'black', { taxi: true }], ['van', 'navy'], ['hatch', 'white']].map((a) => make((K) => car(K, ...a))), Y = new THREE.Vector3(0, 1, 0), far = Array.from({ length: 16 }, () => { const o = new THREE.Group(), m = new THREE.Mesh(shape[0], moving); o.add(m); o.visible = false; m.frustumCulled = false; world.scene.add(o); o.updateMatrixWorld(true); trackPrev(o); o.id0 = -1; return o; });

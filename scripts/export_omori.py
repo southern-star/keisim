@@ -371,6 +371,22 @@ def lots(m, own, land):
     return {**out, "yard": left}
 
 
+def right_of_way(data, side, street):
+    """Before the station it is the street that stops (its line and its sign are in the video): the side road there goes
+    first, and loses the sign and the paint which the general rule (the longer road goes first) gave it."""
+    c, node = np.array(data["roads"][side]["center"], float), data["roads"][street]["b"]
+    J = next(j for j in data["junctions"] if j["id"] == node)
+    if math.dist(c[-1], J["pos"]) < math.dist(c[0], J["pos"]):
+        c = c[::-1]
+    u, w = (c[1] - c[0]) / math.dist(c[0], c[1]), data["roads"][side]["half_width"]
+    def there(p):  # noqa: E306
+        q = np.mean(np.asarray(p, float), axis=0) - c[0]
+        return -1.0 < q @ u < 9.0 and abs(q[0] * u[1] - q[1] * u[0]) < w
+    data["markings"] = [q for q in data["markings"] if not there(q)]
+    data["stop_signs"] = [q for q in data["stop_signs"] if math.dist(q["pole"], c[0]) > 6]
+    J["minor"] = [street]                                            # read by web/src/traffic.js
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=os.path.join(ROOT, "web", "towns"))
@@ -385,6 +401,7 @@ def main():
     road, walk = ground(m, town, own, solid)
     paint(town, own, m)
     data = export_town(town)
+    right_of_way(data, *([i for i, x in enumerate(R) if x[0] == k][n] for k, n in (("cross", 0), ("street", 2))))
     raster, pad = Raster(BOX, RES), int(30 / RES)
     cut = lambda q: q[pad:pad + raster.H, pad:pad + raster.W]  # noqa: E731
     data["surfaces"] = {"road": trace_shapes(cut(road.a), raster, 4.0), "sidewalk": trace_shapes(cut(walk.a), raster, 2.0)}
