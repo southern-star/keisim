@@ -193,7 +193,7 @@ function wideLanes(lanes) {
  */
 export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesPerKm = 0, parked: parkedPerKm = 0,
   sweep = true, axles = true, boxFix = true, bikeDefer = true, peds: pedsOn = true, walkerCount, scramble = true, inRoad = true, crossRate = undefined,
-  people: ownPeople = null, egoReach = 1.9 } = {}) {
+  people: ownPeople = null, egoReach = 1.9, yieldMore = 0 } = {}) {
   let st = seed >>> 0 || 1;
   const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296);
   const junctions = new Map(data.junctions.map((j) => [j.id, j]));
@@ -373,7 +373,8 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
         const h0 = heading(a.pts[0], a.pts[1]);
         a.wait = 0;
         // (with bicycles the cars that have priority may come past 0.6 m to the right of their line, beside a rider)
-        const clear = YIELD_CLEAR + (bikesPerKm > 0 ? 0.6 : 0);
+        // (yieldMore, an option: this much further back still, where the ego keeps to the left of the middle of a one-way street)
+        const clear = YIELD_CLEAR + (bikesPerKm > 0 ? 0.6 : 0) + yieldMore;
         for (let sb = a.yields[0].here; sb >= -0.01; sb -= 0.25) {
           const sc = sb - 0.9;
           const c = sc >= 0 ? pointOn(a, sc) : [a.pts[0][0] + sc * Math.cos(h0), a.pts[0][1] + sc * Math.sin(h0)];

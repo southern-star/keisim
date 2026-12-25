@@ -14,23 +14,24 @@ const FACE = (K, x0, x1, y0, y1, z = 0) => { if (x1 - x0 > 0.02 && y1 - y0 > 0.0
 /** The inside of a niche: its sides, its ceiling, its floor. */
 const nook = (K, a, c, y0, y1, d) => { K.poly([[a, y0, 0], [a, y0, -d], [a, y1, -d], [a, y1, 0]]); K.poly([[c, y0, -d], [c, y0, 0], [c, y1, 0], [c, y1, -d]]); K.poly([[a, y1, -d], [c, y1, -d], [c, y1, 0], [a, y1, 0]]); K.poly([[a, y0 + 0.01, 0], [c, y0 + 0.01, 0], [c, y0 + 0.01, -d], [a, y0 + 0.01, -d]]); };
 
-export function build(X, b) {
-  const { K, F, P3 } = X; body(K, b, P3, 0.05, (s) => s.other < 2 && s.L > 0.8 && (s.front || s.gap > 1.5));
-  for (const s of b.sides) { if (s.other >= 2 || s.L <= 0.8) continue; const [x, z] = P3(...s.a), rot = frontRot(s.nx, s.ny); K.at(x, 0, z, rot); F.at(x, 0, z, rot); if (b.far) plain(X, s, b, 1); else if (s.front) front(X, s, b); else if (s.gap > 1.5) plain(X, s, b, s.gap > 4 ? 1 : 0.4); }
-  if (!b.far) roof(X, b);
+/** A side may differ from its house (s.own: storeys, ground floor); top: what stands on the roof. */
+export function build(X, b0, top = roof) {
+  const { K, F, P3 } = X; body(K, b0, P3, 0.05, (s) => s.other < 2 && s.L > 0.8 && (s.front || s.gap > 1.5));
+  for (const s of b0.sides) { if (s.other >= 2 || s.L <= 0.8) continue; const b = s.own ? { ...b0, ...s.own } : b0, [x, z] = P3(...s.a), rot = frontRot(s.nx, s.ny); K.at(x, 0, z, rot); F.at(x, 0, z, rot); if (b.far) plain(X, s, b, 1); else if (s.front) front(X, s, b); else if (s.gap > 1.5) plain(X, s, b, s.gap > 4 ? 1 : 0.4); }
+  if (!b0.far) top(X, b0);
 }
 const skin = (K, b, dim = 1) => K.mat(b.clad, b.paint.map((c) => c * dim), b.seed, 0, b.clad === M.metal ? 0.7 : 0.3, b.clad === M.tile ? 0.55 : 0);
 const panel = (F, b, a, c, y0, n, bay0 = 0) => { const [k, bay] = KIND[b.win] || KIND.punch, L = c - a, m = Math.max(1, Math.round(L / (bay0 || bay))); F.mat(L < 1.8 ? PUNCHED : bay0 ? PUNCHED : k, b.tint2 || (k === CURTAIN && b.tint3) || b.paint, b.seed, b.fh / 6, Math.min(1, L / m / 6), 0.5); F.poly([[a, y0, 0], [c, y0, 0], [c, y0 + n * b.fh, 0], [a, y0 + n * b.fh, 0]], [[0, 0], [L, 0], [L, n * b.fh], [0, n * b.fh]]); };
 
 /** A house being painted: a scaffold of pipes and planks, blue netting before it. */
-function net(K, L, y0, y1, D) { for (let x = 0; x < L; x += 1.8) { const c = Math.min(L, x + 1.8); for (let y = y0; y < y1 - 0.2; y += 3.4) { const t = Math.min(y1, y + 3.4), k = ((x * 7 + y * 3) % 1.0) * 0.12; K.mat(M.cloth, [0.045 + k * 0.3, 0.20 + k, 0.36 + k], (x * 0.37 + y * 0.11) % 1); K.poly([[x, y, D], [c, y, D], [c, t, D], [x, t, D]]); K.poly([[c, y, D - 0.01], [x, y, D - 0.01], [x, t, D - 0.01], [c, t, D - 0.01]]); } } K.mat(M.metal, [0.42, 0.42, 0.41], 0.3); for (let x = 0; x <= L + 0.01; x += 1.8) K.rod([x, 0.1, D + 0.05], [x, y1 + 0.3, D + 0.05], 0.025, undefined, 5); for (let y = y0; y < y1; y += 1.7) { K.rod([0, y, D + 0.06], [L, y, D + 0.06], 0.022, undefined, 5); K.box(0, L, y - 0.05, y, 0.25, D - 0.05, 'fd'); } }
+function net(K, L, y0, y1, D, col = null) { for (let x = 0; x < L; x += 1.8) { const c = Math.min(L, x + 1.8); for (let y = y0; y < y1 - 0.2; y += 3.4) { const t = Math.min(y1, y + 3.4), k = ((x * 7 + y * 3) % 1.0) * 0.12; K.mat(M.cloth, col ? col.map((c) => c * (1 + 2 * k)) : [0.045 + k * 0.3, 0.20 + k, 0.36 + k], (x * 0.37 + y * 0.11) % 1); K.poly([[x, y, D], [c, y, D], [c, t, D], [x, t, D]]); K.poly([[c, y, D - 0.01], [x, y, D - 0.01], [x, t, D - 0.01], [c, t, D - 0.01]]); } } K.mat(M.metal, [0.42, 0.42, 0.41], 0.3); for (let x = 0; x <= L + 0.01; x += 1.8) K.rod([x, 0.1, D + 0.05], [x, y1 + 0.3, D + 0.05], 0.025, undefined, 5); for (let y = y0; y < y1; y += 1.7) { K.rod([0, y, D + 0.06], [L, y, D + 0.06], 0.022, undefined, 5); K.box(0, L, y - 0.05, y, 0.25, D - 0.05, 'fd'); } }
 
 /** A side that no street runs along: a wall with a few windows. */
-function plain({ K, F }, s, b, open) { const n = b.n - 1, up = b.gf + n * b.fh; skin(K, b, 0.92); FACE(K, 0, s.L, 0, n ? b.gf : s.h); if (!n) return; if (b.win === 'net' && open === 1) { net(K, s.L, b.gf + 0.6, s.h + 1.4, 0.95); skin(K, b, 0.92); } FACE(K, 0, s.L, up, s.h); if (b.win === 'blank' || s.L < 2.2) FACE(K, 0, s.L, b.gf, up); else panel(F, b, 0, s.L, b.gf, n, open < 1 ? 5.4 : b.far ? 0 : 3.3); }
+function plain({ K, F }, s, b, open) { const n = b.n - 1, up = b.gf + n * b.fh; skin(K, b, 0.92); FACE(K, 0, s.L, 0, n ? b.gf : s.h); if (!n) return; if (b.win === 'net' && open === 1) { net(K, s.L, b.gf + 0.6, s.h + 1.4, 0.95, b.net); skin(K, b, 0.92); } FACE(K, 0, s.L, up, s.h); if (b.win === 'blank' || s.L < 2.2) FACE(K, 0, s.L, b.gf, up); else panel(F, b, 0, s.L, b.gf, n, open < 1 ? 5.4 : b.far ? 0 : 3.3); }
 
 function front(X, s, b) {
   const { K, F } = X, r = rng(b.id * 311 + s.i * 17 + 5), L = s.L, n = b.n - 1, up = b.gf + n * b.fh, base = X.base(s); skin(K, b); if (n) FACE(K, 0, L, up, s.h);
-  if (n) { if (b.win === 'net') net(K, L, b.gf + 0.6, s.h + 1.4, 0.95); if ((b.win === 'balcony' || b.win === 'slab') && L > 4.5) balconies(X, s, b, r); else if (b.win === 'blank') FACE(K, 0, L, b.gf, up); else if (b.win === 'garden' && L > 6) garden(X, s, b, r); else { if (b.tint) b.tint2 = b.win === 'curtain' ? b.tint : null; panel(F, b, 0, L, b.gf, n); skin(K, b, 0.95); for (const [a, c] of [[0, 0.32], [L - 0.32, L]]) K.box(a, c, b.gf, up, 0, 0.07, 'flr'); } skin(K, b, 0.9); K.box(0, L, up - 0.06, up + 0.10, 0, 0.09, 'flrtd'); }
+  if (n) { if (b.win === 'net') net(K, L, b.gf + 0.6, s.h + 1.4, 0.95, b.net); if ((b.win === 'balcony' || b.win === 'slab') && L > 4.5) balconies(X, s, b, r); else if (b.win === 'blank') FACE(K, 0, L, b.gf, up); else if (b.win === 'garden' && L > 6) garden(X, s, b, r); else { if (b.tint) b.tint2 = b.win === 'curtain' ? b.tint : null; panel(F, b, 0, L, b.gf, n); skin(K, b, 0.95); for (const [a, c] of [[0, 0.32], [L - 0.32, L]]) K.box(a, c, b.gf, up, 0, 0.07, 'flr'); } skin(K, b, 0.9); K.box(0, L, up - 0.06, up + 0.10, 0, 0.09, 'flrtd'); }
   // pipes down the wall
   if (L > 5 && r() < 0.8) { const x = r() < 0.5 ? 0.42 : L - 0.42; K.mat(M.plastic, [0.42, 0.41, 0.38], r()); K.rod([x, base, 0.09], [x, s.h - 0.5, 0.09], 0.045, undefined, 7); }
   ground(X, s, b, r, base, units(s, b, r)); signs(X, s, b, r);
@@ -53,13 +54,14 @@ function garden({ K, F, G, P3 }, s, b, r) { const n = b.n - 1, L = s.L; b.tint2 
 /** What the ground floor consists of: [from, to, what]. */
 function units(s, b, r) {
   const L = s.L, out = [];
-  if (b.ground) { const t = (x, y) => (x - s.a[0]) * s.ux + (y - s.a[1]) * s.uy, d = (x, y) => (x - s.a[0]) * s.nx + (y - s.a[1]) * s.ny; for (const [x0, y0, x1, y1, k] of b.ground) { let a = t(x0, y0), c = t(x1, y1); const e = d((x0 + x1) / 2, (y0 + y1) / 2); if (c - a < 0.2 || e < -1.5 || e > 8) continue; a = a < 0.7 ? 0 : a; c = c > L - 0.7 ? L : c; if (c - a > 0.45 && a < L && c > 0) out.push([Math.max(0, a), Math.min(L, c), k]); } if (!out.length) return [[0, L, 'wall']]; }
+  if (b.ground) { const t = (x, y) => (x - s.a[0]) * s.ux + (y - s.a[1]) * s.uy, d = (x, y) => (x - s.a[0]) * s.nx + (y - s.a[1]) * s.ny; for (const [x0, y0, x1, y1, k] of b.ground) { let a = t(x0, y0), c = t(x1, y1); const e = d((x0 + x1) / 2, (y0 + y1) / 2); if (c - a < 0.2 || e < -1.5 || e > 8) continue; a = a < 0.7 ? 0 : a; c = c > L - 0.7 ? L : c; if (b.edge && DEEP.has(k) && L > 3) { a = Math.max(a, b.edge); c = Math.min(c, L - b.edge); } if (c - a > 0.45 && a < L && c > 0) out.push([Math.max(0, a), Math.min(L, c), k]); } if (!out.length) return [[0, L, 'wall']]; }
   else if (L < 2.2 || s.reach > 7) return [[0, L, 'wall']];
   else if (b.shops) { const hall = L > 8 && b.shops !== 'lobby', m = Math.max(1, Math.round((L - (hall ? 2.6 : 0)) / 5.6)); let a = 0; if (hall && b.seed < 0.5) { out.push([0, 2.6, 'lobby']); a = 2.6; } const c = hall && b.seed >= 0.5 ? L - 2.6 : L; for (let i = 0; i < m; i++) { const q = r(); out.push([a + (c - a) * i / m, a + (c - a) * (i + 1) / m, b.shops === 'lobby' ? (i === m >> 1 ? 'lobby' : q < 0.6 ? 'glass' : 'wall') : q < 0.62 ? b.shops : q < 0.80 ? 'shop' : q < 0.90 ? 'food' : 'shutter']); } if (c < L) out.push([c, L, 'lobby']); }
   else { const m = Math.max(1, Math.round(L / 4.2)); for (let i = 0; i < m; i++) { const q = r(); out.push([L * i / m, L * (i + 1) / m, b.n <= 3 ? (q < 0.35 ? 'shutter' : q < 0.6 ? 'home' : 'wall') : q < 0.22 ? 'lobby' : q < 0.40 ? 'shutter' : q < 0.55 ? 'food' : q < 0.68 ? 'shop' : q < 0.80 ? 'garage' : 'wall']); } }
   out.sort((p, q) => p[0] - q[0]); const full = []; let x = 0; for (const u of out) { if (u[0] - x > 0.12) full.push([x, u[0], 'wall']); full.push(u); x = u[1]; } if (L - x > 0.12) full.push([x, L, 'wall']); return full;
 }
 
+const DEEP = new Set(['recess', 'niche', 'lobby', 'garage', 'market']);      // these need a wall at the corner of a house (b.edge: how wide)
 const WARM = new Set(['market', 'store', 'shop', 'food', 'wood', 'shutter']);
 function ground(X, s, b, r, base, list) {
   const { K, F } = X, gf = b.gf, y0 = base; let band = null, k0 = 6 + Math.floor(b.seed * 5.99);
@@ -86,7 +88,7 @@ function ground(X, s, b, r, base, list) {
   if (band) sign(K, b, band, Math.min(gf - 0.55, 2.7), k0);
 }
 /** The band over a shop. */
-function sign(K, b, [a, c, k], hh, i) { const w = c - a, h = Math.min(0.68, b.gf - hh - 0.02, (w - 0.1) / 4.6), y = hh + (b.gf - hh - h) * 0.4, l = Math.min(h * 8, w - 0.1); if (h < 0.22) return; const name = b.band && k !== 'shutter' ? b.band : `b${6 + (i % 6)}`, x = (a + c) / 2, u = ATLAS[name]; K.mat(M.print, [1, 1, 1], 0.3); const e = [u[0] + 0.0006, (u[1] + u[3]) / 2]; K.poly([[a + 0.03, y, 0.13], [c - 0.03, y, 0.13], [c - 0.03, y + h, 0.13], [a + 0.03, y + h, 0.13]], [e, e, e, e]); quad(K, x - l / 2, x + l / 2, y, y + h, 0.134, name, 0.02); K.mat(M.metal, [0.3, 0.3, 0.3], 0.3, 0, 0.7, 0); K.box(a + 0.03, c - 0.03, y, y + h, 0, 0.128, 'lrtd'); }
+function sign(K, b, [a, c, k], hh, i) { const w = c - a, h = Math.min(0.68, b.gf - hh - 0.02, (w - 0.1) / 4.6), y = hh + (b.gf - hh - h) * 0.4, l = Math.min(h * 8, w - 0.1); if (h < 0.22) return; const name = b.bands ? b.bands(k, i) : b.band && k !== 'shutter' ? b.band : `b${6 + (i % 6)}`, x = (a + c) / 2, u = ATLAS[name]; K.mat(M.print, [1, 1, 1], 0.3); const e = [u[0] + 0.0006, (u[1] + u[3]) / 2]; K.poly([[a + 0.03, y, 0.13], [c - 0.03, y, 0.13], [c - 0.03, y + h, 0.13], [a + 0.03, y + h, 0.13]], [e, e, e, e]); quad(K, x - l / 2, x + l / 2, y, y + h, 0.134, name, 0.02); K.mat(M.metal, [0.3, 0.3, 0.3], 0.3, 0, 0.7, 0); K.box(a + 0.03, c - 0.03, y, y + h, 0, 0.128, 'lrtd'); }
 
 function signs({ K }, s, b, r) {
   const t = (x, y) => (x - s.a[0]) * s.ux + (y - s.a[1]) * s.uy, on = (x, y) => { const u = t(x, y), d = (x - s.a[0]) * s.nx + (y - s.a[1]) * s.ny; return u > -0.3 && u < s.L + 0.3 && d > -1 && d < 5; }, L = s.L;
