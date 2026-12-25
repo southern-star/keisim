@@ -15,13 +15,16 @@ import { Signals } from './signals.js';
 
 export const URL_TOWN = '../towns/town_osm_nishioi.json';
 export const LOOP = [27, 35, 45, 88, 89, 120, 122, 121, 72];      // nine lanes that make a block; every drive begins on the first
+// 瑞江・南篠崎 (Edogawa, Tokyo), ?place=mizue: a second town of the same kind, from the map alone (scripts/import_osm.py,
+// docs/other_city.md); its drives begin on lane `first`, a street of houses in the middle of the box
+export const MIZUE_TOWN = { url: '../towns/town_osm_mizue.json', first: 286, addr: ['瑞江', '二丁目', '8'] };
 const NEAR = 165, KEEP = 235, FINE = 84, FINE_KEEP = 130;      // m from the car or the camera to a square's middle: build it, drop it
 
 /** Start the builder; ready as soon as the town can be stood on. */
-export async function openTown(buildLanes, { worker: w = new Worker(new URL('./builder.js', import.meta.url), { type: 'module' }), url = URL_TOWN } = {}) {
+export async function openTown(buildLanes, { worker: w = new Worker(new URL('./builder.js', import.meta.url), { type: 'module' }), url = URL_TOWN, addr } = {}) {
   const box = [], wait = {}; const need = (type) => new Promise((res, rej) => { wait[type] = res; wait.fail = rej; });
   const inbox = { list: box, fail: null }; w.onerror = (e) => { inbox.fail = new Error(e.message || '町を作るスレッドが起動しません'); if (wait.fail) wait.fail(inbox.fail); }; w.onmessage = ({ data: m }) => { if (m.type === 'error') { inbox.fail = new Error(m.message); console.error('[builder]', m.message); if (wait.fail) wait.fail(inbox.fail); } else if (wait[m.type]) { const f = wait[m.type]; delete wait[m.type]; f(m); } else box.push(m); };
-  const first = need('data'), second = need('fields'); w.postMessage({ type: 'open', url: new URL(url, location.href).href }); const { data } = await first, fields = await second, lanes = passable(buildLanes(data)); return { T: { data, origin: data.origin, cfg: data.cfg }, lanes, streets: new Streets(data, fields), tex: fields.tex, worker: w, inbox };
+  const first = need('data'), second = need('fields'); w.postMessage({ type: 'open', url: new URL(url, location.href).href }); const { data } = await first, fields = await second, lanes = passable(buildLanes(data)); return { T: { data, origin: data.origin, cfg: data.cfg }, lanes, streets: new Streets(data, fields), tex: fields.tex, worker: w, inbox, addr };
 }
 /** The navigator of web/src/nav.js picks its way at random; for a measured lap, the lanes of the loop only lead on along it. */
 /** Without the double bends that fold back within a few metres (left at once followed by right, or the reverse, over 90
@@ -51,7 +54,7 @@ export class Parked {
 
 export async function buildTown({ world, streets, open, renderer, baker, textures, progress = () => {} }) {
   const pause = () => new Promise((r) => setTimeout(r, 0)), { worker, inbox } = open, data = open.T.data, org = data.origin; progress(0.05, '外壁と屋根の質感'); await pause(); const Z = townTextures(baker, TILE); progress(0.35, '道路と標示'); await pause();
-  const G = buildGround({ world, renderer, data, streets, fieldTex: open.tex, tex: textures, town: Z }); open.tex = null; progress(0.5, '草木'); await pause(); const mat = kitMaterial(Z, printAtlas()), wire = wireMaterial(), iron = coverMaterial(), green = buildGreen(world, baker), parked = new Parked(world, org), signals = new Signals(world, data, mat, org, (x, y) => streets.heightAt(x, y));
+  const G = buildGround({ world, renderer, data, streets, fieldTex: open.tex, tex: textures, town: Z }); open.tex = null; progress(0.5, '草木'); await pause(); const mat = kitMaterial(Z, printAtlas(8, open.addr)), wire = wireMaterial(), iron = coverMaterial(), green = buildGreen(world, baker), parked = new Parked(world, org), signals = new Signals(world, data, mat, org, (x, y) => streets.heightAt(x, y));
   // ---------------------------------------------------------------- squares: {x, z, far, base: [meshes], fine, asked, tiles}
   const all = new Map(), sq = (k) => { let q = all.get(k); if (!q) { const [i, j] = k.split(',').map(Number); all.set(k, q = { k, x: streets.x0 + (i + 0.5) * CELL - org[0], z: org[1] - streets.y0 - (j + 0.5) * CELL, far: null, base: null, fine: null, asked: 0, tiles: [] }); } return q; };
   const info = { base: 0, fine: 0, built: 0, dropped: 0, worst: 0 }, api = { parked, signals, U: G.U, trees: [], bushes: [], info, layout: null }; let open1 = false, busy = 0, at = null;

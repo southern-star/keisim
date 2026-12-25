@@ -20,7 +20,7 @@ export class Hud {
   }
   /** The menu of places. A page kept by the browser comes back with the place it shows, not with the one chosen last. */
   places() {
-    const A = this.api, here = A.place0 === 'irohazaka' ? `irohazaka:${A.from0}` : A.place0, S = el('select', 'place', PLACES.map(([n, l]) => `<optgroup label="${n}">${l.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</optgroup>`).join(''), this.title);
+    const A = this.api, here = A.place0 === 'irohazaka' ? `irohazaka:${A.from0}` : A.place0, S = el('select', 'place', (A.place0 === 'mizue' ? [[PLACES[0][0], [...PLACES[0][1], ['mizue', '瑞江（地図だけ）']]], ...PLACES.slice(1)] : PLACES).map(([n, l]) => `<optgroup label="${n}">${l.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</optgroup>`).join(''), this.title);
     S.setAttribute('aria-label', '走る場所'); S.title = '走る場所を切り替え'; S.autocomplete = 'off'; S.value = this.here = here; S.onchange = () => { const [k, from] = S.value.split(':'); S.blur(); if (from && A.place0 === k) { this.here = S.value; A.from(from); } else A.place(k, from); };
     S.addEventListener('pointerdown', () => { S.byHand = true; }); S.addEventListener('blur', () => { S.byHand = false; }); addEventListener('pageshow', () => { S.value = this.here; });
   }

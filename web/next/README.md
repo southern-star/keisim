@@ -32,7 +32,7 @@ http://localhost:5180/ を開きます。WebGPUの使えるChromeかEdgeを推�
 | 左上のプルダウン | 走る場所（西大井、いろは坂の下り・上り、銀座、大森駅前、赤坂、丸の内・東京駅前、森、郊外のバイパス）。選ぶとその場所で走り直します |
 | 「条件」 | 従来のKeiSimへの切り替え、安全層（オン・オフ）、時刻（夜明け・朝・昼・夕方。銀座は夜も）、路面（乾燥・濡れ・雨）、音など |
 
-URL: `?place=nishioi|bypass|irohazaka|ginza|omori|akasaka|marunouchi` `?from=up` `?view=chase` `?sky=dawn|morning|noon|dusk|night`（`night`は銀座だけ） `?road=dry|wet|rain` `?intro=0` `?traffic=0` `?cars=12` `?band=0` `?people=0|1|1.6`（銀座、大森駅前、赤坂、丸の内） `?lap=1` `?drive=manual` `?safety=0` `?scale=0.8` `?paint=navy` `?ort=/node_modules/onnxruntime-web/dist/`
+URL: `?place=nishioi|bypass|irohazaka|ginza|omori|akasaka|marunouchi|mizue` `?from=up` `?view=chase` `?sky=dawn|morning|noon|dusk|night`（`night`は銀座だけ） `?road=dry|wet|rain` `?intro=0` `?traffic=0` `?cars=12` `?band=0` `?people=0|1|1.6`（銀座、大森駅前、赤坂、丸の内） `?lap=1` `?drive=manual` `?safety=0` `?scale=0.8` `?paint=navy` `?ort=/node_modules/onnxruntime-web/dist/`
 
 ## 中身
 
@@ -286,6 +286,31 @@ KeiPilot（v0.15.0、安全層オン、他車30台）の実測:
 - 計算で作るもの: 家の外観、塀や門、電柱と電線、標識の絵柄、カーブミラー、駐車車両。地図で空いている敷地には家を足しています（7,934棟のうち4,525棟）。実在の家並みの再現ではありません。
 - 作り方: 町全体の配置は起動時に別スレッド（`builder.js`）で決め、家の細部は48 m角の区画ごとに、車の約165 m以内だけを走りながら作ります。遠い区画は捨て、簡略な形で見せます。まだできていない道に出たときは、暗転して待ちます。
 - `?lap=1` は、比較用に以前の1周654 mだけを回ります。`?lane=383&s=20` で出発する車線と位置を選べます。
+
+地図データ © OpenStreetMap contributors（ODbL）。画面にも表示しています。
+
+## 瑞江（地図だけ、試作）
+
+`?place=mizue` で開きます。プルダウンには、このURLで開いたときだけ出ます。東京都江戸川区の瑞江・南篠崎、約1.0×1.1 km、道路18.8 kmです。[docs/other_city.md](../../docs/other_city.md) の手順Aで、OpenStreetMapの地図だけから作りました。描き方と走り方は西大井と同じです。
+
+```bash
+uv run scripts/import_osm.py --bbox 35.685 139.896 35.694 139.908 --name osm_mizue --out web/towns --routes 4
+```
+
+- 地図のまま使うもの: 道のつながり、一方通行（5本、0.4 km）、信号のある交差点6か所。
+- 決まりや計算で作るもの: 道幅（道の種別ごとの決まった値）、止まれ249か所（信号のない交差点に、取り込みの決まりで置きます）、家並み、塀、電柱、駐車車両。
+- 家並みはほぼ想像です。この地域は地図に建物があまり描かれておらず、使えた輪郭は127棟でした（西大井は3,409棟）。ほかの家は、道に沿って並べた区画に計算で建てています。町名板の丁目と番地も架空です。
+- 「従来のKeiSimで走る」は森へ移ります。従来の画面には瑞江を足していません。
+- 地図の `data/osm/osm_mizue.json` は、町より少し広い範囲（35.683, 139.895, 35.695, 139.910）です。最初の範囲（南の端が35.684）は、短い道が1本、交差点の大きさに収まらず、町を作れませんでした。
+
+KeiPilot（v0.15.0、安全層オン、朝・乾いた路面）の実測。RTX 3060、画面なしのChrome（`shot.mjs --vulkan 1`、推論はWebGPU）で、出発地点と他車の台数を変えて60秒ずつ走らせました。
+
+| 走行 | 距離 | 接触 | 走り直し | 止まっていた割合 |
+|---|---|---|---|---|
+| 12回（他車46台が6回、24台が3回、70台が3回） | 4.0 km | 0 | 0 | 1〜18%（平均8%） |
+
+- KeiSimの手本の運転手は、約600 mの経路を4本とも完走しました（違反0）。
+- 確かめていないこと: ふつうに開いた画面での見え方と速さ、夕方・雨、信号のある交差点と一方通行の道での走り（通ったかどうかを数えていません）。
 
 地図データ © OpenStreetMap contributors（ODbL）。画面にも表示しています。
 
