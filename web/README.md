@@ -42,6 +42,7 @@ uv run scripts/export_town.py --bypass                        # 郊外のバイ�
 python scripts/export_irohazaka.py                          # いろは坂（第一・第二、実在の道、KeiSim Next用）→ town_irohazaka_v1.json、irohazaka_v1.bin（同梱）
 python scripts/export_ginza.py                              # 銀座の裏通り（実在の道と建物、KeiSim Next用）→ town_ginza_v1.json、ginza_v1.bin（同梱）
 python scripts/export_omori.py                              # 大森駅前の通り（実在の道、街並みは走行映像を見て推定、KeiSim Next用）→ town_omori_v1.json（同梱）
+python scripts/export_akasaka.py                            # 赤坂の三つの通り（実在の道と建物、街並みは走行映像を見て推定、KeiSim Next用）→ town_akasaka_v1.json、akasaka_v1.bin（同梱）
 uv run scripts/export_town.py --curve                         # カーブの試験コース 10 種類と弱点の試験コース 2 種類 → town_curve_*.json（同梱）
 cd web && node tools/serve.mjs                               # → http://localhost:5174/?town=1000
 ```

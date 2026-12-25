@@ -143,6 +143,8 @@ flowchart TD
 
 見本は [`scripts/omori_survey.py`](../scripts/omori_survey.py)（読み取った数字）、[`scripts/export_omori.py`](../scripts/export_omori.py)、[`web/next/src/world/omori/`](../web/next/src/world/omori) です。
 
+BとCは組み合わせられます。赤坂では、建物の輪郭と高さを3D都市モデルから、外壁と店先を動画から取りました（[`scripts/akasaka_survey.py`](../scripts/akasaka_survey.py)、[`scripts/export_akasaka.py`](../scripts/export_akasaka.py)）。高さを目測しなくて済み、測った距離のずれも建物の順番に合わせて直せます。
+
 ### 歩く人を足す
 
 人の動きは [`web/next/src/world/ginza/crowd.js`](../web/next/src/world/ginza/crowd.js) を共通で使います。新しい街では、[`omori/walk.js`](../web/next/src/world/omori/walk.js) のように、歩ける場所と1 mあたりの人数を渡します。大森駅前は127人で60 fpsでした（Mac mini）。

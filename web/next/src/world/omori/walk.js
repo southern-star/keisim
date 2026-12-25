@@ -57,7 +57,7 @@ export function walkways(data, lanes, S, posts, solid) {
 }
 
 /** A line without the points that lie within tol metres of it (Douglas and Peucker). */
-function bends(pts, tol) {
+export function bends(pts, tol) {
   if (pts.length < 3) return pts; const a = pts[0], b = pts.at(-1), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let k = 0, far = tol; for (let i = 1; i + 1 < pts.length; i++) { const d = Math.abs((pts[i][0] - a[0]) * (b[1] - a[1]) - (pts[i][1] - a[1]) * (b[0] - a[0])) / L; if (d > far) { far = d; k = i; } }
   return k ? [...bends(pts.slice(0, k + 1), tol).slice(0, -1), ...bends(pts.slice(k), tol)] : [a, b];
 }
