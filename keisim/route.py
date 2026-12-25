@@ -426,6 +426,26 @@ def give_way_left_route(town, rng, length, tries=400):
     return None
 
 
+def signal_turn_route(town, rng, length, turn, tries=400):
+    """A random route whose first junction, within RIGHT_AHEAD m of its start, is a `turn` ("left" or
+    "right") at a signal with a zebra across its exit (Town.lane_crossings): the people there have the same green
+    (roadmap 2s). Drawn as right_turn_route draws, from every road; None when no try finds one."""
+    def over_zebra(c):
+        return c.kind == "conn" and c.turn == turn and town.junctions[c.junction].signalized and \
+            any(town.ped_crossings[z[0]]["junction"] == c.junction for n in c.succ for z in town.lane_crossings.get(n, ()))
+    cands = [l for l in town.road_lanes if town.lanes[l].length > 30.0
+             and any(over_zebra(town.lanes[c]) for c in town.lanes[l].succ)]
+    if not cands:
+        return None
+    for _ in range(tries):
+        start = cands[int(rng.integers(len(cands)))]
+        r = random_route(town, rng, length, start_lane=start, turn_weights={**{"left": 0.2, "straight": 0.2, "right": 0.2}, turn: 4.0})
+        jn = next((j for j in r.junctions if j["s_in"] > r.s_start), None)
+        if jn is not None and jn["s_in"] - r.s_start <= RIGHT_AHEAD and over_zebra(town.lanes[jn["lane"]]):
+            return r
+    return None
+
+
 def _walk(town, rng, lanes, total, s_lo, length, turn_weights):
     """random_route's walk: extend `lanes` (in place) until they hold `length` metres (total so far: `total`)."""
     guard = 0

@@ -16,7 +16,7 @@ from .render.maptex import MapTexture
 from .render.meshes import StaticScene
 from .render.rig import make_renderer
 from .roadnet import Town
-from .route import give_way_left_route, ramp_route, random_route, right_turn_route
+from .route import give_way_left_route, ramp_route, random_route, right_turn_route, signal_turn_route
 from .world import World
 
 PENALTY = {"vehicle": 0.60, "parked": 0.60, "pedestrian": 0.50, "static": 0.65, "red_light": 0.70, "off_road": 0.80, "crosswalk": 0.70,
@@ -115,12 +115,13 @@ class KeiEnv:
     def reset(self, town_seed=0, episode_seed=None, route_length=None, weather=None, render=True, via_ramp=False,
               route=None, via_right=False, via_nav=False, goal=None, nav_map="town", reroute=False, map_error=None,
               map_seed=0, guide="route", stop_at_goal=False, local_map="oracle", map_memory=None, local_ground=None,
-              local_see=None, via_left=False):
+              local_see=None, via_left=False, via_signal=None):
         """town_seed: a procedural town's seed, or a Town (keisim/realworld.py) to drive in. via_ramp: a route that
         takes one of the town's ramps (route.ramp_route; towns without ramps: a random route). via_right: a route
         that starts before a signalised right turn across two or more oncoming lanes (route.right_turn_route; none
         found: a random route). via_left: a route that starts before a left turn that gives way at a crossing without
-        lights (route.give_way_left_route; likewise). route: a given Route in that town instead of a random one (e.g.
+        lights (route.give_way_left_route; likewise). via_signal: "left" or "right", one that starts
+        before that turn at a signal with a zebra across its exit (route.signal_turn_route; likewise). route: a given Route in that town instead of a random one (e.g.
         keisim/curve_course.py). via_nav: the fastest route to a random destination about route_length m away
         instead of a random walk; goal: (x, y), the fastest route from a random start to there
         (keisim/navigation.py; self.nav holds the NavRoute, None otherwise). nav_map: the map those are planned on,
@@ -195,7 +196,8 @@ class KeiEnv:
             if guide in ("map", "fused") and self.trip is not None:
                 self._guide = self._new_guide(self.nav, None)
         else:
-            r = right_turn_route(town, rng, L) if via_right else give_way_left_route(town, rng, L) if via_left else None
+            r = right_turn_route(town, rng, L) if via_right else give_way_left_route(town, rng, L) if via_left else \
+                signal_turn_route(town, rng, L, via_signal) if via_signal else None
             self.route = r if r is not None else \
                 ramp_route(town, rng, L) if via_ramp and town.ramps else random_route(town, rng, L)
         if guide in ("map", "fused") and self._guide is None:
