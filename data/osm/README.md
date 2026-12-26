@@ -18,6 +18,7 @@ Overpass API answers (`keisim/realworld.py` `fetch_osm`, the query of `overpass_
 | `osm_akasaka.json` | 35.6705, 139.7320, 35.6790, 139.7415 | 赤坂 (Minato, Tokyo), the streets of KeiSim Next's `?place=akasaka`: `scripts/export_akasaka.py` → `web/towns/town_akasaka_v1.json`; not in `OSM_BOXES` (data of 2026-12-25) |
 | `osm_marunouchi.json` | 35.6785, 139.7570, 35.6880, 139.7690 | 丸の内 (Chiyoda, Tokyo), the streets of KeiSim Next's `?place=marunouchi`: `scripts/export_marunouchi.py` → `web/towns/town_marunouchi_v1.json`; not in `OSM_BOXES` (data of 2026-12-25) |
 | `osm_roppongi.json` | 35.6575, 139.7255, 35.6655, 139.7355 | 六本木 (Minato, Tokyo), the streets of KeiSim Next's `?place=roppongi`: `scripts/export_roppongi.py` → `web/towns/town_roppongi_v1.json`; not in `OSM_BOXES` (data of 2026-12-26) |
+| `osm_asakusa.json` | 35.7090, 139.7915, 35.7155, 139.8000 | 浅草 (Taito, Tokyo), the streets of KeiSim Next's `?place=asakusa`: `scripts/export_asakusa.py` → `web/towns/town_asakusa_v1.json`; not in `OSM_BOXES` (data of 2026-12-26) |
 | `osm_mizue.json` | 35.683, 139.895, 35.695, 139.910 | 瑞江・南篠崎 (Edogawa, Tokyo), the town of KeiSim Next's `?place=mizue`, from the map alone: `scripts/import_osm.py --bbox 35.685 139.896 35.694 139.908 --name osm_mizue --out web/towns` → `web/towns/town_osm_mizue.json` (the town's box is smaller than the file's); few buildings are mapped here (267 outlines in the town's box); not in `OSM_BOXES` (data of 2026-12-25) |
 
 `osm_sapporo_restrictions.json` and `osm_nishioi_restrictions.json` are the turn restrictions (`type=restriction`
@@ -27,7 +28,7 @@ from those stay as they were; the towns themselves have no turn restrictions. Sa
 
 The Sapporo files were fetched on 2026-10-20. Map data © OpenStreetMap contributors, available under the
 [Open Database License (ODbL) 1.0](https://www.openstreetmap.org/copyright). These files, and the towns derived from
-them (`web/towns/town_osm_*.json`, `web/towns/town_irohazaka_v1.json`, `web/towns/town_ginza_v1.json`, `web/towns/town_omori_v1.json`, `web/towns/town_akasaka_v1.json`, `web/towns/town_marunouchi_v1.json`, `web/towns/town_roppongi_v1.json`), are derivative databases under the ODbL; the rest of this repository is MIT.
+them (`web/towns/town_osm_*.json`, `web/towns/town_irohazaka_v1.json`, `web/towns/town_ginza_v1.json`, `web/towns/town_omori_v1.json`, `web/towns/town_akasaka_v1.json`, `web/towns/town_marunouchi_v1.json`, `web/towns/town_roppongi_v1.json`, `web/towns/town_asakusa_v1.json`), are derivative databases under the ODbL; the rest of this repository is MIT.
 
 The heights of `town_irohazaka_v1.json` and the grids of `web/towns/irohazaka_v1.bin` are not OpenStreetMap's: they are made
 from the elevation tiles of the Geospatial Information Authority of Japan
@@ -42,4 +43,5 @@ The same goes for `town_akasaka_v1.json` and `web/towns/akasaka_v1.bin` (3D都�
 `scripts/export_akasaka.py`, and for `town_marunouchi_v1.json` and `web/towns/marunouchi_v1.bin` (3D都市モデル 東京都千代田区 2025年度 を加工して
 作成), made by `scripts/export_marunouchi.py`. `town_roppongi_v1.json` and `web/towns/roppongi_v1.bin` are made from both: the 3D city model
 (3D都市モデル 東京都港区 2025年度 を加工して作成) and, for the heights of the land, the elevation tiles (国土地理院 標高タイル（基盤地図情報数値標高モデル）を加工して作成);
-`scripts/export_roppongi.py` makes them.
+`scripts/export_roppongi.py` makes them. `town_asakusa_v1.json` and `web/towns/asakusa_v1.bin` are made from the 3D city models of two wards
+(3D都市モデル 東京都台東区・墨田区 2025年度 を加工して作成) by `scripts/export_asakusa.py`.
