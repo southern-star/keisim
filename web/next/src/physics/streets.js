@@ -4,6 +4,7 @@
 // stands asks those: the tyres, the gutters and kerbs, the walls of the lots, the cameras. The way the car takes is a
 // Route (route.js). KeiSim plan coordinates (x east, y north), z up.
 import { clamp, lerp, noise2, rng, smooth } from './noise.js';
+import { Land } from './land.js';
 import { Route } from './route.js';
 
 export const KERB = 0.15, LIP = 0.055, GUTTER = 0.45, LOT = 0.09;      // m: kerb and gutter-lip heights, gutter width, height of the lots
@@ -13,7 +14,7 @@ const Q = 2048, SQUARE = 48;      // the fields are kept as 1/2048 m in 16 bits;
 export class Streets {
   /** data: the town export; fields: {sd, pub} worked out before (by the builder's thread), else they are made here. */
   constructor(data, fields = null) {
-    this.data = data; this.org = data.origin; this.town = true; this.hw = 3.75; this.laneW = 3; this.lane = 0; this.wet = 0; this.route = new Route(); this.bank = data.bank || 0;      // data.pads: paved lots beside the sidewalk, level with it; data.bank: m that the land lies lower than the road; data.river {x, half}: a river from north to south, under bridges
+    this.data = data; this.org = data.origin; this.town = true; this.hw = 3.75; this.laneW = 3; this.lane = 0; this.wet = 0; this.route = new Route(); this.bank = data.bank || 0; this.land = data.terrain ? new Land(data.terrain) : null;      // data.terrain: the lie of the land, where a town is not flat; data.pads: paved lots beside the sidewalk, level with it; data.bank: m that the land lies lower than the road; data.river {x, half}: a river from north to south, under bridges
     const [bx0, by0, bx1, by1] = data.bbox, res = this.res = 0.25, m = 24, size = (a, b) => Math.ceil((b - a + 2 * m) / SQUARE) * SQUARE / res; this.x0 = Math.floor(bx0 - m); this.y0 = Math.floor(by0 - m); this.W = size(bx0, bx1); this.H = size(by0, by1); this.box = [this.x0, this.y0, this.x0 + this.W * res, this.y0 + this.H * res];
     if (fields) { this.sd = fields.sd; this.pub = fields.pub; } else this.measure(); this.repairs();
   }
@@ -85,7 +86,8 @@ export class Streets {
     const r = this.roadSd(x, y); if (r > GUTTER) return 0; if (r > 0.02) return -0.022 * (GUTTER - r) / GUTTER;
     const p = this.pubSd(x, y), top = p > r + 0.5 ? KERB : LIP, up = smooth(0.02, -0.05, r); if (p > 0 || r > -0.12) return lerp(-0.022, top, up); if (this.bank) return lerp(top - 0.03 * smooth(0, -0.3, p), -this.bank, smooth(-0.55, -2.0, p)); return lerp(top, LOT, smooth(0, -0.4, p));
   }
-  heightAt(x, y) { return this.design(x, y); }
+  /** Height of the ground: design() on the lie of the land. */
+  heightAt(x, y) { return this.land ? this.land.at(x, y) + this.design(x, y) : this.design(x, y); }
   /** Roughness [m]: an old town road, patched and sagging a little more than the forest's. (s, d) are any plane coordinates. */
   rough(s, d) { let h = 0, wl = 11, a = 0.0105; for (let k = 0; k < 6; k++) { h += a * (noise2(s / wl + 31.7 * k, d / (wl * 0.7) + 7.7 * k) - 0.5); wl *= 0.47; a *= 0.67; } return h; }
   bumps(x, y) {
@@ -98,7 +100,7 @@ export class Streets {
   mu(x, y) { const r = this.roadSd(x, y); return r < 0 ? lerp(0.6, 0.4, this.wet) : lerp(0.98, 0.6, this.wet); }
   off(g) { return g.off; }
   contact(x, y, hint, g) {
-    const e = 0.06, H = (X, Y) => this.design(X, Y) + this.bumps(X, Y), z = H(x, y), a = H(x + e, y), b = H(x - e, y), c = H(x, y + e), d = H(x, y - e), nx = -(a - b) / (2 * e), ny = -(c - d) / (2 * e), l = 1 / Math.sqrt(nx * nx + ny * ny + 1);
+    const e = 0.06, H = (X, Y) => this.heightAt(X, Y) + this.bumps(X, Y), z = H(x, y), a = H(x + e, y), b = H(x - e, y), c = H(x, y + e), d = H(x, y - e), nx = -(a - b) / (2 * e), ny = -(c - d) / (2 * e), l = 1 / Math.sqrt(nx * nx + ny * ny + 1);
     g.z = 0.4 * z + 0.15 * (a + b + c + d); g.nx = nx * l; g.ny = ny * l; g.nz = l; g.s = this.route.s; g.d = 0; g.mu = this.mu(x, y); g.off = this.roadSd(x, y) < -0.1; return g;
   }
   /** Contour lines of a field at a level, each an ordered polyline [[x, y], ...] with the higher side on its left. */
