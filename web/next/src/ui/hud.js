@@ -6,7 +6,7 @@ const el = (tag, cls, html = '', parent = null) => { const e = document.createEl
 const INK = 'rgba(246,241,230,', LIVE = '#7fe3c3', WARN = '#ff9a5c';
 
 /** The roads there are, for the menu beside the title: [key, name], a key with a colon carries where to start. */
-const PLACES = [['実在の道', [['nishioi', '西大井'], ['irohazaka:down', 'いろは坂・下り'], ['irohazaka:up', 'いろは坂・上り'], ['ginza', '銀座'], ['omori', '大森駅前'], ['akasaka', '赤坂'], ['marunouchi', '丸の内・東京駅前'], ['roppongi', '六本木']]], ['架空の道', [['forest', '森'], ['bypass', '郊外のバイパス']]]];
+const PLACES = [['実在の道', [['nishioi', '西大井'], ['irohazaka:down', 'いろは坂・下り'], ['irohazaka:up', 'いろは坂・上り'], ['ginza', '銀座'], ['omori', '大森駅前'], ['akasaka', '赤坂'], ['marunouchi', '丸の内・東京駅前'], ['roppongi', '六本木'], ['asakusa', '浅草']]], ['架空の道', [['forest', '森'], ['bypass', '郊外のバイパス']]]];
 
 export class Hud {
   constructor(root, api) {
