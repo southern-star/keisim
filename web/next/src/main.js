@@ -102,6 +102,7 @@ async function main() {
   function letter(s) { const b = T.data.iroha.curves.find((c) => s > c.s0 - 14 && s < c.s1) || T.data.iroha.spans.find((c) => c.name && s > c.s0 - 14 && s < c.s1); if (b && b !== letter.b && !dir.intro) hud.say(b.kana ? `第${b.n}カーブ「${b.kana}」 標高 ${Math.round(b.z)} m` : `${b.name}（${Math.round(b.s1 - b.s0)} m）`, 2.6); letter.b = b; }
   /** At the place asked for: stand a while, then drive on. */
   function arrive(dt) { const g = nav.goalInfo(); pilot.goal = !g || g.left === null ? Infinity : g.reached ? 0 : Math.max(0, g.left); arrive.t = g && g.reached ? (arrive.t || 0) + dt : 0; if (arrive.t) stillT = 0; if (arrive.t > 7) { nav.clearGoal(); road.route.stale = true; arrive.t = 0; hud.say(OPEN ? 'このまま走り続けます' : '町の中を走り続けます'); } }
+  if (CITY) forest.signals.pilot = pilot;      // before a light at night its cameras are shown another picture (ginza.js)
   const walkers = (cam, p, fwd) => { if (!forest.people) return; cam.updateMatrixWorld(); forest.people.rain = state.road === 'rain'; forest.people.update(cam, p, fwd, clamp(trafT / 0.05, 0, 1), time, state.sky === 'night'); };      // the people in the streets
   function draw(dt) {
     if (!dt) dt = 1e-4; car.fromVehicle(V, org); { const R = rowsNow(); others.update(R, V.car, dt, stage.cut); if (forest.traffic) forest.traffic(R, others.slot); } const brake = V.press > 0.025 ? 1 : 0; car.lights({ brake, on: CITY && state.sky === 'night' ? 0.3 : 1 }); if (CITY) under(); band.update(manual || dir.intro ? null : pilot.plan && pilot.plan.path, V.car, pilot.held, dt);

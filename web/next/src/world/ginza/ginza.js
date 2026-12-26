@@ -3,6 +3,7 @@
 // put on the screen.
 import * as THREE from 'three';
 import { F, cityLight, makeMaterial, rollPrev, trackPrev } from '../../engine/core.js';
+import { Atmosphere, sunAt } from '../../engine/atmosphere.js';
 import { Kit, M } from '../town/bricks.js';
 import { plainCar } from '../bypass/things.js';
 import { ATLAS } from './atlas.js';
@@ -38,6 +39,15 @@ export async function buildGinza({ world, streets, open, renderer, baker, textur
   { const R = data.surfaces.road, m = makeMaterial({ name: 'yard', paved: true, shadow: false, uniforms: { tTA: { value: Z.a } }, fragPars: 'uniform mediump sampler2DArray tTA;', frag: 'vec4 a = texture(tTA, vec3(vW.xz * .59, 4.)); s.albedo = a.rgb * a.rgb * (.6 + .5 * fbm(vW.xz * .5)) * mix(1., .5, uWet); s.rough = mix(.9, .3, uWet);' }), q = new THREE.Mesh(flat(R.flatMap((r) => r.holes.map((o) => ({ outer: o, holes: [] }))), LOT, org), m); world.add(q, { shadow: false }); }
   progress(0.5, '草木'); await pause(); const green = buildGreen(world, baker, { far: 420, trees: 200 }), parked = new Parked(world, org, 0), signals = new Signals(world, data, mat, org, (x, y) => streets.heightAt(x, y), 40);
   { const D = Float32Array.from([1, 0, 0.1, 1]), t = new THREE.DataTexture(D, 1, 1, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; F.tCanopy.value = t; F.uCanopyRect.value.set(-5000, -5000, 1e-4, 1e-4); }
+  // KeiPilot never learnt the night. Its cameras opened up so far that every lamp of a signal burnt out to the same white disc, red
+  // or green, and it mostly took that for green. With the lamps in their colours it still braked too late between lit windows under
+  // a black sky, and drove on over the line. So at night, from 80 m before a light it faces, its cameras see the street under the
+  // clouds of a dull noon. Only there: at a corner without lights it stood still for longer in that picture than in the night's.
+  { const noon = new Atmosphere().compute(sunAt(12.2, 285, 35.6), 3.7, 0.86), U = ['uSH', 'uGround', 'uFogSky', 'tSky', 'uEnvOn'], day = [noon.sh, noon.mean.clone().multiplyScalar(0.10), noon.mean.clone().multiplyScalar(0.62), noon.tex, 0]; let near = false, night = null, E = 0;
+    const faces = ({ x, y, yaw }) => signals.heads.some(({ s }) => { const dx = s.head[0] - x, dy = s.head[1] - y, c = Math.cos(yaw), q = Math.sin(yaw), d = dx * c + dy * q; return d > 0 && d < 80 && Math.abs(dy * c - dx * q) < 12 && Math.cos(yaw - s.yaw) < -0.5; });
+    signals.look = (on) => { const P = signals.pilot; if (!P) return;
+      if (on && P.stage1.i === 0) { const dark = F.uSH.value[0].y < 0.01, now = dark && faces(P.V.car); if (now && !near) { E = P.E; P.E = 0.1; } else if (near && !now && dark) P.E = E; near = now; }      // all pictures of one answer alike, and the exposure to go with them
+      if (on && near) { night = U.map((k) => F[k].value); U.forEach((k, i) => { F[k].value = day[i]; }); } else if (!on && night) { U.forEach((k, i) => { F[k].value = night[i]; }); night = null; } }; }
   const info = {}, api = { parked, signals, U: G.U, trees: [], bushes: [], info, mat, layout: { walls: lay.walls, houses: lay.houses } }; let done = false;
   const take = (m) => { if (m.type === 'mesh') { if (m.what === 'gutter') mesh(world, m.g, G.gutter, { shadow: false }); else if (m.what === 'covers') mesh(world, m.g, iron, { shadow: false }); else mesh(world, m.g, m.what === 'front' ? faces : mat); }
     else if (m.type === 'light') { const t = new THREE.Data3DTexture(m.data, m.W, m.H, m.D); t.format = THREE.RGBAFormat; t.type = THREE.HalfFloatType; t.minFilter = t.magFilter = THREE.LinearFilter; t.unpackAlignment = 1; t.needsUpdate = true; F.tCity.value = t; F.uCityR.value.set(...m.rect); F.uCityK.value = 1; }

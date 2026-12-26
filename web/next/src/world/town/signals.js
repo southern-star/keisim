@@ -36,8 +36,8 @@ export class Signals {
     }
     if (data.signals.length) add(K, { maxCascade: 2 }); this.view(false);
   }
-  /** Which heads the next picture shows: the real ones, or KeiPilot's. */
-  view(pilot) { for (const h of this.heads) for (const [list, on] of [[h.real, !pilot], [h.eyes, pilot]]) list.forEach((m, i) => { m.visible = on && (i === 0 || (i === 4 ? h.turn : LAMPS[i - 1][0] === h.state)); }); }
+  /** Which heads the next picture shows: the real ones, or KeiPilot's. look: what else a town shows KeiPilot differently. */
+  view(pilot) { if (this.look) this.look(pilot); for (const h of this.heads) for (const [list, on] of [[h.real, !pilot], [h.eyes, pilot]]) list.forEach((m, i) => { m.visible = on && (i === 0 || (i === 4 ? h.turn : LAMPS[i - 1][0] === h.state)); }); }
   /** Is there a light ahead of a car at plan point (x, y), within reach (the far side of the junction it waits at) and turned towards it? */
   ahead(x, y, yaw) { return this.heads.some(({ s }) => { const dx = s.head[0] - x, dy = s.head[1] - y; return dx * dx + dy * dy < this.reach ** 2 && dx * Math.cos(yaw) + dy * Math.sin(yaw) > 0 && Math.cos(yaw - s.yaw) < -0.5; }); }
   update(time) { for (const h of this.heads) { h.state = signalState(h.J, h.s.phase, time); h.turn = !!h.s.arrow && arrowOn(h.J, h.s.phase, time); } this.view(false); }
