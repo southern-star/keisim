@@ -4,10 +4,10 @@ import { rng } from '../../physics/noise.js';
 import { M } from '../town/bricks.js';
 
 const GREY = [0.125, 0.112, 0.095], PALE = [0.17, 0.155, 0.13], RED = [0.14, 0.092, 0.065];
-const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
+export const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
 
 /** Boughs that part and part again, ever thinner; up: how strongly they strive upwards. */
-function bough(K, p, d, L, w, n, r, up) { let q = p; for (let i = 0; i < 2; i++) { const e = q.map((v, k) => v + d[k] * L / 2); K.rod(q, e, w * (1 - 0.22 * i), w * (0.78 - 0.24 * i), w > 0.07 ? 7 : w > 0.035 ? 5 : 3); q = e; d = unit([d[0] + (r() - 0.5) * 0.35, d[1] + up * (r() - 0.25), d[2] + (r() - 0.5) * 0.35]); } if (n > 0) { const m = 3, a0 = r() * 6.28; for (let k = 0; k < m; k++) { const a = a0 + k * 2.1 + 0.6 * r(), s = 0.42 + 0.22 * r(); bough(K, q, unit([d[0] + Math.cos(a) * s, d[1] + up * 0.3, d[2] + Math.sin(a) * s]), L * (0.62 + 0.18 * r()), w * 0.50, n - 1, r, up); } } }
+export function bough(K, p, d, L, w, n, r, up) { let q = p; for (let i = 0; i < 2; i++) { const e = q.map((v, k) => v + d[k] * L / 2); K.rod(q, e, w * (1 - 0.22 * i), w * (0.78 - 0.24 * i), w > 0.07 ? 7 : w > 0.035 ? 5 : 3); q = e; d = unit([d[0] + (r() - 0.5) * 0.35, d[1] + up * (r() - 0.25), d[2] + (r() - 0.5) * 0.35]); } if (n > 0) { const m = 3, a0 = r() * 6.28; for (let k = 0; k < m; k++) { const a = a0 + k * 2.1 + 0.6 * r(), s = 0.42 + 0.22 * r(); bough(K, q, unit([d[0] + Math.cos(a) * s, d[1] + up * 0.3, d[2] + Math.sin(a) * s]), L * (0.62 + 0.18 * r()), w * 0.50, n - 1, r, up); } } }
 
 export function plant(kit, P3, [x, y, kind, h, z0], ground, out) {
   const r = rng(Math.floor(Math.abs(x * 97 + y * 31)) + 5), [X, Z] = P3(x, y), z = z0 || ground(x, y), K = kit(x, y); K.at(X, z, Z, r() * 6.28);

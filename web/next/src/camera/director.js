@@ -48,7 +48,7 @@ export class Director {
   /** Distance along the road from s = b to s = a (a town's route is a ring). */
   along(a, b) { return this.road.gap ? this.road.gap(a, b) : a - b; }
   /** In town: keep a camera out of the houses and off the garden walls, over ground that belongs to the street. */
-  free(e, m = 0.4, low = 7.5) { const R = this.road; if (!R.town || e.y > low) return e; for (let i = 0; i < 4; i++) { const x = e.x + this.org[0], y = this.org[1] - e.z, d = R.pubSd(x, y); if (d >= m) break; const [gx, gy] = R.grad(R.pub, x, y), l = Math.hypot(gx, gy); if (l < 0.05) break; e.x += gx / l * (m - d); e.z -= gy / l * (m - d); } return e; }
+  free(e, m = 0.4, low = 7.5) { const R = this.road; if (!R.town || (R.land ? e.y - this.ground(e.x, e.z) : e.y) > low) return e; for (let i = 0; i < 4; i++) { const x = e.x + this.org[0], y = this.org[1] - e.z, d = R.pubSd(x, y); if (d >= m) break; const [gx, gy] = R.grad(R.pub, x, y), l = Math.hypot(gx, gy); if (l < 0.05) break; e.x += gx / l * (m - d); e.z -= gy / l * (m - d); } return e; }
   setMode(m) { this.mode = m; if (m === 'auto') this.next = 0; else this.view = null; }      // the next update cuts to it
 
   cut(name, c = this.last) {

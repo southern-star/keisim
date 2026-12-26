@@ -12,7 +12,8 @@ export class Kit {
   constructor() { this.ch = new Chunk(); this.at(0, 0, 0, 0); }
   /** Frame of what follows: origin (three.js x, y, z) and the direction its front (+z) faces, as rotation.y. */
   at(x, y, z, rot) { this.x = x; this.y = y; this.z = z; this.c = Math.cos(rot); this.s = Math.sin(rot); this.rot = rot; return this; }
-  world(p) { return [this.x + this.c * p[0] + this.s * p[2], this.y + p[1], this.z - this.s * p[0] + this.c * p[2]]; }
+  /** lift(x, z): how much higher the land is there, in a town with slopes; what is built follows it. */
+  world(p) { const x = this.x + this.c * p[0] + this.s * p[2], z = this.z - this.s * p[0] + this.c * p[2]; return [x, this.y + p[1] + (this.lift ? this.lift(x, z) : 0), z]; }
   /** Set the look: material, tint (linear), seed 0..1 and three parameters 0..1. */
   mat(m, tint = [0.5, 0.5, 0.5], seed = 0, a = 0, b = 0, c = 0) { this.ma = [...enc(tint), m]; this.mb = [seed, a, b, c].map((x) => Math.max(0, Math.min(255, Math.round(255 * x)))); return this; }
   vert(p, n, u) { const C = this.ch, w = this.world(p); C.p.push(...w); C.nn.push(Math.round(127 * (this.c * n[0] + this.s * n[2])), Math.round(127 * n[1]), Math.round(127 * (-this.s * n[0] + this.c * n[2])), 0); C.u.push(u[0], u[1]); C.A.push(...this.ma); C.B.push(...this.mb); return C.k++; }
