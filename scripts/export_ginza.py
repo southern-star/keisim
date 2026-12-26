@@ -297,17 +297,22 @@ def clear(found, road, blocks):
         p = np.stack([(b["pts"][:, 0] - way.x0) / RES, (way.y1 - b["pts"][:, 1]) / RES], 1)
         cv2.polylines(way.a, [np.round(p).astype(np.int32)], False, 1, int((b["w"] - 1.2) / RES))
     keep = []
+    m = Mask()
     for b in found:
-        m = Mask()
-        m.fill(b["ring"])
-        area, on = m.a.sum() * RES * RES, (m.a & way.a).sum() * RES * RES
+        m.fill(b["ring"])             # only the part of the plan round the house is looked at
+        (x0, y0), (x1, y1) = b["ring"][:, :2].min(0), b["ring"][:, :2].max(0)
+        i, j = max(0, int((x0 - m.x0) / RES) - 3), max(0, int((m.y1 - y1) / RES) - 3)
+        q = np.s_[j:max(0, int((m.y1 - y0) / RES) + 4), i:max(0, int((x1 - m.x0) / RES) + 4)]
+        own = m.a[q].copy()
+        m.a[q] = 0
+        area, on = own.sum() * RES * RES, (own & way.a[q]).sum() * RES * RES
         if on > 0.5 * area:
             continue
         if on > 10:
-            c = max(cv2.findContours(m.a & (1 - road.a), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea).reshape(-1, 2)
-            b["ring"] = np.stack([m.x0 + (c[:, 0] + 0.5) * RES, m.y1 - (c[:, 1] + 0.5) * RES, np.zeros(len(c))], 1)
-        elif on < 0.1 and (m.a & road.a).sum() * RES * RES > 30:
-            road.a[m.a > 0] = 0
+            c = max(cv2.findContours(own & (1 - road.a[q]), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)[0], key=cv2.contourArea).reshape(-1, 2)
+            b["ring"] = np.stack([m.x0 + (c[:, 0] + i + 0.5) * RES, m.y1 - (c[:, 1] + j + 0.5) * RES, np.zeros(len(c))], 1)
+        elif on < 0.1 and (own & road.a[q]).sum() * RES * RES > 30:
+            road.a[q][own > 0] = 0
         keep.append(b)
     return keep
 

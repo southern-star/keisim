@@ -198,10 +198,10 @@ def points(by, ways):
     return np.array([G.xy(by[i]["lat"], by[i]["lon"]) for i in n], float)
 
 
-def lines_of(osm):
+def lines_of(osm, streets=STREETS, width=WIDTH):
     by = {e["id"]: e for e in osm["elements"]}
     out = {}
-    for k, (parts, before, after) in STREETS.items():
+    for k, (parts, before, after) in streets.items():
         p = [points(by, w) for w in parts]
         q = p[0]
         if len(p) == 2:               # half way between the two carriageways
@@ -212,12 +212,14 @@ def lines_of(osm):
             q = ((Q + T[j]) / 2)[ok]
             h = np.hanning(9)
             q = np.stack([np.convolve(np.pad(q[:, i], 4, mode="reflect", reflect_type="odd"), h / h.sum(), "valid") for i in (0, 1)], 1)
-        elif k in WIDTH:              # the map's corners, rounded
+        elif k in width:              # the map's corners, rounded
             l = Line(q)
             q = l.at(np.arange(0, l.L, 1.0))
             h = np.hanning(23)
             q = np.stack([np.convolve(np.pad(q[:, i], 11, mode="reflect", reflect_type="odd"), h / h.sum(), "valid") for i in (0, 1)], 1)
         out[k] = Line(q)
+    if "kan3n" not in out:
+        return out
     # the ring road's side of the crossing at 六丁目 begins in the middle of it
     r = out["roppongi"]
     c = r.at(np.arange(0, r.L, 0.5))
@@ -227,11 +229,11 @@ def lines_of(osm):
     return out
 
 
-def network(osm, road):
+def network(osm, road, streets=STREETS, meet=NODES, width=WIDTH):
     """Junction centres, and the blocks of the streets between them (a -> b in the direction the street is listed)."""
-    line = lines_of(osm)
-    on = {k: [] for k in STREETS}
-    for n, ks in NODES.items():       # where the first two meet, or come nearest to each other; the rest at their nearest point
+    line = lines_of(osm, streets, width)
+    on = {k: [] for k in streets}
+    for n, ks in meet.items():       # where the first two meet, or come nearest to each other; the rest at their nearest point
         a, b = line[ks[0]], line[ks[1]]
         A, B = a.at(np.arange(0, a.L, 0.5)), b.at(np.arange(0, b.L, 0.5))
         D = np.hypot(*(A[:, None] - B[None]).transpose(2, 0, 1))
@@ -243,7 +245,7 @@ def network(osm, road):
             C = line[k].at(np.arange(0, line[k].L, 0.5))
             on[k].append((np.hypot(*(C - c).T).argmin() * 0.5, n))
     blocks, foot = [], {}
-    for k, (_, before, after) in STREETS.items():
+    for k, (_, before, after) in streets.items():
         ends = sorted(on[k])
         if before:
             ends = [(max(0, ends[0][0] - before), (k, "from")), *ends]
@@ -253,8 +255,8 @@ def network(osm, road):
             p = line[k].at(np.arange(s0, s1 + 0.01, 1.0))
             c = v = None
             u = (p[-1] - p[0]) / math.dist(p[0], p[-1])
-            if k in WIDTH:
-                w = WIDTH[k]
+            if k in width:
+                w = width[k]
             elif np.abs((p - p[0]) @ np.array([-u[1], u[0]])).max() < 2.5 and s1 - s0 > 40:
                 c, v, w = G.middle(road, p[0], p[-1])
             else:
@@ -324,8 +326,10 @@ class Slopes(Town):
         """The strips in the middle of these streets are raised: no right-turn lanes in them."""
 
 
-def trim_lines(data):
-    """The lines along the lanes end at the stop line, not on the zebra behind it."""
+def trim_lines(data, keep=False):
+    """The lines along the lanes end at the stop line, not on the zebra behind it. keep: what is a stop line
+    for one street stays, and so do the lines across the junction; without it a stop line that lies askew to another street is cut
+    away, and all the lines of a short block with it."""
     arms = []
     for J in data["junctions"]:
         if J["signalized"]:
@@ -339,9 +343,13 @@ def trim_lines(data):
     out = []
     for q in data["markings"]:
         Q = np.array(q, float)
+        if keep and any(np.ptp((Q - p) @ u) < 1.2 and np.ptp((Q - p) @ np.array([-u[1], u[0]])) > 1.8 and abs((Q - p).mean(0) @ u + back) < 1.5
+                        and abs((Q - p).mean(0) @ np.array([-u[1], u[0]])) < w for p, u, w in arms):
+            out.append(Q.round(2).tolist())
+            continue
         for p, u, w in arms:
             a, b = (Q - p) @ u, (Q - p) @ np.array([-u[1], u[0]])
-            here = (np.abs(a) < back + 25) & (np.abs(b) < w)
+            here = (np.abs(a) < back + 25) & (a < (8 if keep else 1e9)) & (np.abs(b) < w)
             if not here.any() or a[here].max() < 0.05 - back or np.ptp(b[here]) > 1.2 and np.ptp(a[here]) < 1.2:
                 continue                      # not here, ends before it, or lies across the road (the stop line itself)
             cut, n = [], len(Q)
@@ -359,7 +367,7 @@ def trim_lines(data):
     data["markings"] = out
 
 
-def zebras(blocks):
+def zebras(blocks, V=V):
     """(block, metres along it) of the zebras of the survey."""
     out = []
     for k, s in V.ZEBRAS:
@@ -495,13 +503,13 @@ def frontage(line, ring, side, reach):
 REACH = {"roppongi": 36.0, "gaien": 27.0, "keyaki": 30.0, "kan3": 24.0, "back": 14.0, "imoarai": 15.0, "udon": 12.0}
 
 
-def looks(blds, way):
+def looks(blds, way, V=V, far=REACH):
     """{number of the house: what the survey says of it}, with the pieces of the ground floor as points of the plan."""
     out, reach = {}, {}
     for k, e, s, look in V.HOUSES:
         side = 1 if e == "L" else -1
         if (k, side) not in reach:
-            reach[k, side] = [(i, f) for i, b in enumerate(blds) if (f := frontage(way[k], b["p"], side, REACH[k]))]
+            reach[k, side] = [(i, f) for i, b in enumerate(blds) if (f := frontage(way[k], b["p"], side, far[k]))]
         near_ = [(max(f[0] - s, s - f[1], 0) * 2 + f[2], i, f) for i, f in reach[k, side] if f[0] - 3 < s < f[1] + 3]
         if not near_:
             print("no house at", k, e, s)
@@ -518,7 +526,7 @@ def looks(blds, way):
     return out
 
 
-def things(road, way):
+def things(road, way, V=V):
     """What the survey saw along the streets; single things never stand on a carriageway: they go outwards to the sidewalk."""
     out = []
     for k, st, s, d, *v in V.THINGS:
@@ -561,19 +569,20 @@ def things(road, way):
     return out
 
 
-def rows(road, way, nodes, blds):
-    """Trees, rails, lamps and the like in rows along the kerbs; none on the junctions, on a carriageway or in a house."""
+def rows(road, way, nodes, blds, V=V, room=lambda n, kind: 0 if n in "VYU" else 21 if kind == "rail" else 23):
+    """Trees, rails, lamps and the like in rows along the kerbs; none on the junctions (room: how far off), on a carriageway or in
+    a house."""
     solid = G.Mask()
     for b in blds:
         solid.fill(np.asarray(b["p"], float))
     out = {"trees": [], "things": [], "rails": []}
     free = lambda x, y, r: not any(road.at(x + a * r, y + c * r) or solid.at(x + a * r, y + c * r) for a, c in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)))  # noqa: E731
-    clear = lambda x, y, m: all(math.dist((x, y), c) > m for n, c in nodes.items() if isinstance(n, str) and n not in "VYU")  # noqa: E731
+    clear = lambda x, y, kind: all(math.dist((x, y), c) > room(n, kind) for n, c in nodes.items() if isinstance(n, str))  # noqa: E731
     for kind, k, side, s0, s1, step, d, *v in V.ROWS:
         last = None
         for s in np.arange(s0, min(way[k].L, s1) - 0.5, step):
             q = along(road, way, k, side, s, d)
-            if q is None or not free(q[0], q[1], 0.3) or not clear(q[0], q[1], 21 if kind == "rail" else 23):
+            if q is None or not free(q[0], q[1], 0.3) or not clear(q[0], q[1], kind):
                 last = None
                 continue
             if kind == "rail":        # from post to post

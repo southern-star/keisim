@@ -193,7 +193,7 @@ function wideLanes(lanes) {
  */
 export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesPerKm = 0, parked: parkedPerKm = 0,
   sweep = true, axles = true, boxFix = true, bikeDefer = true, peds: pedsOn = true, walkerCount, scramble = true, inRoad = true, crossRate = undefined,
-  people: ownPeople = null, egoReach = 1.9, yieldMore = 0 } = {}) {
+  people: ownPeople = null, egoReach = 1.9, yieldMore = 0, passStill = false, keen = false } = {}) {
   let st = seed >>> 0 || 1;
   const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296);
   const junctions = new Map(data.junctions.map((j) => [j.id, j]));
@@ -226,6 +226,8 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
   // lane graph: KeiSim's give-way table comes with the connectors (also the narrow bends of road-type towns)
   const yielding = graph ? graph.conns.some((c) => c.yields.length) : twoPhase || priority;
   if (yielding && !graph) makeYields();
+  let egoWas = 0, egoGain = 0, egoStill = 0;                  // the ego's speed a step ago, how fast it grows (m/s^2), how long it has stood
+  if (yielding && graph) lookOut();
   const roadLanes = lanes.filter((L) => L.len > 30 && L.kind !== 'ramp');
   const totalLen = roadLanes.reduce((a, L) => a + L.len, 0);
   const truckRoadLanes = truckLanes ? roadLanes.filter((L) => truckLanes.has(L)) : [];
@@ -379,6 +381,40 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
           const sc = sb - 0.9;
           const c = sc >= 0 ? pointOn(a, sc) : [a.pts[0][0] + sc * Math.cos(h0), a.pts[0][1] + sc * Math.sin(h0)];
           if (others.every((p) => Math.hypot(p[0] - c[0], p[1] - c[1]) >= clear)) { a.wait = sb; break; }
+        }
+      }
+    }
+  }
+
+  /** A lane graph brings its own give-way table, which does not hold the cars with priority. Where the town names the minor
+   *  road of a junction without lights (J.minor), they look out for the ego there (rolls, see egoRolls), and early: from
+   *  where it moves off at its line, braking hard if they have to. With lights (keen, an option) those who go straight on
+   *  look out for the ego that turns right before them: from where it drives on past the point at which it ought to wait. */
+  function lookOut() {
+    for (const J of junctions.values()) {
+      if (J.signalized ? !keen : !J.minor) continue;
+      const conns = graph.conns.filter((c) => c.junction === J.id), out = conns.filter((c) => (J.signalized ? c.turn === 'right' && c.yields.length : J.minor.includes(c.from.road)));
+      for (const a of conns) {
+        if (out.includes(a) || a.yields.length) continue;
+        for (const b of out) {
+          if (J.signalized && (a.turn !== 'straight' || !b.yields.some((q) => q.b === a))) continue;
+          let best = 2.2, y = null;
+          for (let s = 0; s <= a.len; s += 0.5) {           // (every half metre: a straight one has a point at each end only)
+            const p = pointOn(a, s);
+            for (let r = 0; r <= b.len; r += 0.5) {
+              const q = pointOn(b, r), d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+              if (d < best) { best = d; y = { b, here: s, there: r, rolls: true, turn: J.signalized }; }
+            }
+          }
+          if (y) a.yields.push(y);
+        }
+        if (!a.yields.length) continue;
+        a.yields.sort((p, q) => p.here - q.here);
+        const others = a.yields.flatMap((y) => { const q = []; for (let r = 0; r <= y.b.len; r += 0.5) q.push(pointOn(y.b, r)); return q; });
+        a.early = true; a.wait = 0;
+        for (let sb = a.yields[0].here; sb >= 0.9; sb -= 0.25) {
+          const c = pointOn(a, sb - 0.9);
+          if (others.every((p) => Math.hypot(p[0] - c[0], p[1] - c[1]) >= YIELD_CLEAR)) { a.wait = sb; break; }
         }
       }
     }
@@ -538,6 +574,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
         if (phaseOf.has(g.from.id)) push(box, g.junction, phaseOf.get(g.from.id));
       }
     }
+    let egoBox = null;
     if (ego) {
       const d = en && en.decision;
       let inside = false;
@@ -545,11 +582,11 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
         if (en.s < d.sIn && en.s > d.sIn - d.lane.len) {
           push(onLane, d.lane.id, { s: d.lane.len - (d.sIn - en.s), v: ego.v, L: EGO.L, next: d.conn, ego: true });
           if (phaseOf.has(d.lane.id) && en.s + EGO.L / 2 > d.sIn - STOP_SETBACK + 0.5 && ego.v > 1.0) {
-            push(box, d.junction, phaseOf.get(d.lane.id)); inside = true;
+            push(box, d.junction, phaseOf.get(d.lane.id)); inside = true; egoBox = d.junction;
           }
         } else if (en.s >= d.sIn && en.s < d.sOut) {
           push(onConn, d.conn, { s: en.s - d.sIn, v: ego.v, L: EGO.L, ego: true });
-          if (phaseOf.has(d.lane.id)) { push(box, d.junction, phaseOf.get(d.lane.id)); inside = true; }
+          if (phaseOf.has(d.lane.id)) { push(box, d.junction, phaseOf.get(d.lane.id)); inside = true; egoBox = d.junction; }
         }
       }
       if (!inside) {
@@ -561,17 +598,30 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
       }
     }
     for (const l of onLane.values()) l.sort((a, b) => b.s - a.s);
-    return { onLane, onConn, box };
+    return { onLane, onConn, box, egoBox };
+  }
+
+  /** Nothing of car c touches the standing ego on the next 30 m of its path (half a metre to spare). */
+  function clearOf(c, ego) {
+    for (let a = 0; a <= 30; a++) {
+      const p = c.route.pointAt(c.s + a), dx = p[0] - ego.x, dy = p[1] - ego.y;
+      const f = dx * Math.cos(ego.yaw) + dy * Math.sin(ego.yaw), l = -dx * Math.sin(ego.yaw) + dy * Math.cos(ego.yaw);
+      if (Math.abs(f) < (EGO.L + c.W) / 2 + 0.5 && Math.abs(l) < (EGO.W + c.W) / 2 + 0.5) return false;
+    }
+    return true;
   }
 
   /** A car with priority at a junction whose minor road the town names (J.minor): when the ego comes out of that road
    *  over its connector b without stopping. One that stands, or slows down before its line, does not count: the car goes
-   *  first, as the sign says (waiting for it, too, left both of them standing). */
-  function egoRolls(b, s2, occ) {
+   *  first, as the sign says (waiting for it, too, left both of them standing). turn: the ego turns right at the lights,
+   *  and counts from where it drives on past its waiting point. */
+  function egoRolls(b, s2, occ, early, turn) {
     const on = (occ.onConn.get(b) || []).find((o) => o.ego), at = on || (occ.onLane.get(b.from.id) || []).find((o) => o.ego && o.next === b);
     if (!at) return Infinity;
-    const front = at.s + at.L / 2 - (on ? 0 : b.from.len), line = (b.from.stopSign ?? b.from.len) - b.from.len;
-    if (at.v < (front > line + 0.5 ? 0.5 : 2) || front - at.L > s2 + 1.5) return Infinity;
+    const front = at.s + at.L / 2 - (on ? 0 : b.from.len); if (turn) return front < b.wait + 0.3 || at.v < 0.8 || front - at.L > s2 + 1.5 ? Infinity : arrival(Math.max(s2 - front, 0), at.v, b.speed ? 1.05 * b.speed : VMAX);
+    const line = (b.from.stopSign ?? b.from.len) - b.from.len;
+    const off = front > line + 0.5 ? 0.5 : early && egoGain > 0.15 && front > line - 2 ? 0.7 : 2;      // m/s: it comes
+    if (at.v < off || front - at.L > s2 + 1.5) return Infinity;
     return arrival(Math.max(s2 - front, 0), at.v, b.speed ? 1.05 * b.speed : VMAX);
   }
 
@@ -581,8 +631,8 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
    *  body would touch (waits: sweepWait) does not come, nor do the cars behind it on b and on the lane before b. */
   function minArrival(conn, t, occ, yields = conn.yields) {
     let best = Infinity;
-    for (const { b, there: s2, onlyInside, rolls } of yields) {
-      if (rolls) { best = Math.min(best, egoRolls(b, s2, occ)); continue; }
+    for (const { b, there: s2, onlyInside, rolls, turn } of yields) {
+      if (rolls) { best = Math.min(best, egoRolls(b, s2, occ, conn.early, turn)); continue; }
       const vmax = b.speed ? 1.05 * b.speed : VMAX;           // lane graph: the connector's speed limit
       const on = occ.onConn.get(b) || [];
       let held = -Infinity;                                   // the front one of the cars on b standing for a car
@@ -1275,6 +1325,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
 
   function step(dt, t, ego, egoNav) {
     const occ = occupancy(ego, egoNav);
+    if (ego) { egoGain += ((ego.v - egoWas) / dt - egoGain) * 0.3; egoWas = ego.v; egoStill = ego.v < 0.1 ? egoStill + dt : 0; }
     const bc = bikes ? bikes.circles(true) : null;
     lastOcc = occ;
     const lcg = graph ? laneChangeGaps(dt, ego) : null;
@@ -1342,6 +1393,8 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
           if (!stop && d < 12) {
             const inBox = occ.box.get(J.id);
             if (inBox && inBox.some((p) => p !== ph)) stop = true;          // a car of another phase is inside
+            // (passStill, an option: the ego alone, standing there out of this car's way. Each waited for the other to go)
+            if (stop && passStill && egoStill > 6 && occ.egoBox === J.id && inBox.filter((p) => p !== ph).length === 1 && clearOf(c, ego)) stop = false;
             const exit = segs[apK + 2];
             if (!stop && exit && exit.kind === 'lane') {
               const q = occ.onLane.get(exit.lane.id) || [];
@@ -1383,7 +1436,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
           c.givingWay = true;
           if (gi < gap) { gap = gi; vl = 0; }
         }
-        if (yc && dW >= -0.5 && dW <= 40 && !(c.v > 1 && dW < c.v * c.v / 8) && minArrival(yc, t, occ) < YIELD_GAP) {
+        if (yc && dW >= -0.5 && dW <= 40 && !(c.v > 1 && dW < c.v * c.v / (yc.early ? 12 : 8)) && minArrival(yc, t, occ) < YIELD_GAP) {
           const gw = Math.max(dW, 0) + IDM.s0 - 0.3;          // the IDM stands still s0 behind the gap: at the point
           c.givingWay = true;
           if (gw < gap) { gap = gw; vl = 0; }
