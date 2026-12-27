@@ -3,7 +3,7 @@
 // blur over the shutter time, bloom, ghosts and the sun's star, metering, distortion, rolling shutter, film response, grain.
 import * as THREE from 'three';
 import { FRAME, NOISE, SHADOW, SKY } from './glsl.js';
-import { F } from './core.js';
+import { F, SWITCHES } from './core.js';
 
 const HF = THREE.HalfFloatType, V2 = THREE.Vector2, V3 = THREE.Vector3, V4 = THREE.Vector4, M4 = THREE.Matrix4;
 const v = (value) => ({ value });
@@ -36,7 +36,7 @@ export class Post {
       uK: v(0), uS: v(10), uMaxC: v(18), uBlades: v(new V3(7, 0.3, 0.75)), uShut: v(1), uAsp: v(1), uSoft: v(0), uBloomR: v(1), uFlat: v(0),
       uLens: v(new V4(0, 0, 0, 0)), uVig: v(1), uGrain: v(1), uRS: v(new V2()), uBloomK: v(0.05), uFlareK: v(1), uSun: v(new V4()), uLook: v(0), uFade: v(1), uSensor: v(new V2(1, 1)), uDrops: v(0), uBars: v(0), uSharp: v(0.25), uCosFov: v(0),
     };
-    const P = (name, frag, vert = '') => { const m = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, uniforms: { ...F, ...this.U }, depthTest: false, depthWrite: false, vertexShader: vert || 'out vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: HEAD + frag }); return m; };
+    const P = (name, frag, vert = '') => { const m = new THREE.ShaderMaterial({ name, glslVersion: THREE.GLSL3, defines: { ...SWITCHES }, uniforms: { ...F, ...this.U }, depthTest: false, depthWrite: false, vertexShader: vert || 'out vec2 vUv; void main(){ vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: HEAD + frag }); return m; };
     this.m = {
       ao: P('ao', NOISE + FRAME + DEPTH + /* glsl */`
         uniform sampler2D tAux, tHist; uniform vec2 uProj; uniform float uReset;

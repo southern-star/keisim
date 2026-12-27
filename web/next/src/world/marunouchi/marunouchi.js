@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { TILE } from '../../engine/bake.js';
 import { F, makeMaterial, rollPrev, trackPrev } from '../../engine/core.js';
+import { gap } from '../../gaps.js';
 import { LOT } from '../../physics/streets.js';
 import { SSR } from '../forest.js';
 import { crowd } from '../ginza/crowd.js';
@@ -64,7 +65,7 @@ export async function buildMarunouchi({ world, streets, open, renderer, baker, t
   // KeiPilot has never seen an avenue in autumn: next to so much yellow it took a green light for an amber one and stood. Its cameras see the leaves of the ginkgos nearly grey; the screen shows them as they are
   // Over so wide a junction its own light is 42 m off and small, while the red one of the side street hangs at the near corner: seen from 55 degrees aside it shone as brightly as from the front, and it was taken for its own.
   // The hood and the narrow beam of a real lamp leave next to nothing of it there, so to its cameras a lamp seen from more than 40 degrees aside is dark
-  { const view = signals.view.bind(signals), e = F.uLodEgo.value; signals.view = (on) => { view(on); uDull.value = on ? 0.85 : 0; if (on) for (const h of signals.heads) { const x = e.x + org[0] - h.s.head[0], y = org[1] - e.z - h.s.head[1]; if (x * Math.cos(h.s.yaw) + y * Math.sin(h.s.yaw) < 0.77 * Math.hypot(x, y)) for (let i = 1; i < h.eyes.length; i++) h.eyes[i].visible = false; } }; }
+  { const view = signals.view.bind(signals), e = F.uLodEgo.value; signals.view = (on) => { view(on); uDull.value = on && gap('leaves') ? 0.85 : 0; if (on && gap('aside')) for (const h of signals.heads) { const x = e.x + org[0] - h.s.head[0], y = org[1] - e.z - h.s.head[1]; if (x * Math.cos(h.s.yaw) + y * Math.sin(h.s.yaw) < 0.77 * Math.hypot(x, y)) signals.shown(h).forEach((m, i) => { if (i) m.visible = false; }); } }; }
   green.ginkgo = new Scatter(world, [{ to: 40, max: 40, geometry: tall(620, 0.30), material: leaf('ginkgo', GOLD), shadowGeometry: tall(260, 0.44) }, { to: 130, max: 130, geometry: tall(240, 0.48), material: leaf('ginkgo1', GOLD) }, { to: 1000, max: 360, geometry: tall(80, 0.82), material: leaf('ginkgo2', GOLD), cast: false }]);
   green.pine = new Scatter(world, [{ to: 40, max: 140, geometry: pad(190, 0.34), material: leaf('pine', PINE), shadowGeometry: pad(90, 0.5) }, { to: 130, max: 500, geometry: pad(70, 0.56), material: leaf('pine1', PINE) }, { to: 620, max: 1800, geometry: pad(26, 0.90), material: leaf('pine2', PINE), cast: false }]); green.all.push(green.ginkgo, green.pine);
   { const D = Float32Array.from([1, 0, 0.1, 1]), t = new THREE.DataTexture(D, 1, 1, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; F.tCanopy.value = t; F.uCanopyRect.value.set(-5000, -5000, 1e-4, 1e-4); }

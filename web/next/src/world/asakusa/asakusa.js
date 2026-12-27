@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { CMD } from '../../../../src/nav.js';
 import { TILE } from '../../engine/bake.js';
 import { F, makeMaterial, rollPrev, trackPrev } from '../../engine/core.js';
+import { gap } from '../../gaps.js';
 import { LOT } from '../../physics/streets.js';
 import { SSR } from '../forest.js';
 import { crowd } from '../ginza/crowd.js';
@@ -92,7 +93,7 @@ export async function buildAsakusa({ world, streets, open, renderer, baker, text
   { const red = world.scene.children.find((m) => m.isMesh && m.material.name === 'red'), view = signals.view.bind(signals), e = F.uLodEgo.value, H = signals.heads, twin = new Map(H.map((h) => [h, H.find((o) => o !== h && o.s.junction === h.s.junction && Math.hypot(o.s.head[0] - h.s.head[0], o.s.head[1] - h.s.head[1]) < 20)]));
     /** How squarely a light faces the car (1: it looks into it). Of two near each other for two streets KeiPilot sees the one that faces it, as through a visor. */
     const square = (h) => { const x = e.x + org[0] - h.s.head[0], y = org[1] - e.z - h.s.head[1]; return (x * Math.cos(h.s.yaw) + y * Math.sin(h.s.yaw)) / Math.hypot(x, y); };
-    signals.view = (on) => { view(on); uDull.value = on ? 0.85 : 0; red.visible = !on; if (on) for (const h of H) { const q = square(h), o = twin.get(h); if (q < 0.77 || o && square(o) > q) for (let i = 1; i < h.eyes.length; i++) h.eyes[i].visible = false; } }; }
+    signals.view = (on) => { view(on); uDull.value = on && gap('leaves') ? 0.85 : 0; red.visible = !(on && gap('setts')); if (on && gap('aside')) for (const h of H) { const q = square(h), o = twin.get(h); if (q < 0.77 || o && square(o) > q) signals.shown(h).forEach((m, i) => { if (i) m.visible = false; }); } }; }
   green.ginkgo = new Scatter(world, [{ to: 40, max: 40, geometry: tall(560, 0.26), material: leaf('ginkgo', GOLD), shadowGeometry: tall(240, 0.40) }, { to: 130, max: 90, geometry: tall(220, 0.42), material: leaf('ginkgo1', GOLD) }, { to: 800, max: 160, geometry: tall(76, 0.74), material: leaf('ginkgo2', GOLD), cast: false }]); green.all.push(green.ginkgo);
   { const D = Float32Array.from([1, 0, 0.1, 1]), t = new THREE.DataTexture(D, 1, 1, THREE.RGBAFormat, THREE.FloatType); t.needsUpdate = true; F.tCanopy.value = t; F.uCanopyRect.value.set(-5000, -5000, 1e-4, 1e-4); }
   const info = {}, wire = wireMaterial(), api = { parked, signals, U: G.U, trees: [], bushes: [], info, mat, layout: null }; let done = false;

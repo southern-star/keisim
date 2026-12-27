@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { TILE } from '../../engine/bake.js';
 import { F, makeMaterial, rollPrev, trackPrev } from '../../engine/core.js';
+import { gap } from '../../gaps.js';
 import { LOT } from '../../physics/streets.js';
 import { crowd } from '../ginza/crowd.js';
 import { facadeMaterial } from '../ginza/facade.js';
@@ -38,7 +39,7 @@ export async function buildAkasaka({ world, streets, open, renderer, baker, text
   // The green lamp is 0.3 times as bright for KeiPilot as in the other towns. Before a light its cameras see little of the sun and
   // open up; at 0.30 the green burnt out towards white, it took it for yellow and stood through the whole of it. Red and yellow
   // stay as they are: with all three dimmed it read the red but no longer braked for it in time.
-  progress(0.5, '草木'); await pause(); const green = buildGreen(world, baker, { far: 420, trees: 200, hedges: [60, 60] }), parked = new Parked(world, org, 0), signals = new Signals(world, data, mat, org, (x, y) => streets.heightAt(x, y), 40, 0.09);
+  progress(0.5, '草木'); await pause(); const green = buildGreen(world, baker, { far: 420, trees: 200, hedges: [60, 60] }), parked = new Parked(world, org, 0), signals = new Signals(world, data, mat, org, (x, y) => streets.heightAt(x, y), 40, gap('green') ? 0.09 : 0.30);
   // small maples in December: a thin crown, red
   const leaves = green.sprays.leaves, fall = (name, o) => leafMaterial(name, leaves, { trans: '1.1', ...o }), RED = { tint: [3.4, 0.34, 0.22], tint2: [3.0, 0.62, 0.26] };
   green.cherry = new Scatter(world, [{ to: 34, max: 30, geometry: crownBall(7, 120, 0.27, 12), material: fall('maple', RED), shadowGeometry: crownBall(7, 120, 0.27, 12) }, { to: 120, max: 60, geometry: crownBall(7, 60, 0.38, 12), material: fall('maple1', RED) }, { to: 420, max: 60, geometry: crownBall(7, 26, 0.60, 12), material: fall('maple2', RED), cast: false }]); green.all.push(green.cherry);
