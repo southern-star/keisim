@@ -1,6 +1,6 @@
 // What is printed in front of 大森駅: bands and plates of the shops, posters, vending machines, road signs. Every name is made
 // up; what the shops in the video are called is not used. One canvas.
-import * as THREE from 'three';
+import { printed } from '../../engine/bake.js';
 import { BANDS, H, PLATES, R, TALLS, W } from './atlas.js';
 import { rng } from '../../physics/noise.js';
 
@@ -13,8 +13,9 @@ const TALL = [['美容室', 'サクラ色', '#d77a98', WH], ['カラオケ', '�
 const PAIR = [['#f4f1e8', BK], ['#1d4f86', WH], ['#e8b23a', '#33230f'], ['#25603f', WH], ['#26282d', '#eadfc4'], ['#f0ece0', '#8a4a1c'], ['#dce9f0', '#174e74'], ['#6a3a22', '#f7e8c8']];
 
 /** own: the words of another town ({band, plate, tall}) and what it prints elsewhere (more). */
-export function printAtlas(aniso = 8, { band = BAND, plate = PLATE, tall = TALL, more = null } = {}) {
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#8a8a86'; g.fillRect(0, 0, W, H);
+export const printAtlas = (aniso = 8, own = {}) => printed(W, H, (g) => draw(g, own), aniso);
+function draw(g, { band = BAND, plate = PLATE, tall = TALL, more = null }) {
+  g.fillStyle = '#8a8a86'; g.fillRect(0, 0, W, H);
   const at = (k, f) => { const [x, y, w, h] = R[k]; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); f(w, h); g.restore(); }, fill = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); }, disc = (x, y, r, col) => { g.fillStyle = col; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
   const text = (s, x, y, px, col, { bold = 700, align = 'center', max, font = GO } = {}) => { g.font = `${bold} ${px}px ${font}`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(s, x, y, max); }, down = (s, x, y0, y1, px, col, o) => { const n = [...s].length, st = Math.min(px * 1.12, (y1 - y0) / n); [...s].forEach((q, j) => text(q, x, y0 + ((y1 - y0) - st * n) / 2 + st * (j + 0.5), Math.min(px, st * 0.92), col, o)); };
   for (let i = 0; i < BANDS; i++) at(`b${i}`, (w, h) => { const [bg, ink, s, sub] = band[i], m = i % 3 === 0 ? GO : i % 3 === 1 ? GO : MIN; fill(bg, 0, 0, w, h); if (i === 2) { fill('#e6a93c', 0, 0, w, 16); fill('#1f6b45', 0, 16, w, 14); fill('#2d6aa8', 0, h - 14, w, 14); } if (i === 1) fill('#e8eef4', 0, h - 16, w, 6); text(s, sub ? w * 0.42 : w / 2, h / 2 + 3, 84, ink, { bold: 800, max: w * (sub ? 0.72 : 0.9), font: m }); if (sub) text(sub, w * 0.87, h / 2 + 3, 34, ink, { bold: 600, max: w * 0.22 }); });
@@ -37,5 +38,4 @@ export function printAtlas(aniso = 8, { band = BAND, plate = PLATE, tall = TALL,
   at('name', (w, h) => { fill('#0e3f7e', 0, 0, w, h); text('桜新道  Sakura-shindo', w / 2, h / 2 + 2, 42, WH, { max: w - 30 }); }); at('cone', (w, h) => fill('#d8501c', 0, 0, w, h));
   at('park_band', (w, h) => { fill('#d8cba4', 0, 0, w, h); fill('#a34a3c', 0, h - 18, w, 7); fill('#a34a3c', 0, h - 8, w, 5); text('駅ビル駐車場', w / 2, h / 2 - 8, 100, '#8a3566', { bold: 800, max: w - 200 }); }); at('park_yellow', (w, h) => { fill('#efc42e', 0, 0, w, h); text('P 駅ビル駐車場', w / 2, 56, 60, '#23304a', { bold: 800, max: w - 40 }); fill('#23304a', 24, 100, w - 48, 5); text('最大料金', w * 0.24, 172, 46, '#8a2c1c', { bold: 800 }); text('1,500円', w * 0.66, 174, 108, '#8a2c1c', { bold: 800, max: w * 0.6 }); }); at('park_red', (w, h) => { fill('#a8382a', 0, 0, w, h); down('駐車場', w / 2, 20, h - 230, 100, WH, { bold: 800 }); fill(WH, 10, h - 214, w - 20, 200); text('24', w / 2, h - 146, 92, '#22304a', { bold: 800 }); text('時間', w / 2, h - 58, 48, '#22304a', { bold: 800 }); });
   if (more) more({ g, at, fill, disc, text, down, GO, MIN, WH, BK });
-  const t = new THREE.CanvasTexture(c); t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.colorSpace = THREE.NoColorSpace; return t;
 }

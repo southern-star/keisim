@@ -2,7 +2,7 @@
 // road, pictures of the same trees for the whole mountainside, and the dwarf bamboo under them.
 import * as THREE from 'three';
 import { makeMaterial } from '../../engine/core.js';
-import { sprayBuilder } from '../../engine/bake.js';
+import { keep, sprayBuilder } from '../../engine/bake.js';
 import { noise2, rng } from '../../physics/noise.js';
 import { Geo, NMAP, TREE_H, crown, trunk } from '../plants.js';
 import { scatterMaterial } from '../scatter.js';
@@ -76,17 +76,16 @@ export const barkLook = (X, k) => scatterMaterial({ name: 'bark-' + KINDS[k].nam
 const AZ = 8, EL = 3, ELS = [0, 0.55, 1.1], W = 13, H = 19.5;
 /** One picture atlas of every kind from 8 sides and 3 heights; n.a: 1 where there are leaves. */
 export function bakeTrees(baker, sprays, bough, dead, X) {
-  const r = baker.r, tw = 112, th = 168, rows = EL * KINDS.length, out = {}, cam = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, 0, 200), cc = new THREE.Color(), ca = r.getClearAlpha(); r.getClearColor(cc);
+  const r = baker.r, tw = 112, th = 168, rows = EL * KINDS.length, sheet = () => baker.target(tw * AZ, th * rows, { depthBuffer: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, samples: 4 }), out = { a: sheet(), n: sheet() };
   const mk = (leafy, spray, body) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms: { tA: tex(spray.a), tD: tex(dead.a), tB: tex(leafy === 'fir' ? X.bark.a : X.rock.a), uB: tex(V(1, 1, 1)) }, vertexShader: `${leafy ? 'in vec4 aInfo;' : ''} out vec2 u; out vec3 n; out vec4 f; void main(){ u = uv; n = normal; f = ${leafy ? 'aInfo' : 'vec4(0.)'}; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
     fragmentShader: `precision highp float; in vec2 u; in vec3 n; in vec4 f; layout(location=0) out vec4 o; uniform sampler2D tA, tD, tB; uniform vec3 uB; void main(){ vec3 c; float leaf = ${leafy ? '1.' : '0.'}; ${leafy ? 'vec4 t = f.w > .5 ? texture(tD, u) : texture(tA, u); if (t.a < .3) discard; c = t.rgb * t.rgb * f.y;' : 'vec4 t = texture(tB, u); c = uB * (.55 + .8 * t.a);'} vec3 N = normalize(n); ${body} }` });
-  const scenes = KINDS.map((K, k) => { const s = new THREE.Scene(), a = new THREE.Mesh(K.fir ? trunk(1, 0.62, 12, 1) : limbs(k, 8, true)), b = new THREE.Mesh(K.fir ? crown(1, 0) : foliage(k, 520, 1.45)); for (const m of [a, b]) { m.frustumCulled = false; if (K.fir) m.scale.setScalar(FIR); s.add(m); } return { s, a, b, K, spray: K.fir ? bough : sprays[k === 0 ? 0 : 1] }; });
+  keep(() => { const cam = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, 0, 200), cc = new THREE.Color(), ca = r.getClearAlpha(); r.getClearColor(cc); const scenes = KINDS.map((K, k) => { const s = new THREE.Scene(), a = new THREE.Mesh(K.fir ? trunk(1, 0.62, 12, 1) : limbs(k, 8, true)), b = new THREE.Mesh(K.fir ? crown(1, 0) : foliage(k, 520, 1.45)); for (const m of [a, b]) { m.frustumCulled = false; if (K.fir) m.scale.setScalar(FIR); s.add(m); } return { s, a, b, K, spray: K.fir ? bough : sprays[k === 0 ? 0 : 1] }; });
   for (const [key, body, clear] of [['a', 'o = vec4(sqrt(c), 1.);', [0.42, 0.42, 0.40]], ['n', 'o = vec4(N * .5 + .5, leaf);', [0.5, 0.75, 0.5]]]) {
-    const t = baker.target(tw * AZ, th * rows, { depthBuffer: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, samples: 4 }); t.scissorTest = false; r.setRenderTarget(t); r.setClearColor(new THREE.Color().setRGB(...clear, THREE.LinearSRGBColorSpace), 0); r.clear();
+    const t = out[key]; t.scissorTest = false; r.setRenderTarget(t); r.setClearColor(new THREE.Color().setRGB(...clear, THREE.LinearSRGBColorSpace), 0); r.clear();
     scenes.forEach((o, k) => { o.a.material = mk(false, o.spray, body); o.a.material.uniforms.uB.value.set(...(o.K.bark || [0.10, 0.07, 0.05])); o.b.material = mk(o.K.fir ? 'fir' : 'leaf', o.spray, body);
       for (let e = 0; e < EL; e++) for (let i = 0; i < AZ; i++) { const az = i / AZ * Math.PI * 2, el = ELS[e]; cam.position.set(0, H / 2 - 0.6, 0).add(V(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).multiplyScalar(100)); cam.up.set(0, 1, 0); cam.lookAt(0, H / 2 - 0.6, 0); cam.updateMatrixWorld(); t.viewport.set(i * tw, (k * EL + e) * th, tw, th); r.setRenderTarget(t); r.render(o.s, cam); } });
-    out[key] = t.texture;
   }
-  r.setRenderTarget(null); r.setClearColor(cc, ca); return out;
+  r.setRenderTarget(null); r.setClearColor(cc, ca); }); return { a: out.a.texture, n: out.n.texture };
 }
 /** Static squares of pictures; list: [{x, y, z, sc, k, c, yaw}]. from, to: where the real tree hands over to its picture. */
 export function farTrees(world, atlas, list, { from, to, cell = 200, end = 1050, fadeEnd = 160 }) {

@@ -6,13 +6,21 @@ import { Car, PAINTS } from './car.js';
 import { clamp, noise2, rng } from '../physics/noise.js';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion, M4 = THREE.Matrix4;
+const KEEP = 3;      // m: so much nearer another car has to be before it takes over somebody's model
 
 export class Others {
-  /** paints: the colours of the cars, in turn; extra: more models, with their `kind` (trucks); kindOf(row): which kind a car of the traffic is, when they are told apart. */
-  constructor(world, road, org, n = 5, { extra = [], kindOf = null, paints = null } = {}) { this.kindOf = kindOf; this.road = road; this.org = org; const names = Object.keys(PAINTS).filter((k) => k !== 'red'); this.cars = Array.from({ length: n }, (_, i) => { const c = new Car(world, { type: i % 3 === 2 ? 'kei' : 'hatch', paint: paints ? paints[i % paints.length] : names[(i * 3 + 1) % names.length], detail: i % 3 === 2 ? 0.032 : 0.034, hero: false }); c.root.visible = false; c.kind = i % 3 === 2 ? 'kei' : 'hatch'; return c; }); for (const c of extra) { c.root.visible = false; this.cars.push(c); } this.slot = new Map(); }
+  /** n: how many of them have a model at a time; paints: the colours of the cars, in turn; extra: more models, with their `kind` (trucks); kindOf(row): which kind a car of the traffic is, when they are told
+   *  apart. Then there are n models of each kind, so that whichever cars are near, all of them get one of their own size; no more of them are drawn. */
+  constructor(world, road, org, n = 5, { extra = [], kindOf = null, paints = null } = {}) { this.n = n; this.kindOf = kindOf; this.road = road; this.org = org; const names = Object.keys(PAINTS).filter((k) => k !== 'red'), kinds = Array.from({ length: n }, (_, i) => (i % 3 === 2 ? 'kei' : 'hatch')); if (kindOf) for (const k of ['kei', 'hatch']) kinds.push(...Array(n - kinds.filter((q) => q === k).length).fill(k)); this.cars = kinds.map((kind, i) => { const c = new Car(world, { type: kind, paint: paints ? paints[i % paints.length] : names[(i * 3 + 1) % names.length], detail: kind === 'kei' ? 0.032 : 0.034, hero: false }); c.root.visible = false; c.kind = kind; return c; }); for (const c of extra) { c.root.visible = false; this.cars.push(c); } this.slot = new Map(); }
+  /** Those that get a model; all: the cars around, the nearest first. Where trucks are told apart they are chosen on their own, for a truck's model fits nobody else: of the nearest
+   *  eight taken together the seventh car had none, however near it was. A car looks different when it gets or loses its model, so it keeps it until another one is KEEP nearer. */
+  nearest(all) {
+    if (!this.kindOf) return all.slice(0, this.cars.length); const d = (o) => o.d - (this.slot.has(o.r[0]) ? KEEP : 0);
+    return [false, true].flatMap((truck) => all.filter((o) => (this.kindOf(o.r) === 'truck') === truck).sort((a, b) => d(a) - d(b)).slice(0, truck ? this.cars.filter((c) => c.kind === 'truck').length : this.n)).sort((a, b) => a.d - b.d);
+  }
   /** rows: traffic.drawList(); the nearest ones get a model. */
   update(rows, ego, dt, cut = false) {
-    const near = rows.map((r) => ({ r, d: Math.hypot(r[1] - ego.x, r[2] - ego.y) })).filter((o) => o.d < 230).sort((a, b) => a.d - b.d).slice(0, this.cars.length), ids = new Set(near.map((o) => o.r[0]));
+    const near = this.nearest(rows.map((r) => ({ r, d: Math.hypot(r[1] - ego.x, r[2] - ego.y) })).filter((o) => o.d < 230).sort((a, b) => a.d - b.d)), ids = new Set(near.map((o) => o.r[0]));
     for (const [id, c] of this.slot) if (!ids.has(id)) { c.root.visible = false; this.slot.delete(id); }
     for (const { r } of near) {
       let c = this.slot.get(r[0]), fresh = false; if (!c) { const used = [...this.slot.values()], want = this.kindOf && this.kindOf(r); c = this.cars.find((q) => !used.includes(q) && (!want || q.kind === want)) || (want && want !== 'truck' ? this.cars.find((q) => !used.includes(q) && q.kind !== 'truck') : null); if (!c) continue; this.slot.set(r[0], c); c.root.visible = true; c.S = { x: r[1], y: r[2], v: 0, spin: 0, z: 0, vz: 0, p: 0, vp: 0, ro: 0, vr: 0, yaw: r[3], hint: null }; fresh = true; }

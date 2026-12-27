@@ -2,6 +2,7 @@
 // bends and at every bend its letter of the いろは (20 letters up, 28 down). The boards are drawn here after no particular original.
 import * as THREE from 'three';
 import { makeMaterial } from '../../engine/core.js';
+import { printed } from '../../engine/bake.js';
 import { Geo } from '../plants.js';
 import { mergeGeos } from '../forest.js';
 import { OPEN } from './pass.js';
@@ -27,10 +28,10 @@ export function furniture({ world, road, land, E }) {
   const cyl = new THREE.CylinderGeometry(0.5, 0.5, 1, 8), cube = new THREE.BoxGeometry(1, 1, 1), poles = [];
 
   // ------------------------------------------------------------------ boards
-  const curves = road.T.data.iroha.curves, S = 256, cols = 8, rows = 7, cv = document.createElement('canvas'); cv.width = S * cols; cv.height = S * rows; const c = cv.getContext('2d'), F = '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif', Fs = '"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif';
+  const curves = road.T.data.iroha.curves, S = 256, cols = 8, rows = 7, F = '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif', Fs = '"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif', tx = printed(S * cols, S * rows, (c) => {
   curves.forEach((b, i) => { const x = (i % cols) * S, y = Math.floor(i / cols) * S; c.fillStyle = '#3a2415'; c.fillRect(x, y, S, S); c.strokeStyle = '#e9e2d2'; c.lineWidth = 5; c.strokeRect(x + 12, y + 12, S - 24, S - 24); c.fillStyle = '#f4efe2'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `700 142px ${F}`; c.fillText(b.kana, x + S / 2, y + 104); c.font = `700 27px ${Fs}`; c.fillText(`第${b.n}カーブ`, x + S / 2, y + 192); c.font = `600 22px ${Fs}`; c.fillText(`標高 ${Math.round(b.z)} m`, x + S / 2, y + 224); });
   { const x = 7 * S, y = 6 * S; c.fillStyle = '#f2b705'; c.fillRect(x, y, S, S); c.fillStyle = '#15130f'; for (let i = 0; i < 2; i++) { const u = x + 36 + i * 96; c.beginPath(); c.moveTo(u, y + 24); c.lineTo(u + 46, y + 24); c.lineTo(u + 106, y + S / 2); c.lineTo(u + 46, y + S - 24); c.lineTo(u, y + S - 24); c.lineTo(u + 60, y + S / 2); c.fill(); } }
-  const tx = new THREE.CanvasTexture(cv); tx.anisotropy = 8; tx.generateMipmaps = true; tx.minFilter = THREE.LinearMipmapLinearFilter; tx.colorSpace = THREE.NoColorSpace;
+  });
   const B = new Geo(), board = (P, yaw, w, h, cell, flip = false) => { const u0 = (cell % cols) / cols + 0.002, v1 = 1 - Math.floor(cell / cols) / rows - 0.003, u1 = u0 + 1 / cols - 0.004, v0 = v1 - 1 / rows + 0.006, r = [-Math.sin(yaw), 0, -Math.cos(yaw)], n = [Math.cos(yaw), 0, -Math.sin(yaw)], q = []; for (const [a, b] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) q.push(B.v([P[0] + r[0] * a * w / 2 + n[0] * 0.03, P[1] + b * h, P[2] + r[2] * a * w / 2 + n[2] * 0.03], n, [(a > 0) !== flip ? u1 : u0, b ? v1 : v0])); B.tri(q[0], q[1], q[2]); B.tri(q[0], q[2], q[3]); };
   const backs = []; const face = (P, yaw, w, h, cell, flip) => { board(P, yaw, w, h, cell, flip); backs.push([[P[0], P[1] + h / 2, P[2]], yaw, [0.03, h, w]]); };
   // on a post at the edge; on the face of a wall that is high enough

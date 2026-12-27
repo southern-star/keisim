@@ -4,9 +4,10 @@
 // in 8 m tiles that come and go with the builder's squares.
 import * as THREE from 'three';
 import { makeMaterial } from '../../engine/core.js';
+import { keep } from '../../engine/bake.js';
 import { SSR } from '../forest.js';
 import { GUTTER, KERB, LOT } from '../../physics/streets.js';
-import { TB, TS } from './edges.js';
+import { Paint, TB, TS } from './edges.js';
 
 const v = (value) => ({ value });
 /** At night a wet street draws the lights out into long streaks: the ray goes off a facet that leans as the roughness lets it. */
@@ -24,14 +25,23 @@ bool inField(vec3 W){ vec2 q = (vec2(W.x, -W.z) + uOrg - uField.xy) * uField.zw;
  *  tile lies in which layer. */
 export class Tiles {
   constructor(renderer, streets, want = 1280) {
-    const gl = this.gl = renderer.getContext(), n = this.n = Math.min(want, gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS)); this.r = renderer; this.W = Math.round(streets.W * streets.res / TS); this.H = Math.round(streets.H * streets.res / TS); this.free = Array.from({ length: n }, (_, i) => n - 1 - i);
-    this.rt = new THREE.WebGLArrayRenderTarget(TB, TB, n, { depthBuffer: false }); this.tex = this.rt.texture; Object.assign(this.tex, { format: THREE.RGFormat, type: THREE.UnsignedByteType, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 4 }); renderer.initRenderTarget(this.rt); this.tex.generateMipmaps = false;
+    const gl = this.gl = renderer.getContext(), n = this.n = Math.min(want, gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) || want /* the card is away just now */); this.r = renderer; this.W = Math.round(streets.W * streets.res / TS); this.H = Math.round(streets.H * streets.res / TS); this.free = Array.from({ length: n }, (_, i) => n - 1 - i);
+    this.rt = new THREE.WebGLArrayRenderTarget(TB, TB, n, { depthBuffer: false }); this.tex = this.rt.texture; Object.assign(this.tex, { format: THREE.RGFormat, type: THREE.UnsignedByteType, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, anisotropy: 4 }); this.room();
     this.plan = new Float32Array(this.W * this.H).fill(-1); this.idx = new THREE.DataTexture(this.plan, this.W, this.H, THREE.RedFormat, THREE.FloatType); this.idx.needsUpdate = true;
   }
+  /** Room for all of them on the graphics card, at every level. */
+  room() { this.tex.generateMipmaps = true; this.r.initRenderTarget(this.rt); this.tex.generateMipmaps = false; }
   /** t: all levels of tile k (edges.js Paint.tile). */
-  put(k, t) {
-    if (!this.free.length || this.plan[k] >= 0) return; const { gl } = this, l = this.free.pop(); this.plan[k] = l; this.r.state.bindTexture(gl.TEXTURE_2D_ARRAY, this.r.properties.get(this.tex).__webglTexture); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    for (let w = TB, o = 0, i = 0; w >= 1; w >>= 1, i++) { gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, i, 0, 0, l, w, w, 1, gl.RG, gl.UNSIGNED_BYTE, t, o); o += w * w * 2; } this.idx.needsUpdate = true;
+  put(k, t) { if (!this.free.length || this.plan[k] >= 0) return; this.plan[k] = this.free.pop(); this.fill(k, t); this.idx.needsUpdate = true; }
+  fill(k, t) {
+    const { gl } = this, l = this.plan[k], tex = this.r.properties.get(this.tex).__webglTexture; if (!tex) return; /* the card has just come back: again() does this one too */ this.r.state.bindTexture(gl.TEXTURE_2D_ARRAY, tex); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    for (let w = TB, o = 0, i = 0; w >= 1; w >>= 1, i++) { gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, i, 0, 0, l, w, w, 1, gl.RG, gl.UNSIGNED_BYTE, t, o); o += w * w * 2; }
+  }
+  /** The graphics card has lost them (stage.js): paint every tile in use once more, into the layer it had. Their data were not kept (120 MB on the bypass); the builder
+   *  paints the same. on(): is the card still there? */
+  async again(data, streets, on) {
+    this.room(); const paint = new Paint(data, streets); let t0 = performance.now();
+    for (let k = 0; k < this.plan.length; k++) { if (this.plan[k] < 0) continue; this.fill(k, paint.tile(k)); if (performance.now() - t0 > 40) { await new Promise((r) => setTimeout(r)); if (!on()) return; t0 = performance.now(); } }
   }
   drop(k) { if (this.plan[k] >= 0) { this.free.push(this.plan[k]); this.plan[k] = -1; this.idx.needsUpdate = true; } }
 }
@@ -46,8 +56,8 @@ const SETT = (th) => /* glsl */`{ vec2 p = mat2(${Math.cos(th).toFixed(4)}, ${(-
 /** What lies flat and is always there, and the materials of the edges (edges.js) that the builder sends. */
 /** o: tiles (how many paint tiles at most), land (false: what lies beyond the public ground is built elsewhere), wide (wheel tracks of roads with two lanes each way), gates (driveways over the sidewalk: [x, y, half width]), city (a wet sidewalk mirrors too), setts ({polys, th}: where the carriageway is laid with stone, along that heading; look: GLSL of its own in place of SETT), paving (GLSL that changes the sidewalk's colour c), band (the same for the edge of the asphalt, u > 2.5 where there is no kerb: edges.js GUTTERS), sheets ({road, walk, setts, red}: the ground of a town with slopes, squares that follow the land in place of the flat outlines; red: where the asphalt is painted, both cut off at `ends`: [x, y, direction in which they go on]), red ({polys}: painted asphalt of a flat town). */
 export function buildGround({ world, renderer, data, streets, fieldTex, tex: X, town: Z, tiles = 1280, land: withLand = true, wide = false, gates = [], city = false, seams = '.55', cool = false, setts = null, tracks = '.13', sheets = null, red = null, paving = '', band = '' }) {
-  const org = data.origin, tField = new THREE.DataTexture(fieldTex, streets.W, streets.H, THREE.RGFormat, THREE.HalfFloatType); tField.minFilter = tField.magFilter = THREE.LinearFilter; tField.needsUpdate = true; tField.onUpdate = () => { tField.image.data = null; tField.onUpdate = null; };      // 100 MB: only the card needs it
-  const T = new Tiles(renderer, streets, tiles), w = streets.W * streets.res, h = streets.H * streets.res;
+  const org = data.origin, tField = new THREE.DataTexture(fieldTex, streets.W, streets.H, THREE.RGFormat, THREE.HalfFloatType); tField.minFilter = tField.magFilter = THREE.LinearFilter; tField.needsUpdate = true; const drop = tField.onUpdate = () => { tField.image.data = null; tField.onUpdate = null; };      // 100 MB: only the card needs it
+  const T = new Tiles(renderer, streets, tiles), w = streets.W * streets.res, h = streets.H * streets.res; keep(() => { tField.image.data = streets.halves(); tField.needsUpdate = true; tField.onUpdate = drop; }, true); keep((on) => T.again(data, streets, on), true);
   const U = { tField: v(tField), uField: v(new THREE.Vector4(streets.x0, streets.y0, 1 / w, 1 / h)), uOrg: v(new THREE.Vector2(...org)), tPaint: v(T.tex), tIdx: v(T.idx), tA: v(X.asphalt.a), tN: v(X.asphalt.n), tPrev: v(null), uSSR: v(1), tTA: v(Z.a), tTN: v(Z.n), ...(gates.length ? { uGate: v(gates.map((g) => new THREE.Vector3(...g))) } : {}) };
   const UNP = 'vec3 unpackN(vec4 t, float k){ vec2 n = (t.xy * 2. - 1.) * k; return vec3(n, sqrt(max(.05, 1. - dot(n, n)))); }';
   const street = (sett = '', o = {}) => makeMaterial({ name: 'street', paved: true, shadow: false, uniforms: U, ...o, fragPars: 'uniform sampler2D tA, tN, tIdx; uniform mediump sampler2DArray tPaint;' + FIELD + UNP + SSR + SPREAD, frag: /* glsl */`

@@ -1,10 +1,11 @@
 // What is printed: signs, plates, the front of a vending machine, a fan grille. One canvas, drawn here.
-import * as THREE from 'three';
+import { printed } from '../../engine/bake.js';
 import { H, R, W } from './atlas.js';
 
 const JP = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif';
-export function printAtlas(aniso = 8, addr = ['西大井', '六丁目', '12']) {
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), at = (k, f) => { const [x, y, w, h] = R[k]; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); f(w, h); g.restore(); }, text = (s, x, y, px, col, { bold = 700, align = 'center', max } = {}) => { g.font = `${bold} ${px}px ${JP}`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(s, x, y, max); }, down = (s, x, y, px, step, col) => [...s].forEach((q, i) => text(q, x, y + i * step, px, col));
+export const printAtlas = (aniso = 8, addr = ['西大井', '六丁目', '12']) => printed(W, H, (g) => draw(g, addr), aniso);
+function draw(g, addr) {
+  const at = (k, f) => { const [x, y, w, h] = R[k]; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); f(w, h); g.restore(); }, text = (s, x, y, px, col, { bold = 700, align = 'center', max } = {}) => { g.font = `${bold} ${px}px ${JP}`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(s, x, y, max); }, down = (s, x, y, px, step, col) => [...s].forEach((q, i) => text(q, x, y + i * step, px, col));
   g.fillStyle = '#8d8d88'; g.fillRect(0, 0, W, H);
   at('fan', (w, h) => { g.fillStyle = '#d6d4cb'; g.fillRect(0, 0, w, h); const cx = 118, cy = h / 2; g.fillStyle = '#23231f'; g.beginPath(); g.arc(cx, cy, 90, 0, 7); g.fill(); g.strokeStyle = '#3c3c38'; g.lineWidth = 16; for (let i = 0; i < 3; i++) { g.beginPath(); g.arc(cx + 28 * Math.cos(i * 2.09), cy + 28 * Math.sin(i * 2.09), 40, i * 2.09, i * 2.09 + 1.6); g.stroke(); } g.strokeStyle = '#c9c7be'; g.lineWidth = 2.4; for (let r = 14; r < 92; r += 9) { g.beginPath(); g.arc(cx, cy, r, 0, 7); g.stroke(); } for (let i = 0; i < 12; i++) { g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + 92 * Math.cos(i * 0.5236), cy + 92 * Math.sin(i * 0.5236)); g.stroke(); } g.fillStyle = '#c9c7be'; g.beginPath(); g.arc(cx, cy, 14, 0, 7); g.fill(); g.strokeStyle = '#a9a79f'; g.lineWidth = 2; g.strokeRect(222, 8, 70, h - 16); for (let i = 0; i < 7; i++) { g.fillStyle = '#b5b3aa'; g.fillRect(230, 110 + i * 11, 54, 4); } });
   at('stop', (w, h) => { g.fillStyle = '#c4161c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#f2f0ea'; g.lineWidth = 15; g.lineJoin = 'round'; g.beginPath(); g.moveTo(36, 21); g.lineTo(w - 36, 21); g.lineTo(w / 2, h - 34); g.closePath(); g.stroke(); text('止まれ', w / 2, 122, 108, '#f6f4ee', { bold: 800, max: 330 }); text('STOP', w / 2, 226, 52, '#f6f4ee', { bold: 700 }); });
@@ -21,5 +22,4 @@ export function printAtlas(aniso = 8, addr = ['西大井', '六丁目', '12']) {
   at('meter', (w, h) => { g.fillStyle = '#c8c7c0'; g.fillRect(0, 0, w, h); g.fillStyle = '#20242a'; g.beginPath(); g.arc(w / 2, 78, 58, 0, 7); g.fill(); g.fillStyle = '#e8e6de'; g.fillRect(w / 2 - 40, 58, 80, 26); g.fillStyle = '#9c9b94'; g.fillRect(30, 160, w - 60, 34); });
   at('name', (w, h) => { const q = g.createLinearGradient(0, 0, w, h); q.addColorStop(0, '#3a3936'); q.addColorStop(1, '#5a5853'); g.fillStyle = q; g.fillRect(0, 0, w, h); }); at('post', (w, h) => { g.fillStyle = '#b9b7af'; g.fillRect(0, 0, w, h); g.fillStyle = '#4b4a46'; g.fillRect(20, 30, w - 40, 16); });
   at('notice', (w, h) => { g.fillStyle = '#efece2'; g.fillRect(0, 0, w, h); text('町会', w / 2, 34, 34, '#155a43'); text('掲示板', w / 2, 74, 30, '#155a43'); for (let i = 0; i < 6; i++) { g.fillStyle = '#9a978d'; g.fillRect(20, 108 + i * 20, w - 40 - (i % 3) * 30, 6); } });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = aniso; t.needsUpdate = true; return t;
 }

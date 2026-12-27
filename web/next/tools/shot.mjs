@@ -6,12 +6,13 @@
 // The whole run stops by itself after --limit seconds.
 import fs from 'node:fs';
 import puppeteer from 'puppeteer-core';
+import { VULKAN } from './page.mjs';
 import { createServer } from './serve.mjs';
 const A = process.argv.slice(2), opt = {}; const jobs = []; for (let i = 0; i < A.length; i++) if (A[i].startsWith('--')) opt[A[i].slice(2)] = A[++i]; else jobs.push(A[i]);
 const out = jobs.shift(), [w, h] = (opt.size || '1280x720').split('x').map(Number), limit = Number(opt.limit || 60);
 const exe = process.env.CHROME || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => fs.existsSync(p));
 const server = createServer(); await new Promise((r) => server.listen(0, '127.0.0.1', r));
-const browser = await puppeteer.launch({ executablePath: exe, headless: true, protocolTimeout: limit * 1000, args: ['--enable-gpu', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--no-first-run', '--disable-extensions', `--window-size=${w},${h}`, ...(opt.vulkan ? ['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface'] : [])] });
+const browser = await puppeteer.launch({ executablePath: exe, headless: true, protocolTimeout: limit * 1000, args: ['--enable-gpu', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--no-first-run', '--disable-extensions', `--window-size=${w},${h}`, ...(opt.vulkan ? VULKAN : [])] });
 let code = 0, broken = false; const dead = setTimeout(async () => { console.log(`stopped after ${limit} s`); browser.process()?.kill(); process.exit(2); }, limit * 1000);
 try {
   const page = await browser.newPage(); await page.setViewport({ width: w, height: h }); const seen = new Set();

@@ -1,4 +1,5 @@
 // The town from above, north up: its streets, the way ahead, the car, and the place to drive to. A click sets it.
+import { keep } from '../engine/bake.js';
 const W = 196, H = 188, PAD = 9, INK = 'rgba(246,241,230,', LIVE = '#7fe3c3', WARN = '#ff9a5c';
 
 export class TownMap {
@@ -7,7 +8,7 @@ export class TownMap {
     const fig = document.createElement('figure'), cv = document.createElement('canvas'), cap = this.cap = document.createElement('figcaption'), r = this.r = Math.min(2, devicePixelRatio || 1); fig.className = 'map'; cv.width = W * r; cv.height = H * r; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', '町の地図。クリックで行き先を決めます'); fig.append(cv, cap); root.append(fig); this.g = cv.getContext('2d'); this.fig = fig;
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const R of roads) for (const [x, y] of R.center) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } const k = Math.min((W - 2 * PAD) / (x1 - x0), (H - 2 * PAD) / (y1 - y0)), ox = (W - k * (x1 - x0)) / 2, oy = (H - k * (y1 - y0)) / 2; this.at = ([x, y]) => [(ox + (x - x0) * k) * r, (H - oy - (y - y0) * k) * r];
     const plan = (e) => { const b = cv.getBoundingClientRect(); return [x0 + ((e.clientX - b.left) * W / b.width - ox) / k, y0 + (H - (e.clientY - b.top) * H / b.height - oy) / k]; }; cv.addEventListener('click', (e) => pick(plan(e))); cv.addEventListener('contextmenu', (e) => { e.preventDefault(); clear(); });
-    this.base = document.createElement('canvas'); this.base.width = cv.width; this.base.height = cv.height; const b = this.base.getContext('2d'); b.lineCap = b.lineJoin = 'round'; b.strokeStyle = `${INK}.5)`; for (const R of roads) { b.lineWidth = (R.half_width > 3 ? 1.5 : 1) * r; this.line(b, R.center); }
+    keep(() => { this.base = document.createElement('canvas'); this.base.width = cv.width; this.base.height = cv.height; const b = this.base.getContext('2d'); b.lineCap = b.lineJoin = 'round'; b.strokeStyle = `${INK}.5)`; for (const R of roads) { b.lineWidth = (R.half_width > 3 ? 1.5 : 1) * r; this.line(b, R.center); } });
   }
   line(g, pts) { g.beginPath(); pts.forEach((p, i) => { const [u, v] = this.at(p); if (i) g.lineTo(u, v); else g.moveTo(u, v); }); g.stroke(); }
   /** car {x, y, yaw}; ahead: points of the route; goal: goalInfo() of the navigator, or null. */
