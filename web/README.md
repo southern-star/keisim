@@ -47,6 +47,7 @@ python scripts/export_marunouchi.py                         # 丸の内・東京
 python scripts/export_roppongi.py                           # 六本木の坂道（実在の道・建物・標高、街並みは走行映像を見て推定、KeiSim Next用）→ town_roppongi_v1.json、roppongi_v1.bin（同梱）
 python scripts/export_asakusa.py                            # 浅草の雷門のまわり（実在の道と建物、街並みは走行映像を見て推定、KeiSim Next用）→ town_asakusa_v1.json、asakusa_v1.bin（同梱）
 python scripts/export_rainbow.py                            # レインボーブリッジの上層（実在の道・橋・建物、道の様子は走行映像を見て推定、KeiSim Next用）→ town_rainbow_v1.json、rainbow_v1.bin（同梱）
+python scripts/export_shibuya.py                            # 渋谷のスクランブル交差点のまわり（実在の道・建物・坂、街並みは走行映像を見て推定、KeiSim Next用）→ town_shibuya_v1.json、shibuya_v1.bin（同梱）
 uv run scripts/export_town.py --curve                         # カーブの試験コース 10 種類と弱点の試験コース 2 種類 → town_curve_*.json（同梱）
 cd web && node tools/serve.mjs                               # → http://localhost:5174/?town=1000
 ```

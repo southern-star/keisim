@@ -7,10 +7,10 @@ import { clamp, smooth } from '../../physics/noise.js';
 export const TS = 8, TN = 160, TB = TN + 2;
 
 const normals = (c) => { const p = c.pts, n = p.length; c.nrm = p.map((_, i) => { const a = p[c.closed ? (i - 1 + n - 1) % (n - 1) : Math.max(0, i - 1)], b = p[c.closed ? (i + 1) % (n - 1) : Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; }); return c; };
-/** The edge of the asphalt; c.k: 0 a low lip, 1 a kerb with a sidewalk behind it, smoothed along the line. */
+/** The edge of the asphalt; c.k: 0 a low lip, 1 a kerb with a sidewalk behind it, smoothed along the line; c.f: how far it lies level with the street (Streets.flush). */
 export function kerbLines(S) {
   const lines = S.contours(S.sd, 0, 0.5).filter((c) => c.len > 12).map(normals), kerb = (p, n) => { let k = 0; for (const o of [0.7, 1.2]) if (S.pubSd(p[0] - n[0] * o, p[1] - n[1] * o) > 0.3) k += 0.5; return k; };
-  for (const c of lines) { const n = c.pts.length, k = c.pts.map((p, i) => kerb(p, c.nrm[i])); c.k = k.map((_, i) => { let s = 0, m = 0; for (let j = -2; j <= 2; j++) { s += k[c.closed ? (i + j + n - 1) % (n - 1) : clamp(i + j, 0, n - 1)]; m++; } return s / m; }); }
+  for (const c of lines) { const n = c.pts.length, k = c.pts.map((p, i) => kerb(p, c.nrm[i])); c.k = k.map((_, i) => { let s = 0, m = 0; for (let j = -2; j <= 2; j++) { s += k[c.closed ? (i + j + n - 1) % (n - 1) : clamp(i + j, 0, n - 1)]; m++; } return s / m; }); if (S.flat) c.f = c.pts.map((p) => S.flush(...p)); }
   return lines;
 }
 export const lotLines = (S) => S.contours(S.pub, -0.15, 0.5).filter((c) => c.len > 12).map(normals);
@@ -19,16 +19,17 @@ export const lotLines = (S) => S.contours(S.pub, -0.15, 0.5).filter((c) => c.len
 export function cut(lines, x0, y0, size) {
   const out = new Map(); for (const c of lines) { const n = c.pts.length, key = (i) => `${Math.floor((c.pts[i][0] - x0) / size)},${Math.floor((c.pts[i][1] - y0) / size)}`; let a = 0, k = key(0); for (let i = 1; i < n; i++) { const q = key(i); if (q === k && i < n - 1) continue; if (!out.has(k)) out.set(k, []); out.get(k).push([c, a, i]); a = i; k = q; } } return out;
 }
-/** A profile swept along pieces of lines. prof(k): [[offset to the left, height, along-profile u]...]; uv: (u, metres along). */
+/** A profile swept along pieces of lines. prof(k, f): [[offset to the left, height, along-profile u]...]; uv: (u, metres along). */
 export function sweep(pieces, prof, [ox, oy]) {
   const m = prof(0).length, w = 2 * (m - 1); let nv = 0, ni = 0; for (const [, a, b] of pieces) { nv += (b - a + 1) * w; ni += (b - a) * (m - 1) * 6; } const p = new Float32Array(nv * 3), n = new Int8Array(nv * 4), u = new Float32Array(nv * 2), I = new Uint32Array(ni); let v = 0, q = 0;
   for (const [c, a, b] of pieces) for (let i = a; i <= b; i++) {
-    const pr = prof(c.k ? c.k[i] : 0), [x, y] = c.pts[i], [nx, ny] = c.nrm[i], v0 = v; for (let j = 0; j < m - 1; j++) { const dx = pr[j + 1][0] - pr[j][0], dz = pr[j + 1][1] - pr[j][1], l = Math.hypot(dx, dz) || 1, nl = dz / l, nz = -dx / l; for (const h of [0, 1]) { const [o, z, t] = pr[j + h]; p[3 * v] = x + nx * o - ox; p[3 * v + 1] = z; p[3 * v + 2] = oy - y - ny * o; n[4 * v] = 127 * nx * nl; n[4 * v + 1] = 127 * nz; n[4 * v + 2] = -127 * ny * nl; u[2 * v] = t; u[2 * v + 1] = i * c.step; v++; } }
+    const pr = c.f && c.f[i] > 0 ? prof(c.k ? c.k[i] : 0, c.f[i]) : prof(c.k ? c.k[i] : 0), [x, y] = c.pts[i], [nx, ny] = c.nrm[i], v0 = v; for (let j = 0; j < m - 1; j++) { const dx = pr[j + 1][0] - pr[j][0], dz = pr[j + 1][1] - pr[j][1], l = Math.hypot(dx, dz) || 1, nl = dz / l, nz = -dx / l; for (const h of [0, 1]) { const [o, z, t] = pr[j + h]; p[3 * v] = x + nx * o - ox; p[3 * v + 1] = z; p[3 * v + 2] = oy - y - ny * o; n[4 * v] = 127 * nx * nl; n[4 * v + 1] = 127 * nz; n[4 * v + 2] = -127 * ny * nl; u[2 * v] = t; u[2 * v + 1] = i * c.step; v++; } }
     if (i > a) for (let j = 0; j < m - 1; j++) { const e = v0 - w + 2 * j, f = v0 + 2 * j; I[q++] = e; I[q++] = e + 1; I[q++] = f; I[q++] = e + 1; I[q++] = f + 1; I[q++] = f; }
   }
   return nv ? { p, n, u, i: I } : null;
 }
-export const GUTTERS = (k) => { const H = LIP + (KERB - LIP) * smooth(0.2, 0.8, k); return [[GUTTER, 0.002, 0.45], [0.10, -0.018, 0.10], [0.035, -0.020, 0.035], [0.012, -0.012, 0.012], [-0.004, H - 0.018, -0.03], [-0.020, H, -0.05], [-0.19, H + 0.001, -0.22]]; };
+/** f: 1 where the street has no kerb: a flat band of pale stone in its place. */
+export const GUTTERS = (k, f = 0) => { if (f > 0) { const p = GUTTERS(k), g = f > 0.5; return p.map(([o, z, u]) => [o, z * (1 - f) + 0.003 * f, g ? 3 + GUTTER - o : u]); } const H = LIP + (KERB - LIP) * smooth(0.2, 0.8, k); return [[GUTTER, 0.002, 0.45], [0.10, -0.018, 0.10], [0.035, -0.020, 0.035], [0.012, -0.012, 0.012], [-0.004, H - 0.018, -0.03], [-0.020, H, -0.05], [-0.19, H + 0.001, -0.22]]; };
 export const STONES = () => [[0, -0.02, 0.2], [0, LOT + 0.018, 0.1], [-0.008, LOT + 0.026, 0.09], [-0.112, LOT + 0.026, 0], [-0.12, LOT + 0.018, 0]];
 
 /** Iron covers: a ring, a pattern of studs, two keyholes. r: (radius, kind). */

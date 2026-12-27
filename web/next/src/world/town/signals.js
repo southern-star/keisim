@@ -42,7 +42,7 @@ export class Signals {
   /** What KeiPilot's cameras see of a head: [housing, lamps...]. */
   shown(h) { return gap('heads') ? h.eyes : h.real; }
   /** Is there a light ahead of a car at plan point (x, y), within reach (the far side of the junction it waits at) and turned towards it? */
-  ahead(x, y, yaw) { return this.heads.some(({ s }) => { const dx = s.head[0] - x, dy = s.head[1] - y; return dx * dx + dy * dy < this.reach ** 2 && dx * Math.cos(yaw) + dy * Math.sin(yaw) > 0 && Math.cos(yaw - s.yaw) < -0.5; }); }
+  ahead(x, y, yaw, reach = this.reach) { return this.heads.some(({ s }) => { const dx = s.head[0] - x, dy = s.head[1] - y; return dx * dx + dy * dy < reach ** 2 && dx * Math.cos(yaw) + dy * Math.sin(yaw) > 0 && Math.cos(yaw - s.yaw) < -0.5; }); }
   update(time) { for (const h of this.heads) { h.state = signalState(h.J, h.s.phase, time); h.turn = !!h.s.arrow && arrowOn(h.J, h.s.phase, time); } this.view(false); }
 }
 const ring = (cx, r, z, n, q) => Array.from({ length: n }, (_, i) => { const a = i / n * 6.2832; return [q(cx + r * Math.cos(a)), q(r * Math.sin(a)), q(z)]; });
