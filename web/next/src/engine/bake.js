@@ -34,6 +34,18 @@ export const RECIPES = {
     void look(vec2 u, float h, out vec3 c, out float r){ float n = pf(u * 9., vec2(9.), 5); c = mix(vec3(.07,.066,.06), vec3(.24,.225,.20), h * .7 + n * .35 - .1); c = mix(c, vec3(.17,.12,.08), smoothstep(.55, .75, pf(u * 5. + .4, vec2(5.), 4)) * .4); r = .78; }` },
 };
 
+const KEPT = [];
+/** Everything that exists on the graphics card only has to go through here: draw() makes it now, and once more whenever the card has lost it (stage.js). It fills the same
+ *  textures again, so that whoever uses them need not know. later: it is made elsewhere the first time. */
+export function keep(draw, later = false) { KEPT.push(draw); if (!later) draw(); }
+/** All of it once more, with a pause after each. on(): is the card still there? -> has it been there to the end? */
+export async function again(on) { for (const draw of [...KEPT]) { await new Promise((r) => setTimeout(r)); if (!on()) return false; await draw(on); } return on(); }
+/** A texture that paint(g) draws with the 2D canvas. The browser keeps the content of such a canvas on the card too, and loses it when its graphics process ends. */
+export function printed(w, h, paint, aniso = 8) {
+  const sheet = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d')); return c; }, t = new THREE.CanvasTexture(sheet()); t.anisotropy = aniso;
+  keep(() => { t.image = sheet(); t.needsUpdate = true; }, true); return t;
+}
+
 export class Baker {
   constructor(renderer) {
     this.r = renderer; this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); this.scene = new THREE.Scene();
@@ -48,13 +60,15 @@ export class Baker {
   }
   /** {a: sqrt(albedo) + height, n: normal xy, roughness, cavity} */
   tile(name) {
-    const R = RECIPES[name], src = NOISE + TILE + R.src, S = R.size;
-    const h = this.target(S, S, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter });
-    this.draw(src + 'void main(){ o = vec4(height(vUv)); }', {}, h);
-    const a = this.draw(src + 'uniform sampler2D tH; void main(){ vec3 c; float r, h = texture(tH, vUv).r; look(vUv, h, c, r); o = vec4(sqrt(clamp(c, 0., 1.)), clamp(h, 0., 1.)); }', { tH: { value: h.texture } }, this.target(S, S));
-    const n = this.draw(src + `uniform sampler2D tH; void main(){ vec2 e = vec2(1. / ${S}.); float h = texture(tH, vUv).r, x = texture(tH, vUv + vec2(e.x, 0.)).r - texture(tH, vUv - vec2(e.x, 0.)).r, y = texture(tH, vUv + vec2(0., e.y)).r - texture(tH, vUv - vec2(0., e.y)).r; vec3 n = normalize(vec3(-vec2(x, y) * ${(R.bump * 4).toFixed(2)}, 1.)); float cav = 0.; for (int i = 0; i < 16; i++) { float a = float(i) * 2.4, q = (1. + float(i)) * 1.6; cav += max(0., texture(tH, vUv + vec2(cos(a), sin(a)) * q * e).r - h); } vec3 c; float r; look(vUv, h, c, r); o = vec4(n.xy * .5 + .5, r, clamp(1. - cav / 16. * 3.2, 0., 1.)); }`, { tH: { value: h.texture } }, this.target(S, S));
-    h.dispose();
-    return { a, n };
+    const R = RECIPES[name], src = NOISE + TILE + R.src, S = R.size, a = this.target(S, S), n = this.target(S, S);
+    keep(() => {
+      const h = this.target(S, S, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter });
+      this.draw(src + 'void main(){ o = vec4(height(vUv)); }', {}, h);
+      this.draw(src + 'uniform sampler2D tH; void main(){ vec3 c; float r, h = texture(tH, vUv).r; look(vUv, h, c, r); o = vec4(sqrt(clamp(c, 0., 1.)), clamp(h, 0., 1.)); }', { tH: { value: h.texture } }, a);
+      this.draw(src + `uniform sampler2D tH; void main(){ vec2 e = vec2(1. / ${S}.); float h = texture(tH, vUv).r, x = texture(tH, vUv + vec2(e.x, 0.)).r - texture(tH, vUv - vec2(e.x, 0.)).r, y = texture(tH, vUv + vec2(0., e.y)).r - texture(tH, vUv - vec2(0., e.y)).r; vec3 n = normalize(vec3(-vec2(x, y) * ${(R.bump * 4).toFixed(2)}, 1.)); float cav = 0.; for (int i = 0; i < 16; i++) { float a = float(i) * 2.4, q = (1. + float(i)) * 1.6; cav += max(0., texture(tH, vUv + vec2(cos(a), sin(a)) * q * e).r - h); } vec3 c; float r; look(vUv, h, c, r); o = vec4(n.xy * .5 + .5, r, clamp(1. - cav / 16. * 3.2, 0., 1.)); }`, { tH: { value: h.texture } }, n);
+      h.dispose();
+    });
+    return { a: a.texture, n: n.texture };
   }
   /** Tiling 3D noise (fog, gusts). */
   volume(n = 48) {
@@ -66,15 +80,14 @@ export class Baker {
   /** Draw a flat plant (triangles in [0,1]^2 with colour, normal and depth) into {a: sqrt(colour) + coverage, n: normal, translucency}. */
   spray({ pos, col, nor }, w, h, mean) {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    const cam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1), scene = new THREE.Scene(), out = {}, cc = new THREE.Color(), ca = this.r.getClearAlpha(); this.r.getClearColor(cc);
+    const cam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1), scene = new THREE.Scene(), card = () => this.target(w, h, { samples: 4, depthBuffer: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping }), a = card(), n = card();
     const mk = (body) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, vertexShader: 'in vec3 color; out vec3 c, n; void main(){ c = color; n = normal; gl_Position = projectionMatrix * vec4(position, 1.); }', fragmentShader: `precision highp float; in vec3 c, n; layout(location=0) out vec4 o; void main(){ ${body} }` });
-    const m = new THREE.Mesh(g, mk('o = vec4(sqrt(c), 1.);')); m.frustumCulled = false; scene.add(m);
-    const go = (key, clear, alpha) => { const t = this.target(w, h, { samples: 4, depthBuffer: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping }); this.r.setRenderTarget(t); this.r.setClearColor(clear, alpha); this.r.clear(); this.r.render(scene, cam); out[key] = t.texture; };
-    go('a', new THREE.Color().setRGB(...mean.map(Math.sqrt), THREE.LinearSRGBColorSpace), 0);
-    m.material = mk('vec3 q = normalize(n); o = vec4(q.xy * .5 + .5, q.z * .5 + .5, 1.);');
-    go('n', new THREE.Color().setRGB(0.5, 0.5, 1, THREE.LinearSRGBColorSpace), 0);
-    this.r.setRenderTarget(null); this.r.setClearColor(cc, ca); g.dispose();
-    return out;
+    const m = new THREE.Mesh(g), look = mk('o = vec4(sqrt(c), 1.);'), lean = mk('vec3 q = normalize(n); o = vec4(q.xy * .5 + .5, q.z * .5 + .5, 1.);'); m.frustumCulled = false; scene.add(m);
+    keep(() => {
+      const cc = new THREE.Color(), ca = this.r.getClearAlpha(), go = (t, material, clear) => { m.material = material; this.r.setRenderTarget(t); this.r.setClearColor(new THREE.Color().setRGB(...clear, THREE.LinearSRGBColorSpace), 0); this.r.clear(); this.r.render(scene, cam); }; this.r.getClearColor(cc);
+      go(a, look, mean.map(Math.sqrt)); go(n, lean, [0.5, 0.5, 1]); this.r.setRenderTarget(null); this.r.setClearColor(cc, ca); g.dispose();
+    });
+    return { a: a.texture, n: n.texture };
   }
 }
 

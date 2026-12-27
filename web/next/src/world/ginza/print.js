@@ -1,6 +1,6 @@
 // What is printed in Ginza: the plates of the tenants, the tall signs, the bands over the shops, the boards on the roofs. All
 // names are made up; only the names of the streets are real. One canvas.
-import * as THREE from 'three';
+import { printed } from '../../engine/bake.js';
 import { BANDS, BOARDS, H, R, TALLS, TENANTS, W } from './atlas.js';
 import { rng } from '../../physics/noise.js';
 
@@ -11,8 +11,9 @@ const BAND = ['SOLVENNE', 'MIRELLO', 'NOCTIA', 'ORVIELLE', '朝露堂 時計宝�
 // No red or purple, which come near a traffic light's: KeiPilot took such a sign across the street for one and waited for good.
 const PAIRS = [['#1d4f63', WH], [WH, '#1d4f63'], [BK, GOLD], ['#122a52', WH], [WH, BK], ['#0e4a3a', WH], ['#e9dcc0', '#3a1d10'], ['#27356e', '#e4e9fb'], [WH, '#14427e'], ['#c98a16', BK], [BK, WH], ['#8a6a1c', '#fbe9c4'], ['#e8eef2', '#0b5563'], ['#f2c94c', '#3a2410']];
 
-export function printAtlas(aniso = 8) {
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#6a6a68'; g.fillRect(0, 0, W, H);
+export const printAtlas = (aniso = 8) => printed(W, H, draw, aniso);
+function draw(g) {
+  g.fillStyle = '#6a6a68'; g.fillRect(0, 0, W, H);
   const at = (k, f) => { const [x, y, w, h] = R[k]; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); f(w, h); g.restore(); }, fill = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
   const text = (s, x, y, px, col, { bold = 700, align = 'center', max, font = GO } = {}) => { g.font = `${bold} ${px}px ${font}`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(s, x, y, max); }, latin = (s) => /^[\x20-\x7e\u00c0-\u017f]+$/.test(s);
   for (let i = 0; i < TENANTS; i++) at(`t${i}`, (w, h) => { const r = rng(i * 91 + 5), [kind, name] = PLATES[i % PLATES.length], [bg, ink] = PAIRS[Math.floor(r() * PAIRS.length)], f = latin(name) ? LAT : r() < 0.55 ? MIN : GO; fill(bg, 0, 0, w, h); if (r() < 0.3) { g.strokeStyle = ink; g.lineWidth = 3; g.strokeRect(8, 8, w - 16, h - 16); } if (r() < 0.25) fill(ink, 0, h - 30, w, 6); text(kind, w / 2, 44, 28, ink, { bold: 600, max: w - 50, font: latin(kind) ? LAT : GO }); text(name, w / 2, 104, name.length > 4 ? 46 : 60, ink, { bold: 700, max: w - 30, font: f }); text(`${2 + (i % 9)}F`, w - 30, h - 22, 22, ink, { bold: 700 }); });
@@ -33,5 +34,4 @@ export function printAtlas(aniso = 8) {
   at('limit', (w) => { fill('#f2f0ea', 0, 0, w, w); const q = w / 2; g.strokeStyle = '#c4161c'; g.lineWidth = 14; g.beginPath(); g.arc(q, q, q - 9, 0, 7); g.stroke(); text('30', q, q + 4, 66, '#15357e', { bold: 800 }); }); at('noentry', (w) => { fill('#f2f0ea', 0, 0, w, w); const q = w / 2; g.fillStyle = '#c4161c'; g.beginPath(); g.arc(q, q, q - 3, 0, 7); g.fill(); fill('#f2f0ea', 22, q - 12, w - 44, 24); });
   at('taxi', (w, h) => { fill('#f4f1e4', 0, 0, w, h); text('TAXI', w / 2, h / 2 + 3, 54, '#1d2a6b', { bold: 800 }); }); for (const [k, a, b] of [['menu', '#201713', GOLD], ['menu2', '#efe6d2', '#5a2416']]) at(k, (w, h) => { fill(a, 0, 0, w, h); text('本日の一品', w / 2, 24, 22, b, { font: MIN }); for (let i = 0; i < 4; i++) fill(b, 22, 46 + i * 17, 60 + (i * 37) % 44, 4); });
   ['中央通り Chuo-dori', 'みゆき通り Miyuki-dori', '交詢社通り Kojunsha-dori', '花椿通り Hanatsubaki-dori', '並木通り Namiki-dori', 'すずらん通り Suzuran-dori'].forEach((s, i) => at(`street${i}`, (w, h) => { fill('#123a7c', 0, 0, w, h); const [a, b] = s.split(' '); text(a, w / 2, 34, 42, WH); text(b, w / 2, 72, 22, WH, { bold: 500 }); }));
-  const t = new THREE.CanvasTexture(c); t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.colorSpace = THREE.NoColorSpace; return t;
 }

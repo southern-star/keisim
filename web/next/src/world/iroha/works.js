@@ -2,6 +2,7 @@
 // off the road. Their places and names are the map's, their shapes are my own after the usual ones.
 import * as THREE from 'three';
 import { makeMaterial } from '../../engine/core.js';
+import { printed } from '../../engine/bake.js';
 import { Geo, NMAP } from '../plants.js';
 import { mergeGeos } from '../forest.js';
 import { BRIDGE, GALLERY, MARGIN, TUNNEL } from './pass.js';
@@ -48,8 +49,8 @@ export function works({ world, road, land, U }) {
     const shape = `float v = vUv.x - 20., h = vUv.y, top = ${f(T)} - max(0., abs(v) - ${f(m.w + 0.8)}) * (v < 0. ? ${f(side[0])} : ${f(side[1])}), el = length(vec2(v / ${f(w)}, (h - ${f(WALL - 0.1)}) / ${f(CROWN - WALL)}));`;
     const front = concrete(U, { alpha: `${shape} float e = h < ${f(WALL - 0.1)} ? ${f(w)} - abs(v) : 1. - el; alpha = e > 0. || h > top ? 0. : 1.;`, frag: `{ ${shape} float r = h < ${f(WALL - 0.1)} ? abs(v) - ${f(w)} : (el - 1.) * ${f(m.w)}, ring = smoothstep(.62, .60, r), cop = smoothstep(.36, .33, top - h); s.albedo *= mix(1., 1.35, max(ring, cop)) * (1. - .55 * smoothstep(.03, .0, abs(r - .61))) * (1. - .5 * smoothstep(.03, .0, abs(top - h - .35))); s.rough = .85; }` });
     const q = []; for (const [v, h] of [[-W, -1.6], [W, -1.6], [W, hi], [-W, hi]]) q.push(G.v(P(-0.5, v, h), n, [v + 20, h])); G.tri(q[0], q[1], q[2]); G.tri(q[0], q[2], q[3]); add(G.build(), front);
-    if (!m.t.name) return; const cv = document.createElement('canvas'); cv.width = 768; cv.height = 128; const c = cv.getContext('2d'); c.fillStyle = '#1b1a18'; c.fillRect(0, 0, 768, 128); c.fillStyle = '#d8d2c2'; c.font = '700 84px "Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(m.t.name.replace('１', '一').replace('２', '二'), 384, 68, 720);
-    const tx = new THREE.CanvasTexture(cv); tx.anisotropy = 8; tx.colorSpace = THREE.NoColorSpace; const B = new Geo(), r = []; for (const [v, h, x, y] of [[1.7, 7.05, 0, 0], [-1.7, 7.05, 1, 0], [-1.7, 7.62, 1, 1], [1.7, 7.62, 0, 1]]) r.push(B.v(P(-0.54, v, h), n, [x, y])); B.tri(r[0], r[1], r[2]); B.tri(r[0], r[2], r[3]); add(B.build(), makeMaterial({ name: 'plate', side: THREE.DoubleSide, shadow: false, uniforms: { tB: { value: tx } }, fragPars: 'uniform sampler2D tB;', frag: 'vec3 c = texture(tB, vUv).rgb; s.albedo = c * c * .75; s.rough = .5;' }), { shadow: false });
+    if (!m.t.name) return; const tx = printed(768, 128, (c) => { c.fillStyle = '#1b1a18'; c.fillRect(0, 0, 768, 128); c.fillStyle = '#d8d2c2'; c.font = '700 84px "Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(m.t.name.replace('１', '一').replace('２', '二'), 384, 68, 720); });
+    const B = new Geo(), r = []; for (const [v, h, x, y] of [[1.7, 7.05, 0, 0], [-1.7, 7.05, 1, 0], [-1.7, 7.62, 1, 1], [1.7, 7.62, 0, 1]]) r.push(B.v(P(-0.54, v, h), n, [x, y])); B.tri(r[0], r[1], r[2]); B.tri(r[0], r[2], r[3]); add(B.build(), makeMaterial({ name: 'plate', side: THREE.DoubleSide, shadow: false, uniforms: { tB: { value: tx } }, fragPars: 'uniform sampler2D tB;', frag: 'vec3 c = texture(tB, vUv).rgb; s.albedo = c * c * .75; s.rough = .5;' }), { shadow: false });
   });
 
   // ------------------------------------------------------------------ bridges

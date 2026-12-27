@@ -1,10 +1,11 @@
 // What is printed along the bypass: the signs of the shops (all made up), their flags, the blue guide signs. One canvas.
-import * as THREE from 'three';
+import { printed } from '../../engine/bake.js';
 import { H, R, W } from './atlas.js';
 
 const JP = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif';
-export function printAtlas(aniso = 8) {
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#8d8d88'; g.fillRect(0, 0, W, H);
+export const printAtlas = (aniso = 8) => printed(W, H, draw, aniso);
+function draw(g) {
+  g.fillStyle = '#8d8d88'; g.fillRect(0, 0, W, H);
   const at = (k, f) => { const [x, y, w, h] = R[k]; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); f(w, h); g.restore(); }, fill = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
   const text = (s, x, y, px, col, { bold = 700, align = 'center', max } = {}) => { g.font = `${bold} ${px}px ${JP}`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(s, x, y, max); }, down = (s, x, y, px, step, col, bold = 800) => [...s].forEach((q, i) => text(q, x, y + i * step, px, col, { bold }));
   const WH = '#f4f2ec', BK = '#1a1a1c';
@@ -44,5 +45,4 @@ export function printAtlas(aniso = 8) {
   at('truck', (w, h) => { fill('#eceae4', 0, 0, w, h); fill('#1b5fae', 0, h - 60, w, 14); fill('#e06b1f', 0, h - 42, w, 14); text('みずさわ運輸', w / 2, 86, 92, '#1b4a8c', { bold: 800, max: 620 }); });
   at('fan', (w, h) => { fill('#b9b8b0', 0, 0, w, h); g.fillStyle = '#26272a'; g.beginPath(); g.arc(w / 2, h / 2, w * 0.45, 0, 7); g.fill(); g.strokeStyle = '#9c9b94'; g.lineWidth = 3; for (let r = 12; r < w * 0.46; r += 11) { g.beginPath(); g.arc(w / 2, h / 2, r, 0, 7); g.stroke(); } for (let i = 0; i < 6; i++) { const a = i * Math.PI / 6; g.beginPath(); g.moveTo(w / 2 - Math.cos(a) * w * 0.45, h / 2 - Math.sin(a) * w * 0.45); g.lineTo(w / 2 + Math.cos(a) * w * 0.45, h / 2 + Math.sin(a) * w * 0.45); g.stroke(); } });
   at('nope', (w, h) => fill('#c9c7be', 0, 0, w, h));
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = aniso; t.needsUpdate = true; return t;
 }

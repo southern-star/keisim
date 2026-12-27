@@ -39,6 +39,7 @@ URL: `?place=nishioi|bypass|irohazaka|ginza|omori|akasaka|marunouchi|roppongi|as
 - `src/physics/`: 車体6自由度と四輪（上下・回転）を1 kHzで積分します。荷重で変わるタイヤの摩擦と緩和長、スタビライザー、ABS、ブレーキの温度、変速機、路面の凹凸を含みます。
 - `src/physics/contact.js`: 車体の輪郭と、他車・家・塀との接触。当たると車が止まり、画面に知らせて、約24 m先から再開します（手動運転では止まるだけです）。相手の車は動きません。
 - `src/engine/`: HDRの描画。太陽と空の輝度を実際の単位で扱い、半影つきの影、体積霧、環境反射、TAAを行います。
+- `src/engine/bake.js`: 起動時に計算して描く模様と木の画像。中身はグラフィックスカードの上にしかなく、走行中にブラウザがカードを取り上げると消えます（ドライバの再起動、PCのスリープなど）。カードが返ってきたら、時間を止めたまま描き直し、続きから走ります（`stage.js` の `watch()`）。描き直しに入るのは、`keep()` か、2Dのcanvasに描く絵なら `printed()` を通して作ったものだけです。
 - `src/camera/lens.js`: 焦点距離、F値、シャッター、感度からボケ、動体ブレ、露出を決めます。AFの遅れ、歪曲、色収差、周辺減光、ローリングシャッター、フレア、粒子も再現します。
 - `src/camera/director.js`: 九つの視点と自動カット、上空から接地面まで一続きのオープニング。
 - `src/world/`: 森、路面、車、他車、雨、水しぶき。外部の画像や3Dモデルは使わず、すべて起動時に計算します。
@@ -564,6 +565,12 @@ KeiPilotはKeiSimの柔らかい光で学習しています。木漏れ日の縞
 ```bash
 node next/tools/physics_check.mjs
 ```
+
+```bash
+node next/tools/lost_check.mjs
+```
+
+`lost_check.mjs` は、画面を出さないChromeで12か所を順に開き、描画の処理を途中で止めます。描き直したあとのテクスチャが、止める前と1ビットも違わないことを確かめます。場所を選ぶときは `lost_check.mjs forest,omori` のように書きます（`forest` は森）。
 
 ```bash
 node next/tools/shot.mjs /tmp/ks "KS.place(1,420); await KS.run(6)" --q "pilot=1" --limit 60

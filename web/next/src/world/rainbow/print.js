@@ -1,14 +1,14 @@
 // What is printed along the road: one canvas. The names of places are those of the map; what the signs say exactly and where they
 // stand is made up. No large pure red: KeiPilot has taken such a sign for a red light before.
-import * as THREE from 'three';
+import { printed } from '../../engine/bake.js';
 
 const W = 2048, H = 2048, GO = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif', WH = '#f2f4ee', GREEN = '#0b6b45', INK = '#15171a';
 const R = { guide: [0, 0, 1000, 460], park: [1010, 0, 700, 460], speed: [1720, 0, 320, 320], warn: [0, 470, 320, 320], side: [330, 470, 420, 150], flee: [760, 470, 180, 250], route: [950, 470, 260, 260], board: [1220, 470, 800, 250], bridge: [0, 800, 900, 210], km: [920, 740, 120, 200], phone: [1050, 740, 150, 200], exit1: [0, 1320, 640, 300], exit2: [650, 1320, 640, 300], coast: [0, 1630, 640, 300],
   truck: [1300, 1630 / 1.5, 700, 230 / 1.5] };      // where the lorry of world/bypass looks for its print (atlas.js there: a sheet half as high again)
 export const AT = Object.fromEntries(Object.entries(R).map(([k, [x, y, w, h]]) => [k, [(x + 1) / W, 1 - (y + h - 1) / H, (x + w - 1) / W, 1 - (y + 1) / H]])), RATIO = Object.fromEntries(Object.entries(R).map(([k, q]) => [k, q[2] / q[3]]));
 
-export function printAtlas(aniso = 8) {
-  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, W, H);
+export const printAtlas = (aniso = 8) => printed(W, H, (g) => {
+  g.fillStyle = '#808080'; g.fillRect(0, 0, W, H);
   const at = (k, f) => { const [x, y, w, h] = R[k]; g.save(); g.translate(x, y); g.beginPath(); g.rect(0, 0, w, h); g.clip(); f(w, h); g.restore(); }, fill = (col, x, y, w, h) => { g.fillStyle = col; g.fillRect(x, y, w, h); }, box = (col, x, y, w, h, r, lw) => { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.roundRect(x, y, w, h, r); g.stroke(); };
   const text = (s, x, y, px, col, { bold = 700, align = 'center', max } = {}) => { g.font = `${bold} ${px}px ${GO}`; g.textAlign = align; g.textBaseline = 'middle'; g.fillStyle = col; g.fillText(s, x, y, max); }, arrow = (x, y, s, col, a = 0) => { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = col; g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.7, -s * 0.15); g.lineTo(s * 0.24, -s * 0.15); g.lineTo(s * 0.24, s); g.lineTo(-s * 0.24, s); g.lineTo(-s * 0.24, -s * 0.15); g.lineTo(-s * 0.7, -s * 0.15); g.closePath(); g.fill(); g.restore(); };
   at('guide', (w, h) => { fill(GREEN, 0, 0, w, h); box(WH, 14, 14, w - 28, h - 28, 26, 7); arrow(120, h * 0.5, 120, WH); text('都心環状線', w * 0.58, h * 0.30, 118, WH, { bold: 800, max: w * 0.7 }); text('浜崎橋 JCT', w * 0.55, h * 0.62, 92, WH, { max: w * 0.66 }); text('Inner Circular Route', w * 0.55, h * 0.84, 46, WH, { bold: 600, max: w * 0.66 }); });
@@ -27,5 +27,4 @@ export function printAtlas(aniso = 8) {
   at('coast', (w, h) => { fill(GREEN, 0, 0, w, h); box(WH, 10, 10, w - 20, h - 20, 20, 5); arrow(84, h * 0.5, 74, WH); fill(WH, 176, 32, 74, 74); text('B', 213, 71, 62, GREEN, { bold: 800 }); text('湾岸線', 400, 70, 62, WH, { bold: 800 }); text('千葉・新木場', w * 0.60, 158, 66, WH, { bold: 800, max: w * 0.70 }); text('Chiba  Shin-kiba', w * 0.60, 240, 46, WH, { bold: 600, max: w * 0.68 }); });
   at('km', (w, h) => { fill(GREEN, 0, 0, w, h); text('2', w / 2, 60, 84, WH, { bold: 800 }); fill(WH, 18, 106, w - 36, 5); text('.4', w / 2, 152, 64, WH, { bold: 800 }); }); at('phone', (w, h) => { fill('#0d7a4a', 0, 0, w, h); text('SOS', w / 2, 60, 62, WH, { bold: 800 }); text('非常', w / 2, 118, 46, WH, { bold: 800 }); text('電話', w / 2, 168, 46, WH, { bold: 800 }); });
   at('truck', (w, h) => { g.scale(1, 1 / 1.5); h *= 1.5; fill('#e9e8e2', 0, 0, w, h); fill('#1f6f8f', 0, h - 64, w, 16); fill('#e3a32a', 0, h - 40, w, 10); text('わんがん定期便', w / 2, 84, 84, '#1d4f6b', { bold: 800, max: w - 80 }); });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.NoColorSpace; t.anisotropy = aniso; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t;
-}
+}, aniso);

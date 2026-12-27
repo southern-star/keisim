@@ -3,6 +3,7 @@
 // wheelbase on the road at rest. The pose comes from the vehicle model: the body on its springs, each wheel on its hub.
 import * as THREE from 'three';
 import { F, makeMaterial, rollPrev, trackPrev } from '../engine/core.js';
+import { printed } from '../engine/bake.js';
 import { NMAP } from './plants.js';
 import { box, capsule, cylZ, meshSDF, smax, smin } from './mesher.js';
 
@@ -201,7 +202,7 @@ export function carGeometry(type, h) {
 }
 let plateTex = null;
 function plateMaterial() {
-  if (!plateTex) { const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d'); g.fillStyle = '#eeeee8'; g.fillRect(0, 0, 512, 256); g.strokeStyle = '#1c5a3c'; g.lineWidth = 5; g.strokeRect(8, 8, 496, 240); g.fillStyle = '#1c5a3c'; g.textAlign = 'center'; g.font = '600 52px "Hiragino Sans", sans-serif'; g.fillText('けいしむ 500', 256, 72); g.font = '700 128px "Helvetica Neue", Arial, sans-serif'; g.fillText('20-26', 282, 204); g.font = '600 56px "Hiragino Sans", sans-serif'; g.fillText('ぴ', 66, 180); plateTex = new THREE.CanvasTexture(c); plateTex.generateMipmaps = true; plateTex.anisotropy = 8; }
+  if (!plateTex) { plateTex = printed(512, 256, (g) => { g.fillStyle = '#eeeee8'; g.fillRect(0, 0, 512, 256); g.strokeStyle = '#1c5a3c'; g.lineWidth = 5; g.strokeRect(8, 8, 496, 240); g.fillStyle = '#1c5a3c'; g.textAlign = 'center'; g.font = '600 52px "Hiragino Sans", sans-serif'; g.fillText('けいしむ 500', 256, 72); g.font = '700 128px "Helvetica Neue", Arial, sans-serif'; g.fillText('20-26', 282, 204); g.font = '600 56px "Hiragino Sans", sans-serif'; g.fillText('ぴ', 66, 180); }); }
   return makeMaterial({ name: 'plate', dynamic: true, uniforms: { tP: { value: plateTex } }, fragPars: 'uniform sampler2D tP;', frag: 'vec3 t = texture(tP, vUv).rgb; s.albedo = t * t * .82; s.rough = .4; s.coat = .4;' });
 }
 function helix(R, L, turns, r) { const P = [], N = [], I = [], n = turns * 24, m = 8; for (let i = 0; i <= n; i++) { const a = i / 24 * Math.PI * 2, y = i / n * L, c = Math.cos(a), s = Math.sin(a); for (let j = 0; j < m; j++) { const b = j / m * Math.PI * 2, u = Math.cos(b), v = Math.sin(b); P.push(c * (R + r * u), y + r * v, s * (R + r * u)); N.push(c * u, v, s * u); } } for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = i * m + j, b = i * m + (j + 1) % m; I.push(a, b, a + m, b, b + m, a + m); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setIndex(I); return plain(g); }

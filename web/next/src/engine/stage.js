@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { F, Shadows, World } from './core.js';
 import { Atmosphere } from './atmosphere.js';
 import { Post } from './post.js';
-import { Baker } from './bake.js';
+import { Baker, again } from './bake.js';
 import { seen } from '../gaps.js';
 
 const V3 = THREE.Vector3;
@@ -20,7 +20,15 @@ export class Stage {
     const dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], ups = [[0, -1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0], [0, -1, 0]];
     this.envCams = dirs.map((d, i) => { const c = new THREE.PerspectiveCamera(90, 1, 0.3, 3000); c.userData.d = new V3(...d); c.up.set(...ups[i]); return c; }); F.uEnvMips.value = 7;
     this.fog = { density: 0.006, height: 22, noise: 0.65, g: 0.72 };
-    this.renderFrame = 0; this.envEvery = 2; this.tmp = { m: new THREE.Matrix4() };
+    this.renderFrame = 0; this.envEvery = 2; this.tmp = { m: new THREE.Matrix4() }; this.lost = false; this.watch(canvas);
+  }
+  /** The browser may take the graphics card away from the page at any moment (its driver starts again, the computer sleeps, others need the memory) and give it back. three.js
+   *  then brings back all that it has the data of. What was on the card only is made once more (bake.js, keep). Until that is done `lost` is true: nothing is to be drawn, time stands still. */
+  watch(canvas) {
+    // three.js reads the log of every new program, and stumbles where there is none because the card has gone in the middle of a picture
+    const gl = this.r.getContext(); for (const k of ['getProgramInfoLog', 'getShaderInfoLog']) { const log = gl[k]; gl[k] = (o) => log.call(gl, o) || ''; }
+    let turn = 0; canvas.addEventListener('webglcontextlost', () => { turn++; this.lost = true; canvas.style.visibility = 'hidden'; });      // Chrome shows it white meanwhile
+    canvas.addEventListener('webglcontextrestored', async () => { const n = turn; if (await again(() => n === turn)) { this.cut = this.post.reset = this.envDirty = true; this.face = -1; this.lost = false; canvas.style.visibility = ''; } });
   }
   /** Sun direction and air -> every light in the scene. */
   setLight({ sun, haze = 1.6, overcast = 0, glow = null, plain = null }) {

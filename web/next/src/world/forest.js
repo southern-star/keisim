@@ -2,7 +2,7 @@
 // far, undergrowth. Everything stands on src/physics/road.js, the surface the tyres roll on.
 import * as THREE from 'three';
 import { F, makeMaterial } from '../engine/core.js';
-import { SPRAYS } from '../engine/bake.js';
+import { SPRAYS, keep } from '../engine/bake.js';
 import { clamp, fbm2, noise2, rng, smooth } from '../physics/noise.js';
 import { Geo, NMAP, TREE_H, barkMaterial, boulder, crown, fern, leafMaterial, sapling, trunk, tuft } from './plants.js';
 import { Scatter, scatterMaterial } from './scatter.js';
@@ -181,25 +181,24 @@ export const stoneMaterial = (U) => () => scatterMaterial({ name: 'boulder', uni
 // ---------------------------------------------------------------------- far trees: pictures of the near ones, relit
 const AZ = 8, EL = 3, ELS = [0, 0.6, 1.15];
 function bakeImpostors(baker, kinds, bough, dead, X) {
-  const r = baker.r, tw = 128, th = 384, W = 15, H = TREE_H + 2, atlas = [];
+  const r = baker.r, tw = 128, th = 384, W = 15, H = TREE_H + 2, sheet = () => baker.target(tw * AZ, th * EL, { depthBuffer: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, samples: 4 }), atlas = Array.from({ length: kinds }, () => ({ a: sheet(), n: sheet() }));
   const mk = (body, leafy) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, uniforms: { tA: { value: bough.a }, tN: { value: bough.n }, tD: { value: dead.a }, tB: { value: X.bark.a } }, vertexShader: `${leafy ? 'in vec4 aInfo;' : ''} out vec2 u; out vec3 n; out vec4 f; void main(){ u = uv; n = normal; f = ${leafy ? 'aInfo' : 'vec4(0.)'}; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }`,
     fragmentShader: `precision highp float; in vec2 u; in vec3 n; in vec4 f; layout(location=0) out vec4 o; uniform sampler2D tA, tN, tD, tB; void main(){ vec3 c; ${leafy ? 'vec4 t = f.w > .5 ? texture(tD, u) : texture(tA, u); if (t.a < .3) discard; c = t.rgb * t.rgb * f.y * 1.05;' : 'vec4 t = texture(tB, u); c = t.rgb * t.rgb;'} vec3 N = normalize(n); ${body} }` });
   const sets = { a: ['o = vec4(sqrt(c), 1.);'], n: ['o = vec4(N * .5 + .5, 1.);'] };
-  for (let k = 0; k < kinds; k++) {
+  keep(() => { for (let k = 0; k < kinds; k++) {
     const scene = new THREE.Scene(), g0 = trunk(k + 1, [0.62, 0.74, 0.56][k], 12, 1), g1 = crown(k + 1, 0), a = new THREE.Mesh(g0), b = new THREE.Mesh(g1); a.frustumCulled = b.frustumCulled = false; scene.add(a, b);
-    const cam = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, 0, 200), res = {};
+    const cam = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, 0, 200);
     for (const key of ['a', 'n']) {
       a.material = mk(sets[key][0], false); b.material = mk(sets[key][0], true);
-      const t = baker.target(tw * AZ, th * EL, { depthBuffer: true, wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping, samples: 4 }); r.setRenderTarget(t); const cc = new THREE.Color(); r.getClearColor(cc); const ca = r.getClearAlpha();
+      const t = atlas[k][key]; r.setRenderTarget(t); const cc = new THREE.Color(); r.getClearColor(cc); const ca = r.getClearAlpha();
       r.setClearColor(new THREE.Color().setRGB(...(key === 'a' ? [0.17, 0.24, 0.13] : [0.5, 0.75, 0.5]), THREE.LinearSRGBColorSpace), 0); t.scissorTest = false; t.viewport.set(0, 0, tw * AZ, th * EL); r.setRenderTarget(t); r.clear();
       for (let e = 0; e < EL; e++) for (let i = 0; i < AZ; i++) { const az = i / AZ * Math.PI * 2, el = ELS[e], d = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); cam.position.set(0, TREE_H / 2, 0).addScaledVector(d, 100); cam.up.set(0, 1, 0); cam.lookAt(0, TREE_H / 2, 0); cam.updateMatrixWorld(); t.viewport.set(i * tw, e * th, tw, th); r.setRenderTarget(t); r.render(scene, cam); }
-      r.setRenderTarget(null); r.setClearColor(cc, ca); res[key] = t.texture;
+      r.setRenderTarget(null); r.setClearColor(cc, ca);
     }
-    atlas.push(res);
-  }
+  } });
   const G = new Geo(); for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) G.v([x, y, 0], [0, 0, 1], [x * 0.5 + 0.5, y * 0.5 + 0.5]); G.tri(0, 1, 2); G.tri(0, 2, 3);
   return { geometry: G.build(), material: (k) => makeMaterial({
-    name: 'impostor', side: THREE.DoubleSide, shadow: false, uniforms: { tA: tex(atlas[k].a), tN: tex(atlas[k].n), uBand: { value: new THREE.Vector4() } },
+    name: 'impostor', side: THREE.DoubleSide, shadow: false, uniforms: { tA: tex(atlas[k].a.texture), tN: tex(atlas[k].n.texture), uBand: { value: new THREE.Vector4() } },
     vertPars: 'in vec4 iPos, iRot; uniform vec4 uBand; uniform vec3 uLodCam, uLodEgo; out vec2 vLod; flat out vec4 vI; flat out float vCell;',
     place: /* glsl */`
       vec3 C = iPos.xyz + vec3(0., ${(TREE_H / 2).toFixed(1)} * iPos.w, 0.), D = normalize(uCam - C); float el = asin(clamp(D.y, -1., 1.)), az = atan(D.x, D.z) - iRot.x;

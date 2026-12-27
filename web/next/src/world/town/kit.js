@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { makeMaterial } from '../../engine/core.js';
 import { NOISE } from '../../engine/glsl.js';
+import { keep } from '../../engine/bake.js';
 
 const ATTR = { p: ['position', 3], n: ['normal', 0], u: ['uv', 2], A: ['aA', 4], B: ['aB', 4], c: ['aC', 1], r: ['aR', 2] };
 /** A mesh from the builder's arrays (bricks.js, edges.js): bytes are fractions, the box has been measured already. */
@@ -32,9 +33,9 @@ export const LAYERS = [
 export function townTextures(baker, tileSrc) {
   const r = baker.r, N = LAYERS.length, mk = () => { const t = new THREE.WebGLArrayRenderTarget(TILE, TILE, N, { depthBuffer: false }); Object.assign(t.texture, { type: THREE.UnsignedByteType, format: THREE.RGBAFormat, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: baker.aniso }); return t; }, a = mk(), n = mk();
   const draw = (frag, uniforms, rt, layer) => { baker.quad.material = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, uniforms, depthTest: false, depthWrite: false, vertexShader: 'out vec2 vUv; void main(){ vUv = position.xy*.5+.5; gl_Position = vec4(position.xy,0.,1.); }', fragmentShader: 'precision highp float; in vec2 vUv; layout(location=0) out vec4 o;\n' + frag }); r.setRenderTarget(rt, layer); r.render(baker.scene, baker.cam); r.setRenderTarget(null); baker.quad.material.dispose(); };
-  LAYERS.forEach((L, i) => { const src = NOISE + tileSrc + L.src, h = baker.target(TILE, TILE, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter }); draw(src + 'void main(){ o = vec4(height(vUv)); }', {}, h, 0); a.texture.generateMipmaps = n.texture.generateMipmaps = i === N - 1;
+  keep(() => LAYERS.forEach((L, i) => { const src = NOISE + tileSrc + L.src, h = baker.target(TILE, TILE, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter }); draw(src + 'void main(){ o = vec4(height(vUv)); }', {}, h, 0); a.texture.generateMipmaps = n.texture.generateMipmaps = i === N - 1;
     draw(src + 'uniform sampler2D tH; void main(){ vec3 c; float r, h = texture(tH, vUv).r; look(vUv, h, c, r); o = vec4(sqrt(clamp(c, 0., 1.)), clamp(h, 0., 1.)); }', { tH: { value: h.texture } }, a, i);
-    draw(src + `uniform sampler2D tH; void main(){ vec2 e = vec2(1. / ${TILE}.); float h = texture(tH, vUv).r, x = texture(tH, vUv + vec2(e.x, 0.)).r - texture(tH, vUv - vec2(e.x, 0.)).r, y = texture(tH, vUv + vec2(0., e.y)).r - texture(tH, vUv - vec2(0., e.y)).r; vec3 n = normalize(vec3(-vec2(x, y) * ${(L.bump * 4).toFixed(2)}, 1.)); float cav = 0.; for (int i = 0; i < 16; i++) { float a = float(i) * 2.4, q = (1. + float(i)) * 1.6; cav += max(0., texture(tH, vUv + vec2(cos(a), sin(a)) * q * e).r - h); } vec3 c; float r; look(vUv, h, c, r); o = vec4(n.xy * .5 + .5, r, clamp(1. - cav / 16. * 3.2, 0., 1.)); }`, { tH: { value: h.texture } }, n, i); h.dispose(); });
+    draw(src + `uniform sampler2D tH; void main(){ vec2 e = vec2(1. / ${TILE}.); float h = texture(tH, vUv).r, x = texture(tH, vUv + vec2(e.x, 0.)).r - texture(tH, vUv - vec2(e.x, 0.)).r, y = texture(tH, vUv + vec2(0., e.y)).r - texture(tH, vUv - vec2(0., e.y)).r; vec3 n = normalize(vec3(-vec2(x, y) * ${(L.bump * 4).toFixed(2)}, 1.)); float cav = 0.; for (int i = 0; i < 16; i++) { float a = float(i) * 2.4, q = (1. + float(i)) * 1.6; cav += max(0., texture(tH, vUv + vec2(cos(a), sin(a)) * q * e).r - h); } vec3 c; float r; look(vUv, h, c, r); o = vec4(n.xy * .5 + .5, r, clamp(1. - cav / 16. * 3.2, 0., 1.)); }`, { tH: { value: h.texture } }, n, i); h.dispose(); }));
   return { a: a.texture, n: n.texture, scale: LAYERS.map((l) => 1 / l.size) };
 }
 

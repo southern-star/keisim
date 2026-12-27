@@ -62,7 +62,7 @@ function startWorker(bytes, ort, gpu) {
     const w = new Worker(new URL('../../src/infer_worker.js', import.meta.url), { type: 'module' }), wait = new Map(); let n = 0; const timer = setTimeout(() => rej(new Error('モデルが起動しません')), 60000);
     w.onerror = (e) => { clearTimeout(timer); rej(new Error(e.message || 'worker error')); };
     w.onmessage = ({ data: m }) => {
-      if (m.type === 'ready') { clearTimeout(timer); res({ ...m, run: (feeds) => new Promise((a, b) => { const id = n++; wait.set(id, [a, b]); w.postMessage({ type: 'run', id, feeds }, Object.values(feeds).map((f) => f.data.buffer)); }) }); return; }
+      if (m.type === 'ready') { clearTimeout(timer); res({ ...m, end: () => w.terminate(), run: (feeds) => new Promise((a, b) => { const id = n++; wait.set(id, [a, b]); w.postMessage({ type: 'run', id, feeds }, Object.values(feeds).map((f) => f.data.buffer)); }) }); return; }
       if (m.id === undefined) { clearTimeout(timer); rej(new Error(m.message)); return; } const p = wait.get(m.id); wait.delete(m.id); if (m.type === 'out') p[0](m.out); else p[1](new Error(m.message));
     };
     w.postMessage({ type: 'init', ort, gpu, force: false, bytes });
@@ -95,11 +95,17 @@ export class Pilot {
     // In 銀座: a wet street full of lights stopped it within 100 m, so its cameras see it a third as wet (a filter before the
     // lens does much the same). And at night its own headlamps burnt out the back of a car standing before it: it took the white for
     // paint on the road, stopped late or set off again into that car. Its cameras see the light of the headlamps at a fifth.
-    this.lowSun = { sun: 0.1, fog: 1 }; this.clear = { sun: 0.1, fog: 0, wet: 0.5 }; this.day = road.town ? { sun: 1, fog: 1, paved: [1, 0.5] } : this.lowSun; if (road.lamplit) for (const q of [this.day, this.lowSun]) Object.assign(q, { wet: 0.3, lamp: 0.2 }); stage.sensorLight = this.day; this.E = 0.6; this.speed = speedController(); this.safety = safetyLayers(); this.mode = 'pilot'; this.guard = params.get('safety') !== '0'; this.calls = []; this.gen = 0; this.frameDt = 1 / 60; this.reset();
+    this.lowSun = { sun: 0.1, fog: 1 }; this.clear = { sun: 0.1, fog: 0, wet: 0.5 }; this.day = road.town ? { sun: 1, fog: 1, paved: [1, 0.5] } : this.lowSun; if (road.lamplit) for (const q of [this.day, this.lowSun]) Object.assign(q, { wet: 0.3, lamp: 0.2 }); stage.sensorLight = this.day; this.E = 0.6; this.speed = speedController(); this.safety = safetyLayers(); this.mode = 'pilot'; this.guard = params.get('safety') !== '0'; this.calls = []; this.gen = 0; this.frameDt = 1 / 60; this.reset(); stage.r.domElement.addEventListener('webglcontextrestored', () => this.revive());
   }
   async load(progress = () => {}) {
-    const dir = this.params.get('ort') ? new URL(this.params.get('ort'), location.href).href : ORT; const bytes = await fetchBytes(this.params.get('model') || '../models/keipilot_mc.onnx', progress);
-    this.session = await startWorker(bytes, dir, this.params.get('ep') !== 'wasm'); this.useStand = this.session.inputNames.includes('stand'); this.useRoute = this.session.inputNames.includes('route'); this.yield = this.session.outputNames.includes('yield_tta') ? yieldHold() : null; return this;
+    const n = this.loads = (this.loads || 0) + 1, dir = this.params.get('ort') ? new URL(this.params.get('ort'), location.href).href : ORT; const bytes = await fetchBytes(this.params.get('model') || '../models/keipilot_mc.onnx', progress);
+    const s = await startWorker(bytes, dir, this.params.get('ep') !== 'wasm'); if (n !== this.loads) { s.end(); return this; } this.session = s; this.useStand = this.session.inputNames.includes('stand'); this.useRoute = this.session.inputNames.includes('route'); this.yield = this.session.outputNames.includes('yield_tta') ? this.yield || yieldHold() : null; return this;
+  }
+  /** The graphics card was taken away and given back (stage.js). The picture that was being drawn for the model is gone, and a model that ran on the card is dead as well: it is
+   *  loaded once more. The world waits for it (pace), and the plan stays as it is. */
+  revive() {
+    if (this.stage1) { this.stage1 = this.flightT = null; this.lastT = undefined; } const s = this.session; if (s === undefined || (s && s.backend !== 'webgpu')) return;      // null: it was being loaded already
+    if (s) s.end(); this.session = this.flightT = null; this.busy = false; this.lastT = undefined; this.done = this.load().catch((e) => console.error('[pilot]', e));
   }
   winds = false;
   goal = Infinity;      // m along the way to the place asked for
@@ -172,7 +178,7 @@ export class Pilot {
     this.busy = false; this.flightT = null;
   }
   /** How much of dt the world may advance: it waits when the model takes longer than PACE_LAG. */
-  pace(time, dt) { return this.flightT === null || this.mode !== 'pilot' ? dt : Math.min(dt, Math.max(0, this.flightT + PACE_LAG - time)); }
+  pace(time, dt) { return this.mode !== 'pilot' ? dt : !this.session ? 0 : this.flightT === null ? dt : Math.min(dt, Math.max(0, this.flightT + PACE_LAG - time)); }
 
   /** The plan in the car's current frame, steering every step, speed at KeiSim's 10 Hz. Returns the vehicle's command. */
   control(dt) {
