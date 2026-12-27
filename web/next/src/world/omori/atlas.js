@@ -12,5 +12,7 @@ Object.assign(R, { r0: [0, 1560, 900, 220], r1: [920, 1560, 900, 220], r2: [1840
 for (let i = 0; i < 4; i++) R[`b${BANDS + i}`] = [1990 + (i % 2) * 975, 1800 + (i >> 1) * 124, 960, 120];      // more bands, for a town that has them
 // and what 浅草 prints where this canvas is empty: four bands, a tall sign, three curtains of shop doors, the board over 雷門
 Object.assign(R, { b16: [1808, 1424, 1024, 126], b17: [2850, 1424, 1024, 126], b18: [0, 1937, 900, 110], b19: [0, 1800, 1090, 134], v10: [3950, 1300, 130, 712], n0: [3520, 944, 198, 94], n1: [3720, 944, 198, 94], n2: [3681, 1553, 254, 122], plaque: [3841, 1057, 254, 110] });
+// the pictures on the screens of 渋谷, where that town prints neither r0..r2, s0, park_* nor b12..b15, b18, b19; and the sign on its silver tower
+Object.assign(R, { ad0: [0, 1560, 860, 484], ad1: [866, 1560, 860, 484], ad2: [1732, 1560, 500, 484], ad3: [2238, 1560, 500, 484], ad4: [2744, 1560, 440, 484], kei: [3568, 384, 260, 380] });
 /** uv rectangles [u0, v0, u1, v1], v upwards, drawn slightly inside. */
 export const ATLAS = Object.fromEntries(Object.entries(R).map(([k, [x, y, w, h]]) => [k, [(x + 1) / W, 1 - (y + h - 1) / H, (x + w - 1) / W, 1 - (y + 1) / H]]));

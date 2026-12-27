@@ -15,7 +15,7 @@ import path from 'node:path';
 const CASES = [      // place, what is chosen in the panel, the differences that play a part there, seconds, how many cars there are, metres along the road (where the trouble is)
   ['forest', '', 'sun air', 100, 7], ['nishioi', '', 'sun shade heads', 150, 46], ['bypass', '', 'sun shade heads', 120, 80], ['irohazaka', '', 'sun air', 120, 72, 1500], ['irohazaka', 'road=rain', 'sun fog wet air', 100, 72, 5250],
   ['ginza', '', 'sun shade wet lamp night heads', 150, 34], ['omori', '', 'sun shade heads', 150, 11], ['akasaka', '', 'sun shade heads green', 180, 14], ['marunouchi', '', 'sun shade haze heads aside leaves', 180, 30],
-  ['roppongi', '', 'sun shade haze heads aside leaves setts', 180, 30], ['asakusa', '', 'sun shade haze heads aside leaves setts', 180, 26], ['rainbow', '', 'sun fog joints', 150, 170, 2940], ['rainbow', 'road=rain&sky=morning', 'sun fog wet air joints', 100, 170, 2940],
+  ['roppongi', '', 'sun shade haze heads aside leaves setts', 180, 30], ['asakusa', '', 'sun shade haze heads aside leaves setts', 180, 26], ['shibuya', '', 'sun shade haze heads', 180, 30], ['rainbow', '', 'sun fog joints', 150, 170, 2940], ['rainbow', 'road=rain&sky=morning', 'sun fog wet air joints', 100, 170, 2940],
 ];
 const CARS = [1, 0.8, 1.2, 0.6, 1.4];      // the drives of one case: so many times the usual number
 const A = process.argv.slice(2), opt = {}, want = []; for (let i = 0; i < A.length; i++) if (A[i].startsWith('--')) opt[A[i].slice(2)] = A[++i]; else want.push(A[i]);

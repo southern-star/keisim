@@ -25,10 +25,10 @@ export class Land {
   slope(x, y, e = 1.5) { return [(this.at(x + e, y) - this.at(x - e, y)) / (2 * e), (this.at(x, y + e) - this.at(x, y - e)) / (2 * e)]; }
   /** Lifts a set of arrays that was built as if the town were flat (three.js x, y, z from org), and tilts what faces upwards. */
   lift(g, [ox, oy]) { const { p, n } = g; for (let i = 0, k = 0; i < p.length; i += 3, k += 4) { const x = p[i] + ox, y = oy - p[i + 2]; p[i + 1] += this.at(x, y); if (n && n[k + 1] > 60) { const [gx, gy] = this.slope(x, y), a = n[k] - gx * n[k + 1], c = n[k + 2] + gy * n[k + 1], l = 127 / Math.hypot(a, n[k + 1], c); n[k] = a * l; n[k + 1] *= l; n[k + 2] = c * l; } } return g; }
-  /** Ground as a sheet of squares of `step` metres that follows the land, h above it, wherever want(x, y) (asked at the middle of a square) says so: {position, normal, uv, index}. */
+  /** Ground as a sheet of squares of `step` metres that follows the land, h above it (or h(x, y)), wherever want(x, y) (asked at the middle of a square) says so: {position, normal, uv, index}. */
   sheet([x0, y0, x1, y1], step, h, want, [ox, oy]) {
     const W = Math.ceil((x1 - x0) / step), H = Math.ceil((y1 - y0) / step), id = new Int32Array((W + 1) * (H + 1)).fill(-1), P = [], N = [], I = [];
-    const at = (i, j) => { const k = j * (W + 1) + i; if (id[k] >= 0) return id[k]; const x = x0 + i * step, y = y0 + j * step, [gx, gy] = this.slope(x, y), l = 1 / Math.hypot(gx, gy, 1); P.push(x - ox, this.at(x, y) + h, oy - y); N.push(-gx * l, l, gy * l); return (id[k] = P.length / 3 - 1); };
+    const at = (i, j) => { const k = j * (W + 1) + i; if (id[k] >= 0) return id[k]; const x = x0 + i * step, y = y0 + j * step, [gx, gy] = this.slope(x, y), l = 1 / Math.hypot(gx, gy, 1); P.push(x - ox, this.at(x, y) + (typeof h === 'function' ? h(x, y) : h), oy - y); N.push(-gx * l, l, gy * l); return (id[k] = P.length / 3 - 1); };
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (want(x0 + (i + 0.5) * step, y0 + (j + 0.5) * step)) { const a = at(i, j), b = at(i + 1, j), c = at(i + 1, j + 1), d = at(i, j + 1); I.push(a, b, c, a, c, d); }
     return { position: Float32Array.from(P), normal: Float32Array.from(N), uv: new Float32Array(P.length / 3 * 2), index: Uint32Array.from(I) };
   }
