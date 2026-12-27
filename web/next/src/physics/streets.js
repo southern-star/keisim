@@ -11,13 +11,20 @@ export const KERB = 0.15, LIP = 0.055, GUTTER = 0.45, LOT = 0.09;      // m: ker
 
 const Q = 2048, SQUARE = 48;      // the fields are kept as 1/2048 m in 16 bits; the box is a whole number of the builder's squares
 
+/** How flat the ground is made at (x, y): 1 along the lines [x0, y0, x1, y1, half width], where people and cars share one level, 0 away from them. */
+export function flushAt(lines, x, y) { let f = 0; for (const [ax, ay, bx, by, half] of lines) { const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1e-9, t = ((x - ax) * dx + (y - ay) * dy) / L, over = Math.max(-t, t - L, 0), d = Math.abs((x - ax) * dy - (y - ay) * dx) / L; if (over < 2.5 && d < half + 1.5) f = Math.max(f, smooth(2.5, 0.3, over) * smooth(half + 1.5, half, d)); } return f; }
+
 export class Streets {
   /** data: the town export; fields: {sd, pub} worked out before (by the builder's thread), else they are made here. */
   constructor(data, fields = null) {
-    this.data = data; this.org = data.origin; this.town = true; this.hw = 3.75; this.laneW = 3; this.lane = 0; this.wet = 0; this.route = new Route(); this.bank = data.bank || 0; this.land = data.terrain ? new Land(data.terrain) : null;      // data.terrain: the lie of the land, where a town is not flat; data.pads: paved lots beside the sidewalk, level with it; data.bank: m that the land lies lower than the road; data.river {x, half}: a river from north to south, under bridges
+    this.data = data; this.org = data.origin; this.town = true; this.hw = 3.75; this.laneW = 3; this.lane = 0; this.wet = 0; this.route = new Route(); this.bank = data.bank || 0; this.land = data.terrain ? new Land(data.terrain) : null;      // data.terrain: the lie of the land, where a town is not flat; data.pads: paved lots beside the sidewalk, level with it; data.bank: m that the land lies lower than the road; data.river {x, half}: a river from north to south, under bridges; data.flush: streets without a kerb (flushAt)
     const [bx0, by0, bx1, by1] = data.bbox, res = this.res = 0.25, m = 24, size = (a, b) => Math.ceil((b - a + 2 * m) / SQUARE) * SQUARE / res; this.x0 = Math.floor(bx0 - m); this.y0 = Math.floor(by0 - m); this.W = size(bx0, bx1); this.H = size(by0, by1); this.box = [this.x0, this.y0, this.x0 + this.W * res, this.y0 + this.H * res];
-    if (fields) { this.sd = fields.sd; this.pub = fields.pub; } else this.measure(); this.repairs();
+    if (fields) { this.sd = fields.sd; this.pub = fields.pub; } else this.measure(); this.flat = data.flush ? this.level(data.flush) : null; this.repairs();
   }
+  /** flushAt on a grid of half metres: read by every wheel at every step. */
+  level(lines) { const s = 0.5, w = Math.ceil(this.W * this.res / s) + 1, h = Math.ceil(this.H * this.res / s) + 1, a = new Float32Array(w * h); for (const l of lines) { const m = l[4] + 4, i0 = Math.max(0, Math.floor((Math.min(l[0], l[2]) - m - this.x0) / s)), i1 = Math.min(w - 1, Math.ceil((Math.max(l[0], l[2]) + m - this.x0) / s)), j0 = Math.max(0, Math.floor((Math.min(l[1], l[3]) - m - this.y0) / s)), j1 = Math.min(h - 1, Math.ceil((Math.max(l[1], l[3]) + m - this.y0) / s)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const f = flushAt([l], this.x0 + i * s, this.y0 + j * s); if (f > a[j * w + i]) a[j * w + i] = f; } } return { a, w, h, s }; }
+  /** 0 where the kerbs are as everywhere, 1 where the street has none. */
+  flush(x, y) { const F = this.flat; if (!F) return 0; const u = clamp((x - this.x0) / F.s, 0, F.w - 1.001), v = clamp((y - this.y0) / F.s, 0, F.h - 1.001), i = Math.floor(u), j = Math.floor(v), p = u - i, q = v - j, o = j * F.w + i, a = F.a; return (a[o] * (1 - p) + a[o + 1] * p) * (1 - q) + (a[o + F.w] * (1 - p) + a[o + F.w + 1] * p) * q; }
   /** Where the roads go over the river: the joints at both ends of each bridge [x, y, heading, half width of the road]. */
   spans() {
     const v = this.data.river, out = []; if (!v) return out; for (const r of this.data.roads) for (let i = 1; i < r.center.length; i++) { const a = r.center[i - 1], b = r.center[i]; for (const e of [-1, 1]) { const x = v.x + e * (v.half + 1), t = (x - a[0]) / (b[0] - a[0] || 1e-9); if (t >= 0 && t < 1) out.push([x, a[1] + (b[1] - a[1]) * t, Math.atan2(b[1] - a[1], b[0] - a[0]), r.half_width]); } } return out;
@@ -82,7 +89,8 @@ export class Streets {
 
   // ------------------------------------------------------------------ the surface
   /** Height of the designed ground at plan (x, y): asphalt at 0, the gutter's fall, the lip or the kerb, the lots. */
-  design(x, y) {
+  design(x, y) { return this.flat ? this.relief(x, y) * (1 - this.flush(x, y)) : this.relief(x, y); }
+  relief(x, y) {
     const r = this.roadSd(x, y); if (r > GUTTER) return 0; if (r > 0.02) return -0.022 * (GUTTER - r) / GUTTER;
     const p = this.pubSd(x, y), top = p > r + 0.5 ? KERB : LIP, up = smooth(0.02, -0.05, r); if (p > 0 || r > -0.12) return lerp(-0.022, top, up); if (this.bank) return lerp(top - 0.03 * smooth(0, -0.3, p), -this.bank, smooth(-0.55, -2.0, p)); return lerp(top, LOT, smooth(0, -0.4, p));
   }

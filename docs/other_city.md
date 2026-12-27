@@ -156,6 +156,8 @@ BとCは組み合わせられます。赤坂では、建物の輪郭と高さを
 
 レインボーブリッジは、街ではなく橋と高架の1本道を作った例です（[`scripts/rainbow_survey.py`](../scripts/rainbow_survey.py)、[`scripts/export_rainbow.py`](../scripts/export_rainbow.py)、[`web/next/src/world/rainbow/`](../web/next/src/world/rainbow)）。道の線は地図、高さと幅はPLATEAUの橋（brid）から取り、走れるように滑らかにしています。モデルの面には三角形だけでなく四角形も入っています。三角形だけを拾うと、壁の半分以上が抜けます。
 
+渋谷は、スクランブル交差点（車を全部止めて、人が斜めにも渡る）を足した例です（[`scripts/shibuya_survey.py`](../scripts/shibuya_survey.py)、[`scripts/export_shibuya.py`](../scripts/export_shibuya.py)、[`web/next/src/world/shibuya/`](../web/next/src/world/shibuya)）。信号に人だけの順番を1つ足し（書き出しの `SCRAMBLE`）、どの縞を誰が渡るかを `walk.js` の `SCRAMBLE` に書きます。地図の道の線は、交差点の直前で細かく折れていることがあります。そのまま使うと白線が波打ち、KeiPilotが青でも出ませんでした。書き出すときに、折れた点を省きます（`EASE`）。もう1つ分かったのは、KeiPilotが止まって動かないとき、まず疑うのは自分が想像で置いた物だということです。角の手前に置いた配送車1台と「止まれ」を外すと、カメラの絵を変える工夫が2つ要らなくなりました。曲がりそこねるときは、伝えている指示を疑います。地図で道が2本だけの角には「直進」と伝わります。ほかにも道が口を開けている角なら、交差点の `arms` を3にして「左折」「右折」と伝えます（`CORNERS`）。ほかの車が青でも動かないときは、手で描いた歩道の縁が車線に近すぎないかを確かめます。渋谷では縁が車線の0.6 m横まで張り出し、そこで青を待つ人の前で、曲がる車が交差点の中に止まっていました。車線の中心から1.75 m以内は、必ず車道にします（`CLEAR`）。
+
 ### 歩く人を足す
 
 人の動きは [`web/next/src/world/ginza/crowd.js`](../web/next/src/world/ginza/crowd.js) を共通で使います。新しい街では、[`omori/walk.js`](../web/next/src/world/omori/walk.js) のように、歩ける場所と1 mあたりの人数を渡します。大森駅前は127人で60 fpsでした（Mac mini）。

@@ -2,7 +2,7 @@
 // texture of the scene is read back from the card before and after, and has to be the same to the bit. One that is not has been made without keep() or printed() of
 // src/engine/bake.js.   node next/tools/lost_check.mjs [forest,irohazaka,..]      (without places: all of them, one after the other)
 import { open } from './page.mjs';
-const places = (process.argv[2] || 'forest,irohazaka,bypass,nishioi,omori,ginza,akasaka,marunouchi,roppongi,asakusa,rainbow,mizue').split(','); let bad = 0;
+const places = (process.argv[2] || 'forest,irohazaka,bypass,nishioi,omori,ginza,akasaka,marunouchi,roppongi,asakusa,shibuya,rainbow,mizue').split(','); let bad = 0;
 
 /** In the page: window.read() -> Map(texture, {name, sums: a number for every level of every layer}). */
 function reader() {
