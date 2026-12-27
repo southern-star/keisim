@@ -151,6 +151,8 @@ BとCは組み合わせられます。赤坂では、建物の輪郭と高さを
 
 浅草は、寺の門や塔、アーケードの屋根、川と橋を足した例です（[`scripts/asakusa_survey.py`](../scripts/asakusa_survey.py)、[`scripts/export_asakusa.py`](../scripts/export_asakusa.py)、[`web/next/src/world/asakusa/`](../web/next/src/world/asakusa)）。3D都市モデルでは、通りをまたぐアーケードの屋根も建物として入っています。そのまま置くと道をふさぐので、書き出すときに屋根と建物を分けています。
 
+レインボーブリッジは、街ではなく橋と高架の1本道を作った例です（[`scripts/rainbow_survey.py`](../scripts/rainbow_survey.py)、[`scripts/export_rainbow.py`](../scripts/export_rainbow.py)、[`web/next/src/world/rainbow/`](../web/next/src/world/rainbow)）。道の線は地図、高さと幅はPLATEAUの橋（brid）から取り、走れるように滑らかにしています。モデルの面には三角形だけでなく四角形も入っています。三角形だけを拾うと、壁の半分以上が抜けます。
+
 ### 歩く人を足す
 
 人の動きは [`web/next/src/world/ginza/crowd.js`](../web/next/src/world/ginza/crowd.js) を共通で使います。新しい街では、[`omori/walk.js`](../web/next/src/world/omori/walk.js) のように、歩ける場所と1 mあたりの人数を渡します。大森駅前は127人で60 fpsでした（Mac mini）。
@@ -199,7 +201,7 @@ node next/tools/shot.mjs run1 "$(cat drive.js)" --q "place=nishioi&pilot=1&intro
 
 ## はまりどころ
 
-止まって動かない原因の多くは、KeiPilotの見間違いでした。モデルは変えず、KeiPilotのカメラにだけ見せ方を変えるか、町のデータを直して解決しています。
+止まって動かない原因の多くは、KeiPilotの見間違いでした。モデルは変えず、KeiPilotのカメラにだけ見せ方を変えるか、町のデータを直して解決しています。見せ方を変えた所は、いずれなくすために [camera_gaps.md](camera_gaps.md) に記録しています。新しく足すときも、`web/next/src/gaps.js` とこの記録に入れてください。
 
 | 起きたこと | 原因 | 直し方 |
 | --- | --- | --- |

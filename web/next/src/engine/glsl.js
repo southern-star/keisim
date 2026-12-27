@@ -45,7 +45,11 @@ vec3 shIrr(vec3 n){                    // irradiance / pi: the radiance a white 
 }
 float canopyOpen(vec3 W){              // 1 under open sky .. ~0.1 on the forest floor
   vec2 uv = (W.xz - uCanopyRect.xy) * uCanopyRect.zw;
+#ifdef BAY
+  if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) return 1.;      // no woods round about
+#else
   if (uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1.) return .8;
+#endif
   vec4 c = texture(tCanopy, uv);       // r: openness at the floor, g: floor height / 100 m, b: crown top / 100 m
   float t = sat((W.y - c.g * 100.) / max(4., (c.b - c.g) * 100.));
   return mix(c.r, 1., smoothstep(.25, 1., t));
@@ -86,6 +90,7 @@ float sunVis1(vec3 W){ vec3 p; int c = cascadeOf(W, p); if (c < 0) return .7; re
 #ifndef SUN_SRCH
 #define SUN_SRCH 6
 #endif
+#ifndef BAY
 float sunShadow(vec3 W, vec3 Ng, vec2 px, int nT){
   vec3 p; float ndl = dot(Ng, uSunDir);
   int c = cascadeOf(W, p); if (c < 0) return .75;
@@ -109,6 +114,33 @@ float sunShadow(vec3 W, vec3 Ng, vec2 px, int nT){
   }
   return s / float(nT);
 }
+#else
+// Each surface is compared with the map along its own plane. From a little above it, as before, a low sun draws the
+// shadows in, the more the coarser the map: on the long straight decks they jumped where one cascade ends.
+float sunShadow(vec3 W, vec3 Ng, vec2 px, int nT){
+  vec3 p; float ndl = dot(Ng, uSunDir);
+  int c = cascadeOf(W, p); if (c < 0) return .75;
+  float tx = uShadowI[c].z;
+  vec3 P = W + Ng * .004;
+  p = shadowUV(c, P);
+  float range = uShadowI[c].y, w2 = 2. * uShadowI[c].x; mat4 M = uShadowM[c]; vec2 g = vec2(dot(Ng, vec3(M[0][0], M[1][0], M[2][0])), dot(Ng, vec3(M[0][1], M[1][1], M[2][1]))) * uShadowI[c].x / max(ndl, .06); g *= min(1., 10. / max(length(g), 1e-3));
+  float r0 = ign(px + 5.588238 * mod(uFrame, 64.)) * 2. * PI, zr = p.z - (.012 + tx * (.8 + .75 * length(g))) / range; g *= w2 / range;
+  // blockers
+  float zb = 0., nb = 0.; float srch = min(1.1, .35 + 6. * tx) / w2;
+  for (int i = 0; i < SUN_SRCH; i++) {
+    float a = r0 + float(i) * 2.399963, r = sqrt((float(i) + .5) / float(SUN_SRCH)) * srch;
+    vec2 o = vec2(float(c & 1), float(c >> 1)) * .5, uv = p.xy + r * vec2(cos(a), sin(a));
+    float z = texture(tShadow, o + clamp(uv, .002, .998) * .5).r;
+    if (z < zr + dot(g, uv - p.xy)) { zb += z - dot(g, uv - p.xy); nb += 1.; }
+  }
+  float dist = nb < .5 ? 26. : (zr - zb / nb) * range, pen = clamp(dist * .0093, tx * 1.7, 1.1) / w2, s = 0.;
+  for (int i = 0; i < nT; i++) {
+    float a = r0 + 1.7 + float(i) * 2.399963, r = sqrt((float(i) + .5) / float(nT)) * pen;
+    vec2 q = r * vec2(cos(a), sin(a)); s += shadowTap(c, p.xy + q, zr + dot(g, q));
+  }
+  return s / float(nT);
+}
+#endif
 `;
 
 export const BRDF = /* glsl */`

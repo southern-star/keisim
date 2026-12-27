@@ -3,6 +3,7 @@
 // put on the screen.
 import * as THREE from 'three';
 import { F, cityLight, makeMaterial, rollPrev, trackPrev } from '../../engine/core.js';
+import { gap } from '../../gaps.js';
 import { Atmosphere, sunAt } from '../../engine/atmosphere.js';
 import { Kit, M } from '../town/bricks.js';
 import { plainCar } from '../bypass/things.js';
@@ -45,7 +46,7 @@ export async function buildGinza({ world, streets, open, renderer, baker, textur
   // clouds of a dull noon. Only there: at a corner without lights it stood still for longer in that picture than in the night's.
   { const noon = new Atmosphere().compute(sunAt(12.2, 285, 35.6), 3.7, 0.86), U = ['uSH', 'uGround', 'uFogSky', 'tSky', 'uEnvOn'], day = [noon.sh, noon.mean.clone().multiplyScalar(0.10), noon.mean.clone().multiplyScalar(0.62), noon.tex, 0]; let near = false, night = null, E = 0;
     const faces = ({ x, y, yaw }) => signals.heads.some(({ s }) => { const dx = s.head[0] - x, dy = s.head[1] - y, c = Math.cos(yaw), q = Math.sin(yaw), d = dx * c + dy * q; return d > 0 && d < 80 && Math.abs(dy * c - dx * q) < 12 && Math.cos(yaw - s.yaw) < -0.5; });
-    signals.look = (on) => { const P = signals.pilot; if (!P) return;
+    signals.look = (on) => { const P = signals.pilot; if (!P || !gap('night')) return;
       if (on && P.stage1.i === 0) { const dark = F.uSH.value[0].y < 0.01, now = dark && faces(P.V.car); if (now && !near) { E = P.E; P.E = 0.1; } else if (near && !now && dark) P.E = E; near = now; }      // all pictures of one answer alike, and the exposure to go with them
       if (on && near) { night = U.map((k) => F[k].value); U.forEach((k, i) => { F[k].value = day[i]; }); } else if (!on && night) { U.forEach((k, i) => { F[k].value = night[i]; }); night = null; } }; }
   const info = {}, api = { parked, signals, U: G.U, trees: [], bushes: [], info, mat, layout: { walls: lay.walls, houses: lay.houses } }; let done = false;

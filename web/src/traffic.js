@@ -193,7 +193,7 @@ function wideLanes(lanes) {
  */
 export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesPerKm = 0, parked: parkedPerKm = 0,
   sweep = true, axles = true, boxFix = true, bikeDefer = true, peds: pedsOn = true, walkerCount, scramble = true, inRoad = true, crossRate = undefined,
-  people: ownPeople = null, egoReach = 1.9, yieldMore = 0, passStill = false, keen = false } = {}) {
+  people: ownPeople = null, egoReach = 1.9, yieldMore = 0, passStill = false, keen = false, gates = null } = {}) {
   let st = seed >>> 0 || 1;
   const rnd = () => ((st = (st * 1664525 + 1013904223) >>> 0) / 4294967296);
   const junctions = new Map(data.junctions.map((j) => [j.id, j]));
@@ -478,6 +478,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
 
   /** A free spot on a random lane, away from the ego and the other cars, never right before a stop line. */
   function place(car, ego, avoidEgo) {
+    if (gates && ego && car.xy) return enter(car, ego);
     const pool = car.kind === 1 && truckRoadLanes.length ? truckRoadLanes : roadLanes;     // trucks: on their lanes
     const total = pool === roadLanes ? totalLen : truckLen;
     for (let tries = 0; tries < 60; tries++) {
@@ -497,6 +498,20 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
       return true;
     }
     return false;
+  }
+
+  const yard = [];
+  /** gates (a road one sees along for hundreds of metres; KeiSim Next only): a car that has left comes in again where a
+   *  lane begins, {lane id: share}, and only there where the ego does not see it: far ahead, or behind it. */
+  function enter(car, ego) {
+    const ids = Object.keys(gates).map(Number); let x = rnd() * ids.reduce((a, i) => a + gates[i], 0), L = null;
+    for (const i of ids) { x -= gates[i]; if (x < 0) { L = lanes.find((l) => l.id === i); break; } }
+    if (!L) return false;
+    const route = new Route(L, rnd, car.kind === 1 ? truckLanes : null), s = 4, p = route.pointAt(s), dx = p[0] - ego.x, dy = p[1] - ego.y;
+    const far = Math.hypot(dx, dy), off = Math.abs(wrap(Math.atan2(dy, dx) - ego.yaw));
+    if (far < 40 || (far < 560 && off < 1.6)) return false;
+    if (cars.some((c) => c !== car && c.xy && Math.hypot(c.xy[0] - p[0], c.xy[1] - p[1]) < 24)) return false;
+    route.extend(s + 80, s); put(car, route, s, p); car.v = Math.max(car.v, 8); return true;
   }
 
   /** Car `car` now at route position s (point p) of `route`, with nothing of where it was. */
@@ -531,7 +546,7 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
   }
 
   function spawn(ego) {
-    cars.length = 0;
+    cars.length = 0; yard.length = 0;
     for (let i = 0; i < count; i++) {
       const [L, W, H, kind] = sampleDims();
       const vf = 0.8 + 0.25 * rnd();
@@ -1463,9 +1478,9 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
       // point while still moving, and the cars behind it crept up for ever)
       c.atEnd = false;
       const last = segs[segs.length - 1];
-      if (last.kind === 'lane' && deadEnd(last.lane) && last.hi >= last.lane.len - 1e-6) {
+      if (last.kind === 'lane' && (gates ? !last.lane.next.length : deadEnd(last.lane)) && last.hi >= last.lane.len - 1e-6) {
         const d = last.s1 - (c.s + c.L / 2) - END.STOP;
-        if (d < LOOK && d < gap) { gap = d; vl = 0; }
+        if (!gates && d < LOOK && d < gap) { gap = d; vl = 0; }
         c.atEnd = d < END.ZONE;
       }
       let acc = IDM.a * (1 - (c.v / Math.max(vmax, 0.5)) ** 4);
@@ -1499,10 +1514,15 @@ export function createTraffic(data, lanes, { count = 24, seed = 1, bikes: bikesP
       }
       // stuck for long where the ego camera cannot see it (behind, beside or far): move it elsewhere; near the end of
       // a road that ends: as soon as it cannot be seen, else it turns round there
-      if (c.stuck > 40 && ego) {
+      if (gates && c.atEnd && ego) yard.push(c);
+      else if (c.stuck > 40 && ego) {
         if (unseen(c, ego)) place(c, ego, 50);
       } else if (c.atEnd && (!ego || unseen(c, ego))) { if (place(c, ego, 50)) endMoves++; }
       else if (c.atEnd && c.stuck > END.TURN && turnRound(c, ego)) endTurns++;
+    }
+    if (gates && ego) {                                       // the road goes on for them: they leave without a stop, and wait out of the world for a free place
+      for (const c of yard) { const i = cars.indexOf(c); if (i >= 0) cars.splice(i, 1); }
+      for (let i = yard.length - 1; i >= 0; i--) if (enter(yard[i], ego)) { cars.push(yard[i]); yard.splice(i, 1); endMoves++; }
     }
     if (peds) {
       const veh = cars.map((c) => [c.xy[0], c.xy[1], c.yaw, c.v, c.L, c.W]);

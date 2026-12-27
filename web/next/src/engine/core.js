@@ -100,6 +100,10 @@ void main(){
   oColor = vec4(1.);
 }`;
 
+/** #defines for every shader of the scene, set by a place before the first of them is made. A place that sets none runs the
+ *  very same shaders as before: an added branch alone changes the rounding, and with it KeiPilot's drive. */
+export const SWITCHES = {};
+
 /**
  * o: { name, uniforms, defines, pars (both stages), vertPars, vertLocal (changes P, N in model space), place (replaces
  *      the whole placement: must set W, Wp, N), vertWorld (moves W and Wp), fragPars, alpha (sets alpha; < .5 is cut),
@@ -107,7 +111,7 @@ void main(){
  * The same source gives the shadow pass (material.userData.depth).
  */
 export function makeMaterial(o) {
-  const uniforms = { ...F, ...(o.uniforms || {}) }, defines = { ...(o.defines || {}) };
+  const uniforms = { ...F, ...(o.uniforms || {}) }, defines = { ...SWITCHES, ...(o.defines || {}) };
   if (o.dynamic) { defines.DYNAMIC = 1; uniforms.uPrevModel = v(new M4()); }
   const base = { uniforms, defines, glslVersion: THREE.GLSL3, side: o.side ?? THREE.FrontSide };
   const m = new THREE.ShaderMaterial({ ...base, name: o.name || '', vertexShader: VERT(o, false), fragmentShader: FRAG(o), transparent: !!o.transparent, depthWrite: !o.transparent });
