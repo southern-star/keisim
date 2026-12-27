@@ -62,13 +62,16 @@ flowchart TD
 
 追加学習もするときだけ、`keisim` のフォルダで `bash setup.sh` を実行します。`nvidia-smi` を見て、合うCUDA版のPyTorchを選びます。
 
-**Linuxで画面を出さずに試走するとき:** 画面なしのChromeは、そのままではWebGPUがCPUで動き、[推論1回に6秒](../web/README.md)かかります。`web/next/tools/shot.mjs` の `args` に次の3つを足してください。従来のKeiSimで使っている設定で、KeiSim Nextのこのファイルにはまだ入っていません。
+**Linuxで画面を出さずに試走するとき:** 画面なしのChromeは、そのままではWebGPUがCPUで動き、[推論1回に6秒](../web/README.md)かかります。`web/next/tools/shot.mjs` には `--vulkan 1` を付けてください。Chromeを次の4つのフラグで起動し、推論がGPUで動きます。`page.mjs` の `open()` を使う道具（`lost_check.mjs` など）は、Linuxではいつもこの4つで起動します。
 
 ```text
 --use-angle=vulkan
 --enable-features=Vulkan
 --disable-vulkan-surface
+--disable-gpu-compositing
 ```
+
+自分の道具で使うときも、4つを一緒に付けてください。4つ目がないと、Chromeはページの最初の1枚を組み立てるときに、画面の合成をGPUからCPUへ切り替えます。そのとき、それまでにWebGLで描いた絵を捨てます。
 
 **Windowsで試走するとき:** `shot.mjs` はChromeの場所を自動で見つけられません。環境変数 `CHROME` に `chrome.exe` の場所を入れてください。この文書のコマンドはbash用なので、Git Bashで実行します。
 
@@ -156,6 +159,19 @@ BとCは組み合わせられます。赤坂では、建物の輪郭と高さを
 ### 歩く人を足す
 
 人の動きは [`web/next/src/world/ginza/crowd.js`](../web/next/src/world/ginza/crowd.js) を共通で使います。新しい街では、[`omori/walk.js`](../web/next/src/world/omori/walk.js) のように、歩ける場所と1 mあたりの人数を渡します。大森駅前は127人で60 fpsでした（Mac mini）。
+
+### 起動時に作る絵の決まり
+
+路面や外壁の模様、木、看板の絵は、起動時に計算してグラフィックスカードの上に置きます。ドライバの再起動やPCのスリープがあると、ブラウザがその中身を捨てることがあります。描き直して走り続けられるように、新しい絵は次のどちらかを通して作ってください（[`web/next/src/engine/bake.js`](../web/next/src/engine/bake.js)）。
+
+- カードの上に直接描く絵は `keep()`。`Baker` の `tile` と `spray` は、中で通しています。
+- 2Dのcanvasに描く看板や標識は `printed()`。見本は [`rainbow/print.js`](../web/next/src/world/rainbow/print.js) です。
+
+場所を足したら [`lost_check.mjs`](../web/next/tools/lost_check.mjs) の一覧に名前を加え、`web` のフォルダで確かめます。どちらも通していない絵があると、`FAIL` と一緒に名前が出ます。
+
+```bash
+node next/tools/lost_check.mjs ginza
+```
 
 ## KeiPilotが走れるかの確かめ方
 
@@ -248,7 +264,8 @@ node next/tools/shot.mjs run1 "$(cat drive.js)" --q "place=nishioi&pilot=1&intro
 | 店の扉がちらつく | ガラスと枠の板が同じ面に重なっていた | 1 cm以上ずらす（`omori/front.js` の `neat`） |
 | 坂の途中で建物の下が浮く、埋まる | 建物の底を1点の高さで決めた | 低い側に合わせて台座を足し、入口は敷地の高さに置く |
 | 人が車道を歩き続ける | 道の中央の島を歩道の縁と見なした | 縁石を探し始める位置を、中央の島より外にする（`walk.js` の `from`） |
-| Linuxで推論が1回6秒 | 画面なしのChromeがCPUで推論した | [準備](#準備)の3つのフラグを足す |
+| Linuxで推論が1回6秒 | 画面なしのChromeがCPUで推論した | `shot.mjs` に `--vulkan 1` を付ける（[準備](#準備)） |
+| スリープやドライバの再起動のあと、木・看板・路面の模様が消える | 起動時に作った絵はカードの上にしかなく、ブラウザがその中身を捨てた | 絵を `keep()` か `printed()` を通して作る（[決まり](#起動時に作る絵の決まり)） |
 | SSHから起動すると約10倍遅い | 仮想の画面でCPUが描いた | `DISPLAY` をデスクトップの画面に合わせ、ログインしたままにする |
 
 SSHの件は、従来の画面をRTX 3060機で動かしたときの記録です。環境変数の取り方は [round19_gpu.sh](multicam/rounds/round19_gpu.sh) にあります。
@@ -295,6 +312,5 @@ KeiSim Nextの街は、Claude Codeと対話しながら作りました。`keisim
 
 - RTX 3060でのKeiSim Nextの描画の速さと、同時に試走できる本数。
 - 新しい範囲の地図を取りに行く部分。札幌では同梱の地図を読ませました。
-- KeiSim Nextの `shot.mjs` に3つのフラグを足した、Linuxでの画面なしの試走。
 - Windowsでの試走。
 - フォークからの公開。手順は `pages.yml` から読み取ったものです。
