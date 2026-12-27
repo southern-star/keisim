@@ -3,9 +3,11 @@
 import { printed } from '../../engine/bake.js';
 
 const W = 2048, H = 2048, GO = '"Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", sans-serif', WH = '#f2f4ee', GREEN = '#0b6b45', INK = '#15171a';
-const R = { guide: [0, 0, 1000, 460], park: [1010, 0, 700, 460], speed: [1720, 0, 320, 320], warn: [0, 470, 320, 320], side: [330, 470, 420, 150], flee: [760, 470, 180, 250], route: [950, 470, 260, 260], board: [1220, 470, 800, 250], bridge: [0, 800, 900, 210], km: [920, 740, 120, 200], phone: [1050, 740, 150, 200], exit1: [0, 1320, 640, 300], exit2: [650, 1320, 640, 300], coast: [0, 1630, 640, 300],
-  truck: [1300, 1630 / 1.5, 700, 230 / 1.5] };      // where the lorry of world/bypass looks for its print (atlas.js there: a sheet half as high again)
+const R = { guide: [0, 0, 1000, 460], park: [1010, 0, 700, 460], speed: [1720, 0, 320, 320], warn: [0, 470, 320, 320], side: [330, 470, 420, 150], flee: [760, 470, 180, 250], route: [950, 470, 260, 260], board: [1220, 470, 800, 250], bridge: [0, 800, 900, 210], km: [920, 740, 120, 200], phone: [1050, 740, 150, 200], exit1: [0, 1320, 640, 300], exit2: [650, 1320, 640, 300], coast: [0, 1630, 640, 300] };
 export const AT = Object.fromEntries(Object.entries(R).map(([k, [x, y, w, h]]) => [k, [(x + 1) / W, 1 - (y + h - 1) / H, (x + w - 1) / W, 1 - (y + 1) / H]])), RATIO = Object.fromEntries(Object.entries(R).map(([k, q]) => [k, q[2] / q[3]]));
+
+/** On the trucks here (world/truck.js, `owner`). */
+export const CARRIER = { name: 'わんがん定期便', latin: 'WANGAN  TEIKIBIN', ink: '#1d4f6b', sign: ['#e3a32a', '#1f6f8f'], bands: [[0.014, 0.159, 0.275], [0.64, 0.305, 0.019]] };
 
 export const printAtlas = (aniso = 8) => printed(W, H, (g) => {
   g.fillStyle = '#808080'; g.fillRect(0, 0, W, H);
@@ -26,5 +28,4 @@ export const printAtlas = (aniso = 8) => printed(W, H, (g) => {
   for (const k of ['exit1', 'exit2']) at(k, (w, h) => { fill(GREEN, 0, 0, w, h); box(WH, 10, 10, w - 20, h - 20, 20, 5); arrow(84, h * 0.5, 74, WH, k === 'exit1' ? -0.45 : 0); fill(WH, 176, 32, 96, 74); text('11', 224, 71, 62, GREEN, { bold: 800 }); text('台場線', 420, 70, 62, WH, { bold: 800 }); text('都心環状・芝浦', w * 0.60, 158, 66, WH, { bold: 800, max: w * 0.70 }); text(k === 'exit1' ? '有明 JCT  500m' : 'Shibaura', w * 0.60, 240, 48, WH, { bold: 600, max: w * 0.68 }); });
   at('coast', (w, h) => { fill(GREEN, 0, 0, w, h); box(WH, 10, 10, w - 20, h - 20, 20, 5); arrow(84, h * 0.5, 74, WH); fill(WH, 176, 32, 74, 74); text('B', 213, 71, 62, GREEN, { bold: 800 }); text('湾岸線', 400, 70, 62, WH, { bold: 800 }); text('千葉・新木場', w * 0.60, 158, 66, WH, { bold: 800, max: w * 0.70 }); text('Chiba  Shin-kiba', w * 0.60, 240, 46, WH, { bold: 600, max: w * 0.68 }); });
   at('km', (w, h) => { fill(GREEN, 0, 0, w, h); text('2', w / 2, 60, 84, WH, { bold: 800 }); fill(WH, 18, 106, w - 36, 5); text('.4', w / 2, 152, 64, WH, { bold: 800 }); }); at('phone', (w, h) => { fill('#0d7a4a', 0, 0, w, h); text('SOS', w / 2, 60, 62, WH, { bold: 800 }); text('非常', w / 2, 118, 46, WH, { bold: 800 }); text('電話', w / 2, 168, 46, WH, { bold: 800 }); });
-  at('truck', (w, h) => { g.scale(1, 1 / 1.5); h *= 1.5; fill('#e9e8e2', 0, 0, w, h); fill('#1f6f8f', 0, h - 64, w, 16); fill('#e3a32a', 0, h - 40, w, 10); text('わんがん定期便', w / 2, 84, 84, '#1d4f6b', { bold: 800, max: w - 80 }); });
 }, aniso);

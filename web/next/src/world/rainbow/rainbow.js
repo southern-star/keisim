@@ -8,7 +8,7 @@ import { TILE } from '../../engine/bake.js';
 import { F, SWITCHES, makeMaterial, rollPrev, trackPrev } from '../../engine/core.js';
 import { rng } from '../../physics/noise.js';
 import { COLORS, car } from '../omori/cars.js';
-import { truck as lorry } from '../bypass/things.js';
+import { plainCar } from '../bypass/things.js';
 import { Scatter, scatterMaterial } from '../scatter.js';
 import { Kit } from '../town/bricks.js';
 import { flat } from '../town/ground.js';
@@ -18,7 +18,7 @@ import { Faces, covers, dig, homes, loadBay, quay, shores, solids, yonder } from
 import { Deck, LAND, Shore } from './deck.js';
 import { furniture, veil } from './furniture.js';
 import { TEXTURES, concreteLook, groundLook, houseLook, roadLook, seaLook } from './looks.js';
-import { printAtlas } from './print.js';
+import { CARRIER, printAtlas } from './print.js';
 import { asphalt, bank, chunks, girder, joints, median, shape, wall, walls } from './slabs.js';
 import { dim, tunnel } from './tunnel.js';
 
@@ -71,10 +71,10 @@ export async function buildBay({ world, road, baker, textures: X, progress = () 
   progress(0.7, '公園の木'); await pause(); const leaf = scatterMaterial({ name: 'grove', frag: 'vec3 h = hash32(vec2(vSeed * 91., 4.)); float n = vnoise(vW.xz * 2.2 + vW.y * 1.7), m = vnoise(vW.xz * 7. + vW.y * 5.); s.albedo = mix(vec3(.045, .066, .024), vec3(.100, .098, .034), h.x * h.x) * (.45 + .9 * n) * (.7 + .6 * m); s.rough = .9; s.envK = .3; s.ao = smoothstep(-1.1, .7, N.y) * .7 + .3; s.N = normalize(N + (vec3(n, m, vnoise(vW.zy * 6.)) - .5) * 1.1);' }), wood = new Scatter(world, [{ to: 3200, max: 9000, geometry: blob(), material: leaf }], { maxCascade: 3 });
   { const r = rng(611), { w, h, x0, y1, cell } = B.cover, V = B.coverV; for (let j = 0; j < h; j += 3) for (let i = 0; i < w; i += 3) { const c = V[j * w + i], a = r(), b = r(), d = r(); if (!(c === 5 && a < 0.62) && !(c === 3 && a < 0.055)) continue; const x = x0 + (i + 3 * b) * cell, y = y1 - (j + 3 * d) * cell, s = 2.4 + 2.2 * r(); if (C.at(x, y) !== c) continue; wood.add(x, LAND + s * 0.9 + 1.2, -y, s, r() * 6.283, 0, 0, r()); } wood.freeze(); info.trees = wood.count; }
   // ------------------------------------------------------------------ the other cars far off: plain bodies
-  const make = (build) => { const K = new Kit(); build(K); const m = mesh(world, box(K.take()), moving, { shadow: false }); world.scene.remove(m); return m.geometry; }, kinds = { hatch: [['van', 'white'], ['hatch', 'silver'], ['sedan', 'black', { taxi: true }], ['hatch', 'navy'], ['van', 'black'], ['sedan', 'silver'], ['hatch', 'white']].map((a) => make((K) => car(K, ...a))), kei: ['white', 'beige', 'silver'].map((c) => make((K) => car(K, 'kei', c))), truck: [[0.62, 0.62, 0.60], [0.03, 0.10, 0.30], [0.55, 0.56, 0.55], [0.10, 0.22, 0.16]].map((c) => make((K) => lorry(K, c))) }; void COLORS;
+  const make = (build) => { const K = new Kit(); build(K); const m = mesh(world, box(K.take()), moving, { shadow: false }); world.scene.remove(m); return m.geometry; }, kinds = { hatch: [['van', 'white'], ['hatch', 'silver'], ['sedan', 'black', { taxi: true }], ['hatch', 'navy'], ['van', 'black'], ['sedan', 'silver'], ['hatch', 'white']].map((a) => make((K) => car(K, ...a))), kei: ['white', 'beige', 'silver'].map((c) => make((K) => car(K, 'kei', c))), truck: [[0.62, 0.62, 0.60], [0.03, 0.10, 0.30], [0.55, 0.56, 0.55], [0.10, 0.22, 0.16]].map((c) => make((K) => plainCar(K, c, 'truck'))) }; void COLORS;
   const far = Array.from({ length: 110 }, () => { const o = new THREE.Group(), m = new THREE.Mesh(kinds.hatch[0], moving); o.add(m); o.visible = false; m.frustumCulled = false; world.scene.add(o); o.updateMatrixWorld(true); trackPrev(o); world.cast(m, null, 2, 3); o.id0 = -1; o.hint = null; return o; });
   const kindOf = (r) => (r[4] > 5.8 ? 'truck' : r[4] < 3.5 ? 'kei' : 'hatch'), M4 = new THREE.Matrix4(), f = new THREE.Vector3(), l = new THREE.Vector3(), up = new THREE.Vector3(), q = [0, 0];
-  const api = { U, joints: steel, trees: [], bushes: [], info, mat, moving, kindOf, layout: null, wood };
+  const api = { U, joints: steel, trees: [], bushes: [], info, mat, kindOf, layout: null, wood, carrier: CARRIER };
   api.traffic = (rows, shown) => {
     const L = rows.filter((r) => !shown.has(r[0])).slice(0, far.length), ids = new Set(L.map((r) => r[0])); for (const o of far) if (!ids.has(o.id0)) { o.id0 = -1; o.visible = false; }
     for (const r of L) { let o = far.find((p) => p.id0 === r[0]); const fresh = !o; if (fresh) { o = far.find((p) => p.id0 === -1); o.id0 = r[0]; o.visible = true; o.hint = null; const g = kinds[kindOf(r)]; o.children[0].geometry = g[(r[0] * 7) % g.length]; world.pairs.find(([m]) => m === o.children[0])[1].geometry = o.children[0].geometry; }

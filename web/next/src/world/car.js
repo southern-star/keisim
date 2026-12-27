@@ -66,8 +66,8 @@ float glassD(vec3 L, vec3 n, out float kind){
 }
 float ln(float d, float w){ float a = fwidth(d) * .8 + 1e-4; return (1. - smoothstep(w - a, w + a, abs(d))) * min(1., w / a * 1.4); }
 `;
-const LOCAL = { vertPars: 'in vec2 aInfo; out vec2 vInfo; out vec3 vL, vNL;', vertLocal: 'vInfo = aInfo; vL = P; vNL = N;' };
-const FL = 'in vec2 vInfo; in vec3 vL, vNL;';
+export const LOCAL = { vertPars: 'in vec2 aInfo; out vec2 vInfo; out vec3 vL, vNL;', vertLocal: 'vInfo = aInfo; vL = P; vNL = N;' };
+export const FL = 'in vec2 vInfo; in vec3 vL, vNL;';
 export const PAINTS = { red: [[0.30, 0.006, 0.010], 0.72], white: [[0.70, 0.70, 0.68], 0.0], silver: [[0.42, 0.43, 0.44], 0.75], navy: [[0.012, 0.028, 0.075], 0.55], green: [[0.022, 0.060, 0.042], 0.55], black: [[0.010, 0.010, 0.012], 0.4], beige: [[0.45, 0.38, 0.27], 0.1], blue: [[0.05, 0.16, 0.30], 0.5] };
 
 function bodyMaterial(C, paint) {
@@ -170,23 +170,24 @@ function wheelField(R) {
     for (let k = 0; k < 5; k++) { const q = k * sec + sec / 2; d = Math.max(d, -cylZ(x - 0.045 * Math.cos(q), y - 0.045 * Math.sin(q), z - 0.060, 0.0085, 0.014)); } return d;
   };
 }
-function tyreGeometry(R, w = 0.205, seg = 96) {
-  const rr = R * 0.655, h = w / 2, pr = [[rr - 0.004, -h * 0.86], [rr + 0.012, -h * 0.97], [rr + 0.045, -h * 1.09], [R - 0.045, -h * 1.10], [R - 0.018, -h * 1.02], [R - 0.005, -h * 0.90], [R, -h * 0.72], [R + 0.001, -h * 0.4], [R + 0.0015, 0], [R + 0.001, h * 0.4], [R, h * 0.72], [R - 0.005, h * 0.90], [R - 0.018, h * 1.02], [R - 0.045, h * 1.10], [rr + 0.045, h * 1.09], [rr + 0.012, h * 0.97], [rr - 0.004, h * 0.86]];
+/** k: the rim's part of the radius. */
+export function tyreGeometry(R, w = 0.205, seg = 96, k = 0.655) {
+  const rr = R * k, h = w / 2, pr = [[rr - 0.004, -h * 0.86], [rr + 0.012, -h * 0.97], [rr + 0.045, -h * 1.09], [R - 0.045, -h * 1.10], [R - 0.018, -h * 1.02], [R - 0.005, -h * 0.90], [R, -h * 0.72], [R + 0.001, -h * 0.4], [R + 0.0015, 0], [R + 0.001, h * 0.4], [R, h * 0.72], [R - 0.005, h * 0.90], [R - 0.018, h * 1.02], [R - 0.045, h * 1.10], [rr + 0.045, h * 1.09], [rr + 0.012, h * 0.97], [rr - 0.004, h * 0.86]];
   const P = [], N = [], T = [], I = [], m = pr.length; for (let i = 0; i <= seg; i++) { const a = i / seg * Math.PI * 2, c = Math.cos(a), s = Math.sin(a); pr.forEach(([r, z], j) => { const p = pr[Math.max(0, j - 1)], q = pr[Math.min(m - 1, j + 1)], tr = q[0] - p[0], tz = q[1] - p[1], l = Math.hypot(tr, tz); P.push(c * r, s * r, z); N.push(c * tz / l, s * tz / l, -tr / l); T.push(i / seg, z); }); }
   for (let i = 0; i < seg; i++) for (let j = 0; j < m - 1; j++) { const a = i * m + j, b = a + m; I.push(a, b, a + 1, a + 1, b, b + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(T, 2)); g.setIndex(I); return g;
 }
 /** Rubber: tread blocks, sidewall; the carcass flattens on the road (uPatch: a plane, world space) and bulges beside it. */
-const tyreMaterial = (R) => makeMaterial({
+export const tyreMaterial = (R, k = 0.655) => makeMaterial({
   name: 'tyre', dynamic: true, uniforms: { uPatch: { value: new THREE.Vector4(0, 1, 0, 1e3) }, uR: { value: R }, uSlide: { value: 0 } }, vertPars: 'uniform vec4 uPatch; out vec3 vL;', vertLocal: 'vL = P;',
   vertWorld: '{ float h = dot(W, uPatch.xyz) + uPatch.w; vec3 ax = normalize(mat3(modelMatrix) * vec3(0., 0., 1.)); float sd = P.z / .10, b = smoothstep(.075, .0, h); W += ax * sd * b * .010; Wp += ax * sd * b * .010; h = max(0., -(dot(W, uPatch.xyz) + uPatch.w - .001)); W += uPatch.xyz * h; Wp += uPatch.xyz * h; }',
   fragPars: 'in vec3 vL; uniform float uR, uSlide;', frag: /* glsl */`
     float r = length(vL.xy), a = vUv.x * 6.283185 * uR, z = vUv.y; s.albedo = vec3(.013, .0125, .0125); s.rough = .82; s.f0 = .032; s.envK = .6; vec3 T = normalize(cross(vec3(0., 0., 1.), vec3(vL.xy / r, 0.)));
     if (r > uR - .0185) { float g = 0.; for (int i = 0; i < 4; i++) { float c = float[4](-.050, -.018, .018, .050)[i]; g = max(g, smoothstep(.0052, .0040, abs(z - c))); } float sh = abs(z) > .055 ? fract(a / .031 + abs(z) * 9.) : fract(a / .026 + z * 14. * sign(z)); float si = smoothstep(.055, .035, min(sh, 1. - sh)) * step(.022, abs(z)); g = max(g, si * (abs(z) > .055 ? 1. : .75)); s.ao = 1. - .88 * g; s.albedo *= 1. - .5 * g; s.albedo += (1. - g) * vec3(.012, .011, .0095); s.rough = .86; }
-    else { float q = (r - uR * .655) / (uR * .345), rib = sin(r * 900.); s.rough = .68; s.N = normalize(N + .05 * rib * smoothstep(.75, .85, q) * vec3(0., 1., 0.)); float t = vUv.x * 2., tx = fract(t * 1.) ; vec2 c = vec2((tx - .5) * 3.14159 * r, r - uR * .83); float lt = step(abs(c.y), .010) * step(abs(c.x), .085) * step(.35, fract(c.x * 85.)) * step(.3, abs(fract(c.x * 85.) - .65) * 6. + step(.005, abs(c.y))); s.albedo += lt * .018; s.albedo += vec3(.020, .017, .013) * smoothstep(.3, .75, fbm(vL.xy * 14.)) * .6; }
+    else { float q = (r - uR * ${k}) / (uR * ${+(1 - k).toFixed(3)}), rib = sin(r * 900.); s.rough = .68; s.N = normalize(N + .05 * rib * smoothstep(.75, .85, q) * vec3(0., 1., 0.)); float t = vUv.x * 2., tx = fract(t * 1.) ; vec2 c = vec2((tx - .5) * 3.14159 * r, r - uR * .83); float lt = step(abs(c.y), .010) * step(abs(c.x), .085) * step(.35, fract(c.x * 85.)) * step(.3, abs(fract(c.x * 85.) - .65) * 6. + step(.005, abs(c.y))); s.albedo += lt * .018; s.albedo += vec3(.020, .017, .013) * smoothstep(.3, .75, fbm(vL.xy * 14.)) * .6; }
     s.rough = mix(s.rough, .35, uWet * .7);`,
 });
-const metal = (name, col, rough, m, extra = '') => makeMaterial({ name, dynamic: true, noUv: true, ...LOCAL, fragPars: FL + 'uniform float uHeat;', uniforms: { uHeat: { value: 0 } }, frag: `s.albedo = vec3(${col}); s.rough = ${rough}; s.metal = ${m.toFixed(2)}; s.ao = vInfo.x; ${extra}` });
+export const metal = (name, col, rough, m, extra = '') => makeMaterial({ name, dynamic: true, noUv: true, ...LOCAL, fragPars: FL + 'uniform float uHeat;', uniforms: { uHeat: { value: 0 } }, frag: `s.albedo = vec3(${col}); s.rough = ${rough}; s.metal = ${m.toFixed(2)}; s.ao = vInfo.x; ${extra}` });
 const plain = (g) => { const n = g.attributes.position.count; if (!g.attributes.aInfo) { const a = new Float32Array(2 * n); for (let i = 0; i < n; i++) a[2 * i] = 1; g.setAttribute('aInfo', new THREE.BufferAttribute(a, 2)); } return g; };
 
 const cache = new Map();
