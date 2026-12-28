@@ -185,6 +185,7 @@ class World:
             patience = self.cfg.traffic.ego_patience_s
             ego_info = (lanes[k], self.route.local_s(self.ego_s, k), lanes[k + 1] if k + 1 < len(lanes) else None,
                         e.v, e.LENGTH, lanes[k + 2] if k + 2 < len(lanes) else None, 0.0 < patience <= self.ego_stood)
+        self.traffic.ego_waits = 0.0 < self.cfg.traffic.ego_patience_s <= self.ego_stood
         ped_margin = pass_xy = None
         if (self.town.in_road_walkways or pd.cw_on) and pd.n:   # people walking in a 路側帯 are passed closely,
             walk = pd.walking_in_road()                          # but slowly; people waiting at a zebra's kerb closely

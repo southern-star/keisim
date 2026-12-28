@@ -69,7 +69,7 @@ class KeiPilot(nn.Module):
     def __init__(self, n_sem=13, d=256, n_layers=3, n_heads=8, pretrained=True, img_hw=(160, 320), speed_input=False,
                  history=False, history_dt=0.4, history_mode="frame", aux_yield=False, mem_input=False, n_cams=1,
                  aux_future=False, aux_depth=False, depth_width=(48, 32, 16, 24), depth_rig="wide_narrow",
-                 n_tl=N_TL, route_input=False):
+                 n_tl=N_TL, route_input=False, aux_soon=False):
         super().__init__()
         # light classes: N_TL (red, yellow, green, none: the expert's light), or 5 with round 15's visible-only labels
         # (keipilot.data.visible_tl: none also for a light the cameras do not show, 4 = red with a lit right arrow)
@@ -138,6 +138,12 @@ class KeiPilot(nn.Module):
         self.aux_yield = aux_yield
         if aux_yield:
             self.aux_tta_head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 64), nn.GELU(), nn.Linear(64, 1))
+        # with aux_soon (train.py --give_soon) the reading has two parts: does a car arrive within GIVE_SOON s (a
+        # logit), and when. One number for both, trained with an L1 loss, reads "nobody" (YIELD_TTA_MAX) wherever a car
+        # is less likely than not: 67 % of the left turns' moments of round 23's held-out sets (roadmap 2q)
+        self.aux_soon = aux_soon and aux_yield
+        if self.aux_soon:
+            self.aux_soon_head = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, 64), nn.GELU(), nn.Linear(64, 1))
         # optional auxiliary head, used in training only (docs/future_aux.md): each camera's segmentation `fut_dt` s
         # ahead (0.4-2 s), from the FPN features of the c2 stage (1/8 resolution). FiLM tells it the look-ahead and
         # where the car is going: the command, the target point and the recorded ego speed. Not the planner's `cond`,
@@ -372,8 +378,20 @@ class KeiPilot(nn.Module):
         out["speed_logits"] = self.speed_head(h[:, N_PATH]).float()
         out["tl_logits"] = self.tl_head(h[:, N_PATH + 1]).float()
         if self.aux_yield:
-            out["yield_tta"] = self.aux_tta_head(h[:, N_PATH]).float().squeeze(-1)
+            out["yield_tta"], soon, when = self.read_yield(h[:, N_PATH])
+            if soon is not None:
+                out["yield_soon"], out["yield_when"] = soon, when
         return out
+
+    def read_yield(self, token):
+        """The yield head on the speed token: (yield_tta [s], the logit of "a car within GIVE_SOON s", the arrival if
+        there is one). Without aux_soon the last two are None; with it, yield_tta is the arrival where the logit is
+        above 0 and YIELD_TTA_MAX (nobody) elsewhere."""
+        when = self.aux_tta_head(token).float().squeeze(-1)
+        if not self.aux_soon:
+            return when, None, None
+        soon = self.aux_soon_head(token).float().squeeze(-1)
+        return torch.where(soon > 0, when, torch.full_like(when, YIELD_TTA_MAX)), soon, when
 
     def load_compatible(self, sd):
         """Load a checkpoint from a model with fewer inputs (no speed / memory / history / route): new parameters keep
@@ -421,6 +439,21 @@ TL_WEIGHTS = torch.tensor([2.0, 3.0, 1.5, 0.5, 3.0])     # red, yellow, green, n
 
 
 YIELD_TTA_MAX = 8.0
+GIVE_SOON = 5.0         # s: keisim.traffic.YIELD_GAP, the gap the expert waits for
+
+
+def give_soon_loss(soon, when, lab, pos_weight):
+    """The two-part reading's loss on labelled frames (lab: arrival [s], YIELD_TTA_MAX: nobody): the cross-entropy of
+    "a car within GIVE_SOON s", those frames counted pos_weight times (a weighted mean), and the smooth L1 of the
+    arrival on the frames where a car comes at all."""
+    y = (lab < GIVE_SOON).float()
+    w = 1.0 + (pos_weight - 1.0) * y
+    ce = (F.binary_cross_entropy_with_logits(soon, y, reduction="none") * w).sum() / w.sum()
+    c = lab < YIELD_TTA_MAX
+    l1 = F.smooth_l1_loss(when[c], lab[c].clamp(min=0.0)) if c.any() else when.sum() * 0.0
+    return ce + l1, ce, l1
+
+
 # the future head's class weights: vehicles and pedestrians (keisim.config.SEM 11, 12) x4. Most of a future picture
 # follows from the ego's own motion; the ones that move by themselves are what the head is there for
 FUTURE_MOVING = (11, 12)
@@ -460,9 +493,10 @@ def depth_loss(y, q, seg, w_surface=0.2):
     return l1 + w_surface * bce, {"depth_l1": l1.item(), "surface": bce.item()}
 
 
-def compute_loss(model, out, batch, w_seg=0.5, w_tl=0.5, w_aux=0.0, w_future=0.0):
+def compute_loss(model, out, batch, w_seg=0.5, w_tl=0.5, w_aux=0.0, w_future=0.0, give_soon=1.0):
     """Returns (loss, logs). w_future > 0 adds the future head's term to the loss; logs["loss"] stays without it
-    (the validation loss that picks best.pt is then the same quantity with and without the head)."""
+    (the validation loss that picks best.pt is then the same quantity with and without the head). give_soon: the weight
+    of the frames with a car within GIVE_SOON s, for a model with aux_soon."""
     path_l = F.l1_loss(out["path"], batch["path"])
     tgt = two_hot(batch["speed"], model.speed_bins)
     speed_l = -(tgt * out["speed_logits"].log_softmax(-1)).sum(-1).mean()
@@ -474,7 +508,11 @@ def compute_loss(model, out, batch, w_seg=0.5, w_tl=0.5, w_aux=0.0, w_future=0.0
         lab = batch["yield_tta"]
         m = torch.isfinite(lab)
         if m.any():
-            aux_l = F.smooth_l1_loss(out["yield_tta"][m], lab[m].clamp(0.0, YIELD_TTA_MAX))
+            if "yield_soon" in out:
+                aux_l, ce, l1 = give_soon_loss(out["yield_soon"][m], out["yield_when"][m], lab[m], give_soon)
+                logs["soon"], logs["when"] = ce.item(), l1.item()
+            else:
+                aux_l = F.smooth_l1_loss(out["yield_tta"][m], lab[m].clamp(0.0, YIELD_TTA_MAX))
             loss = loss + w_aux * aux_l
             logs["aux"] = aux_l.item()
     if "seg" in out and "seg" in batch:

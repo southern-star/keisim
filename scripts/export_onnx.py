@@ -91,7 +91,7 @@ class Exported(nn.Module):
         path = m.path_prior[None] + m.path_head(h[:, :N_PATH]) * 2.0
         out = (path, m.speed_head(h[:, N_PATH]).softmax(-1), m.tl_head(h[:, N_PATH + 1]).softmax(-1), seg)
         if m.aux_yield:
-            out += (m.aux_tta_head(h[:, N_PATH]).squeeze(-1),)
+            out += (m.read_yield(h[:, N_PATH])[0],)
         if depth:
             out += (m.depth_metres(m._depth(p, half)),)
         return out

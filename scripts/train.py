@@ -21,7 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from keipilot.data import (FUTURE_HORIZONS, N_TL_VISIBLE, STEP_S, DrivingDataset, future_index,  # noqa: E402
                            give_stops, load_shards)
-from keipilot.model import KeiPilot, channels_last, compute_loss  # noqa: E402
+from keipilot.model import GIVE_SOON, YIELD_TTA_MAX, KeiPilot, channels_last, compute_loss  # noqa: E402
 from keisim.config import N_SEM, SEM  # noqa: E402
 from keisim.expert import YELLOW_VERSION  # noqa: E402
 
@@ -68,6 +68,7 @@ def evaluate(model, loader, device):
     tl_ok = 0
     tl_conf = 0                                         # rows: label, columns: prediction
     conf = torch.zeros(N_SEM, N_SEM, dtype=torch.long)
+    soon = {}           # the two-part yield head: hit / false -> [frames read as a car within 5 s, frames]
     fut_n = 0
     fut_conf = {}       # future head: (who, frames) -> confusion matrix; who: head / persist, frames: all / moving / <dt>s
     for b in loader:
@@ -105,6 +106,11 @@ def evaluate(model, loader, device):
             if m.any():
                 agg["tta_mae"] = agg.get("tta_mae", 0.0) + (out["yield_tta"][m] - b["yield_tta"][m].clamp(0, 8)).abs().sum().item()
                 agg["tta_n"] = agg.get("tta_n", 0.0) + int(m.sum())
+            if "yield_soon" in out:         # frames with a car within 5 s read as one, frames with nobody read as one
+                on, lab = out["yield_soon"] > 0, b["yield_tta"]
+                for k, q in (("hit", lab < GIVE_SOON), ("false", lab >= YIELD_TTA_MAX)):        # NaN (no label): neither
+                    c = soon.setdefault(k, [0, 0])
+                    c[0], c[1] = c[0] + int((on & q).sum()), c[1] + int(q.sum())
         for k, v in logs.items():
             agg[k] = agg.get(k, 0.0) + v * bs
         n += bs
@@ -131,6 +137,7 @@ def evaluate(model, loader, device):
     res = {k: v / n for k, v in agg.items()}
     if tta is not None:
         res["yield_tta_MAE"] = tta                      # seconds, frames before right turns that give way
+    res.update({f"give_soon_{k}": c[0] / c[1] for k, c in soon.items() if c[1]})
     if goal[1]:
         res["goal_speed_MAE"], res["goal_frames"] = goal[0] / goal[1], int(goal[1])
     inter = conf.diag().float()
@@ -196,6 +203,9 @@ def main():
     ap.add_argument("--history_weight", type=float, default=1.0, help="sampling weight of frames with a previous frame")
     ap.add_argument("--aux_weight", type=float, default=0.0,
                     help="weight of the auxiliary yield head (earliest oncoming arrival at right turns); 0: off")
+    ap.add_argument("--give_soon", type=float, default=0.0, metavar="W",
+                    help="with --aux_weight: split the yield head in two, whether a car arrives within 5 s (the frames "
+                         "where one does count W times) and when (keipilot.model.give_soon_loss); 0: one number, L1")
     ap.add_argument("--dir_weight", nargs="*", default=[], metavar="DIR=W",
                     help="extra sampling weight for every frame from a data directory, e.g. data/dir_expert=3")
     ap.add_argument("--future_weight", type=float, default=0.0,
@@ -218,6 +228,8 @@ def main():
                     help="leave the shards' image bytes on disk (np.memmap) instead of reading them all into memory; "
                          "same frames and batches, the page cache holds what fits")
     args = ap.parse_args()
+    if args.give_soon > 0 and args.aux_weight <= 0:
+        sys.exit("--give_soon needs --aux_weight")
     os.makedirs(args.out, exist_ok=True)
     torch.manual_seed(args.seed)
     torch.backends.cudnn.benchmark = True
@@ -318,6 +330,8 @@ def main():
         model_cfg.update(history=True, history_dt=args.history, history_mode=args.history_mode)
     if args.aux_weight > 0:
         model_cfg["aux_yield"] = True
+    if args.give_soon > 0:
+        model_cfg["aux_soon"] = True
     if future:
         model_cfg["aux_future"] = True
     if data["n_cams"] > 1:
@@ -364,7 +378,8 @@ def main():
                             img_prev=b["img_prev"], has_prev=b["has_prev"], stand_m=b["stand_m"],
                             stand_known=b["stand_known"], with_future=future, fut_dt=b.get("fut_dt"),
                             fut_v=b.get("fut_v"), **route_args(b))
-            loss, logs = compute_loss(model, out, b, w_aux=args.aux_weight, w_future=args.future_weight)
+            loss, logs = compute_loss(model, out, b, w_aux=args.aux_weight, w_future=args.future_weight,
+                                      give_soon=args.give_soon or 1.0)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
@@ -390,6 +405,8 @@ def main():
                  f"{val['fut_IoU_pedestrian']:.3f} (persistence {val['fut_persist_mIoU']:.3f} "
                  f"{val['fut_persist_IoU_vehicle']:.3f} {val['fut_persist_IoU_pedestrian']:.3f})"
                  if "fut_mIoU" in val else "")
+              + (f" give-way car read {val['give_soon_hit']:.3f}, false {val.get('give_soon_false', float('nan')):.3f}"
+                 if "give_soon_hit" in val else "")
               + f" ({val['time']:.0f}s)", flush=True)
         ck = {"model": model.state_dict(), "epoch": ep, "val": val, "model_cfg": model_cfg, "args": vars(args),
               "rig": rig}

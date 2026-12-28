@@ -287,6 +287,14 @@ def run_report(argv):
             out[name]["false alarm"] = r
             print(f"  {'false alarm (reads < ' + format(a.hi, 'g') + ' s)':28s} {r[0]:5.1%} [{r[1]:.1%}, {r[2]:.1%}]  "
                   f"approaches {r[3]}  frames {r[4]}")
+            turn_n = np.array([lines[i].get("turn", "") for i in neg])
+            for t_ in ("left", "straight", "right"):
+                m = turn_n == t_
+                r = rate(wrong[m], [where(i) for i in neg[m]], [k for k, q in zip(ep_n, m) if q])
+                if r:
+                    out[name][f"false alarm {t_}"] = r
+                    print(f"    {'ego turns ' + t_ if t_ != 'straight' else 'ego straight on':26s} {r[0]:5.1%} "
+                          f"[{r[1]:.1%}, {r[2]:.1%}]  approaches {r[3]}  frames {r[4]}")
     if a.json:
         with open(a.json, "w") as f:
             json.dump(out, f, indent=1)

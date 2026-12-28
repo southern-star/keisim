@@ -8,8 +8,8 @@ import numpy as np
 from .config import TL_GREEN, TL_RED, TL_YELLOW, TrafficConfig
 from .geometry import box_corners, curvature_of, obb_overlap, rays_clear, rays_hit, wrap
 from .parked import (PARKED_OWNER, PK_ACC, PK_BACK, PK_CLEAR, PK_CONVOY, PK_CONVOY_GAP, PK_CONVOY_ROOM, PK_DECIDE,
-                     PK_EXIT, PK_GIVE_ROOM, PK_IN, PK_KEEP, PK_MARGIN, PK_ONCOMING_T, PK_OUT, PK_PASS_V, PK_RATE,
-                     PK_SWING_V, PK_WAIT, PK_YIELD_B, PK_YIELD_D, PK_ZONE)
+                     PK_EXIT, PK_GIVE_MIN, PK_GIVE_REACH, PK_GIVE_ROOM, PK_IN, PK_KEEP, PK_MARGIN, PK_ONCOMING_T,
+                     PK_OUT, PK_PASS_V, PK_RATE, PK_SWING_V, PK_WAIT, PK_YIELD_B, PK_YIELD_D, PK_ZONE)
 from .roadnet import PED_FLASH, PED_GREEN
 from .route import (LC_CHECK, LC_PUSH, LC_PUSH_TO, LC_START_MARGIN, blend_weight, change_room, change_window,
                     lane_moves, link_map, pick_move)
@@ -498,6 +498,9 @@ class Traffic:
         self.ego_pk_go = set()  # the groups the ego has set off to pass (Expert.parked_scan): oncoming cars give way
         self.pk_wait = {}       # car -> the parked-car group it waits to pass (the oncoming lane is not clear)
         self.pk_convoy = {}     # parked-car group -> the cars (the ego too) that have set off in its convoy (PK_CONVOY)
+        self.ego_waits = False  # the ego has stood still for TrafficConfig.ego_patience_s (World.step)
+        self.pk_ego_t = {}      # parked-car group -> since when (t) the ego is to pass it (_parked_give)
+        self.pk_give = {}       # parked-car group -> since when the ego gives way there after standing too long
 
     # --------------------------------------------------------------- spawning
     def _sample_dims(self):
@@ -1427,6 +1430,8 @@ class Traffic:
         pk_target = pk_swing = None
         if self.parked is not None and self.parked.n:   # parked cars: move out round them, or wait behind them
             ego = None if ego_yaw is None else (ego_xy, ego_v, ego_yaw, ego_len)
+            if cfg.ego_patience_s > 0.0:
+                self._parked_give(ego, hl, t)
             pk_target, pk_swing, vmax = self._parked_gaps(stop_gap, hl, vmax, ego)
         self._ego_overtake = None if ego_yaw is None else (ego_xy, ego_v, ego_yaw, ego_len)    # (bike_overtake)
         if self.bikes is not None and self.bikes.n:     # bicycles: pass them with room to spare, or follow them
@@ -1688,9 +1693,53 @@ class Traffic:
                         continue
                     lo = pk.groups[g]["opp_zone"][0]
                     d = lo - (float(self.s[i]) + hl[i])
-                    if 0.0 < d < 40.0:
+                    if 0.0 < d < PK_GIVE_REACH:
                         stop_gap[i] = min(stop_gap[i], d - PK_GIVE_ROOM)
         return target, swing, vmax
+
+    def _parked_give(self, ego, hl, t):
+        """TrafficConfig.ego_patience_s with parked cars -> self.pk_give, the groups at which the ego gives way after
+        all. The oncoming cars wait for an ego that is to pass parked cars on its side (ego_pk_go) for as long as it
+        is; a model that waits for the cars it sees standing there never goes, nor do they. Once it has stood behind
+        the group for ego_patience_s since it was to go, with a car waiting for it, neither it nor the cars behind it
+        set off (parked_oncoming_clear) until nobody is on the passing stretch or coming up to it (PK_GIVE_REACH;
+        PK_GIVE_MIN s at least: those waiting need a moment to move off)."""
+        pk = self.parked
+        self.pk_ego_t = {g: self.pk_ego_t.get(g, t) for g in self.ego_pk_go}
+        if not self.pk_give and not self.ego_waits:
+            return
+        lanes = self.town.lanes
+
+        def coming(g):
+            """(m from each car's front bumper to the passing stretch, its speed), the cars not past it yet"""
+            G = pk.groups[g]
+            lo, hi = G["opp_zone"]
+            out = []
+            for i in range(self.n):
+                if self.route[i][self.ri[i]] == G["opp"] and float(self.s[i]) - hl[i] <= hi:
+                    d = lo - (float(self.s[i]) + hl[i])
+                    if d < PK_GIVE_REACH:
+                        out.append((d, float(self.v[i])))
+            return out
+
+        def behind(g):
+            """the ego stands behind group g on its lane"""
+            G = pk.groups[g]
+            sb = self._ego_on(lanes[G["lane"]], ego)
+            return sb is not None and sb + ego[3] / 2 < G["s_lo"]
+        for g, t0 in list(self.pk_give.items()):
+            if not behind(g) or (t - t0 >= PK_GIVE_MIN and not any(d <= 0.0 or v > 0.5 for d, v in coming(g))):
+                del self.pk_give[g]
+        if self.ego_waits:
+            for g, t0 in list(self.pk_ego_t.items()):
+                if t - t0 >= self.cfg.ego_patience_s and pk.groups[g]["opp_zone"] is not None and behind(g) and \
+                        any(d > 0.0 and v < 0.5 for d, v in coming(g)):
+                    self.pk_give[g] = t
+        for g in self.pk_give:
+            self.ego_pk_go.discard(g)                        # (the expert's own set: it decides again, Expert.parked_scan)
+            self.pk_ego_t.pop(g, None)
+            for i in [i for i, x in self.pk_go.items() if x == g and float(self.s[i]) + hl[i] < pk.groups[g]["s_lo"]]:
+                del self.pk_go[i]
 
     def parked_follow(self, lane, g, s_me, hl_me, by_lane, exclude=None, ego=None):
         """May a car at s_me on `lane` (its centre; half length hl_me) follow the car right ahead of it past parked-car
@@ -1732,6 +1781,8 @@ class Traffic:
         O = G["opp"]
         if O < 0:
             return True
+        if any(self.parked.groups[g] is G for g in self.pk_give):       # the ego stood too long: the others go first
+            return False
         lanes = self.town.lanes
         lo, hi = G["opp_zone"]
         by_lane = self.cars_by_lane() if by_lane is None else by_lane
