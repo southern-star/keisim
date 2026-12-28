@@ -230,6 +230,9 @@ def main():
     args = ap.parse_args()
     if args.give_soon > 0 and args.aux_weight <= 0:
         sys.exit("--give_soon needs --aux_weight")
+    held = [d for d in args.data if os.path.basename(os.path.normpath(d)).startswith("ho")]
+    if held:        # the rulers' sets (tools/ruler_report.py): frames no model has seen
+        sys.exit(f"never trained on (held out, ho*): {' '.join(held)}")
     os.makedirs(args.out, exist_ok=True)
     torch.manual_seed(args.seed)
     torch.backends.cudnn.benchmark = True

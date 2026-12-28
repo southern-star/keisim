@@ -168,23 +168,34 @@ def load(sets):
     return data, [lines.get((dirs[src[i]], int(ep[i]), int(st[i]))) for i in range(len(ep))], [dirs[k] for k in src]
 
 
-def read_tta(ckpt, data, idx, device):
-    """The model's yield_tta and target speed on frames idx."""
+def read_out(ckpt, data, idx, device, workers=0):
+    """What the model says on frames idx: {"tta": yield_tta, "speed": target speed (m/s), "speed_err": its error to the
+    label, "path_err": mean distance of the path's points to the label's (m), "tl", "tl_label": the light read and
+    its label (seen or not, keipilot.data.visible_tl)}."""
     import torch
     from torch.utils.data import DataLoader
 
     from keipilot.agent import KeiPilotAgent
     from keipilot.data import DrivingDataset
     model = KeiPilotAgent(ckpt, device).model.eval()
-    tta, spd = [], []
+    out = defaultdict(list)
     with torch.no_grad():
-        for b in DataLoader(DrivingDataset(data, idx, train=False, tl_visible=True), batch_size=64):
+        for b in DataLoader(DrivingDataset(data, idx, train=False, tl_visible=True), batch_size=64, num_workers=workers):
             b = {k: (x.float() if x.dtype == torch.float64 else x).to(device) for k, x in b.items()}
             o = model(b["img"], b["cmd"], b["tp"], speed=b["v"], img_prev=b["img_prev"], has_prev=b["has_prev"],
                       stand_m=b["stand_m"], stand_known=b["stand_known"], with_seg=False)
-            tta.append(o["yield_tta"].float().cpu())
-            spd.append(model.decode_speed(o["speed_logits"])[0].float().cpu())
-    return torch.cat(tta).numpy(), torch.cat(spd).numpy()
+            v = model.decode_speed(o["speed_logits"])[0].float()
+            for k, x in (("tta", o["yield_tta"].float()), ("speed", v), ("speed_err", (v - b["speed"]).abs()),
+                         ("path_err", torch.linalg.norm(o["path"].float() - b["path"], dim=-1).mean(-1)),
+                         ("tl", o["tl_logits"].argmax(-1)), ("tl_label", b["tl"])):
+                out[k].append(x.cpu())
+    return {k: torch.cat(x).numpy() for k, x in out.items()}
+
+
+def read_tta(ckpt, data, idx, device):
+    """The model's yield_tta and target speed on frames idx."""
+    o = read_out(ckpt, data, idx, device)
+    return o["tta"], o["speed"]
 
 
 def rate(miss, moment, episode, n_boot=1000):
@@ -202,6 +213,21 @@ def rate(miss, moment, episode, n_boot=1000):
     rng = np.random.default_rng(0)
     boot = [np.mean(np.concatenate([groups[j] for j in rng.integers(len(groups), size=len(groups))])) for _ in range(n_boot)]
     return float(np.mean([np.mean(x) for x in by.values()])), *np.percentile(boot, [2.5, 97.5]), len(by), len(miss)
+
+
+def pick(data, lines, lo=1.5, hi=5.0, near=12.0):
+    """(frames where the ego gives way to a car in view that arrives in lo to hi s, frames with nobody within 8 s): at
+    a crossing without lights, within near m of the wait point, moving."""
+    v, lab = np.asarray(data["v"]), np.asarray(data["yield_tta"], np.float32)
+    pos, neg = [], []
+    for i, g in enumerate(lines):
+        if g is None or g["signalized"] or v[i] <= 1.0 or not -1.0 <= g["d_wait"] <= near or not np.isfinite(lab[i]):
+            continue
+        if g["car"] and g["car"]["seen"] and lo <= g["tta"] < hi:
+            pos.append(i)
+        elif g["tta"] >= 8.0:
+            neg.append(i)
+    return np.array(pos, int), np.array(neg, int)
 
 
 def run_count(argv):
@@ -238,16 +264,7 @@ def run_report(argv):
     ap.add_argument("--json", default=None)
     a = ap.parse_args(argv)
     data, lines, dirs = load(a.sets)
-    v, lab = np.asarray(data["v"]), np.asarray(data["yield_tta"], np.float32)
-    pos, neg = [], []
-    for i, g in enumerate(lines):
-        if g is None or g["signalized"] or v[i] <= 1.0 or not -1.0 <= g["d_wait"] <= a.near or not np.isfinite(lab[i]):
-            continue
-        if g["car"] and g["car"]["seen"] and a.lo <= g["tta"] < a.hi:
-            pos.append(i)
-        elif g["tta"] >= 8.0:
-            neg.append(i)
-    pos, neg = np.array(pos, int), np.array(neg, int)
+    pos, neg = pick(data, lines, a.lo, a.hi, a.near)
     if not len(pos):
         sys.exit("no frame with a car in view to give way to")
     where = lambda i: (dirs[i], int(data["episode"][i]), lines[i]["junction"])  # noqa: E731
