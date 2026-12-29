@@ -179,6 +179,91 @@ class ParkedStand(StandPert):
         return super().__call__(env, a, dt)
 
 
+def lead_past(env, o):
+    """m the rear of the nearest car ahead in the ego's lane is past the group of parked cars `o` (an entry of
+    Expert.last_parked; < 0: still behind or beside them); None: no car ahead in that lane."""
+    tr, G = env.world.traffic, o["G"]
+    s_me = G["s_lo"] - (o["ahead"] + env.world.ego.LENGTH / 2)
+    rear = [float(tr.s[j]) - float(tr.dims[j, 0]) / 2 - G["s_hi"] for j in tr.cars_by_lane().get(o["lane"].id, ())
+            if float(tr.s[j]) > s_me]
+    return min(rear) if rear else None
+
+
+def wait_cause(env, o):
+    """Why the expert does not pass the parked cars `o` yet (Expert.parked_scan's checks): "car", the car ahead is still
+    behind or beside them; "after", it is past them but not PK_OUT + PK_EXIT = 28 m yet, the oncoming cars set off again
+    once it is 8 m past; "oncoming", no car ahead there, so the oncoming lane. None: the expert passes them."""
+    from keisim.parked import PK_EXIT, PK_OUT
+    if o["go"]:
+        return None
+    d = lead_past(env, o)
+    return "oncoming" if d is None or d >= PK_OUT[1] + PK_EXIT else "after" if d >= 0.0 else "car"
+
+
+def next_parked(env):
+    """The nearest group of parked cars ahead of the front bumper (an entry of Expert.last_parked) or None."""
+    return min((o for o in env.expert.last_parked or () if o["ahead"] > 0.0), key=lambda o: o["ahead"], default=None)
+
+
+class ParkedLate:
+    """--parked_late: a driver who follows the car ahead out round parked cars although it is not their turn. Where the
+    expert waits because that car has only just passed them (wait_cause "after"), with probability p the car goes the
+    way the expert would pass them for HOLD s, until it is OUT m out to the right, 2.5 m behind them or the expert goes,
+    then the expert has it back and stops. The expert never moves out before it may go, so round 25's frames show no
+    moving car part of the way out that must stop, which is where mc26p and mc27p end up nose to nose with the oncoming
+    car (roadmap 2u). The labels stay the expert's: wait, in the lane. One draw per group, from a random stream of its
+    own (the episode's seed): the other streams are the same with and without it."""
+
+    HOLD, OUT = (1.0, 2.5), (0.3, 1.1)
+    FROM, V_MIN = (6.0, 16.0), 2.0                          # m behind the parked cars, m/s, where it begins
+    STUCK = 8.0                                             # s standing out there after which the drive is given up
+
+    def __init__(self, env, p):
+        self.rng, self.p = np.random.default_rng([int(env.episode_seed) % (1 << 63), 28]), p
+        self.seen, self.now, self.n, self.stood = set(), None, 0, 0.0
+
+    @property
+    def stuck(self):
+        """The car has stood out there too long: often nose to nose with an oncoming car, for good."""
+        return self.stood > self.STUCK
+
+    def __call__(self, env, a, dt):
+        e, o = env.world.ego, next_parked(env)
+        self.stood = self.stood + dt if self.n and o is not None and e.v < 0.1 and -env.lat > self.OUT[0] else 0.0
+        if self.now is None and o is not None and not o["go"] and o["g"] not in self.seen and e.v > self.V_MIN and \
+                self.FROM[0] < o["ahead"] <= self.FROM[1] and wait_cause(env, o) == "after":
+            self.seen.add(o["g"])
+            if self.rng.random() < self.p:
+                self.now, self.n = [o["g"], float(self.rng.uniform(*self.OUT)), float(self.rng.uniform(*self.HOLD))], self.n + 1
+        if self.now is None:
+            return a
+        g, out, left = self.now
+        if o is None or o["g"] != g or o["go"] or o["ahead"] < 2.5 or -env.lat >= out or left <= 0.0:
+            self.now = None
+            return a
+        self.now[2] -= dt
+        way = [dict(q, go=True) if q["g"] == g else q for q in env.expert.last_parked]
+        path = env.expert.path_local(env.route, env.s_ego, e.pose, env.expert.last_bikes, way)
+        return env.follower(path, min(max(e.v, 3.0), 5.5), e.v, dt)
+
+
+class ParkedWaits:
+    """--parked_wait_keep: whether a frame belongs to parked cars the ego has had to wait for although no car is behind or
+    beside them any more: from the first moment the expert waits there (within PK_DECIDE of them, wait_cause "after" or
+    "oncoming") until it is past them, setting off again included. Waiting for the car ahead to pass them is no such
+    moment: the models do that (roadmap 2u). Called once per control step."""
+
+    def __init__(self):
+        self.at = set()
+
+    def __call__(self, env):
+        from keisim.parked import PK_DECIDE
+        L = env.expert.last_parked or ()
+        self.at = {g for g in self.at if any(o["g"] == g for o in L)} | {
+            o["g"] for o in L if 0.0 < o["ahead"] <= PK_DECIDE and wait_cause(env, o) in ("after", "oncoming")}
+        return any(o["g"] in self.at and o["behind"] < 1.0 for o in L)
+
+
 def random_offset(rng, virtual_prob):
     """Virtual camera displacement (lateral m, yaw rad, pitch) or None."""
     if rng.random() < virtual_prob:
@@ -387,10 +472,12 @@ def parked_near(env, plan, ahead):
     return False
 
 
-def parked_kind(env, plan):
+def parked_kind(env, plan, reach=0.0):
     """What a frame by parked cars shows, for the report: pk_wait / pk_go, the car stands (< 0.3 m/s) behind parked
     cars and the expert waits there / drives on; pk_give, the expert slows or stands for an oncoming car that is out round
-    parked cars on its side (Expert.parked_rules: reason parked, their passing stretch within 40 m); pk_narrow, on the way out round them (16-3 m before) in an alley (a lane under 2.9 m); None: none."""
+    parked cars on its side (Expert.parked_rules: reason parked, their passing stretch within 40 m); pk_narrow, on the way out round them (16-3 m before) in an alley (a lane under 2.9 m); None: none.
+    reach (--parked_wait_reach; 0: such frames are None, as in rounds 25 to 27): pk_brake, the car moves, is within
+    that many m behind them and the expert waits: --parked_plain_keep took them for plain driving."""
     from keisim.parked import PK_GIVE_REACH
     v = env.world.ego.v
     o = min((o for o in env.expert.last_parked or () if o["ahead"] > 0.0), key=lambda o: o["ahead"], default=None)
@@ -398,6 +485,8 @@ def parked_kind(env, plan):
         if plan["target_speed"] <= 0.5 and not o["go"]:
             return "pk_wait"
         return "pk_go" if o["go"] and plan["target_speed"] > 2.0 else None
+    if o is not None and not o["go"] and v >= 0.3 and o["ahead"] <= reach:
+        return "pk_brake"
     active = set(env.world.traffic.pk_go.values())
     if active and plan["reason"] == "parked" and (o is None or o["go"]):
         r, front = env.route, env.s_ego + env.world.ego.LENGTH / 2
@@ -470,7 +559,8 @@ def osm_spec(spec):
 
 # per-worker counts (stats_wNN.json, saved with every shard so a resumed run keeps them): every recording step
 # (steps_*) and the kept frames
-PK_KINDS = ("pk_wait", "pk_go", "pk_give", "pk_narrow")         # parked_kind
+PK_KINDS = ("pk_wait", "pk_go", "pk_give", "pk_narrow", "pk_brake")         # parked_kind
+PK_AFTER = ("pk_after", "pk_after_moments", "pk_after_out", "parked_late", "parked_late_ended")     # wait_cause, ParkedLate
 PP_KEYS = tuple(f"pp_{k}_{t}" for t in ("left", "right") for k in ("stop", "slow", "wait")) + \
     ("pp_stop_left_moments", "pp_stop_right_moments", "people_late")     # people_kind, PeopleLate
 STAT_KEYS = ("steps", "steps_focus", "steps_lead_edge", "frames", "focus", "lead_edge", "lead_edge_vehicle",
@@ -478,7 +568,7 @@ STAT_KEYS = ("steps", "steps_focus", "steps_lead_edge", "frames", "focus", "lead
              "stand_pert", "steps_ramp", "ramp", "ramp_early_dropped",
              "scene", "crosswalk", "crosswalk_near", "bicycle", "bicycle_near", "parked", "parked_near",
              "priority_near", "left_empty_dropped", "arrow", "nav_episodes", "nav_map_episodes", "nav_no_route", "nav_arrived", "goal",
-             "stand_parked", "plain_dropped") + tuple(k + s for k in PK_KINDS for s in ("", "_moments")) + PP_KEYS
+             "stand_parked", "plain_dropped") + tuple(k + s for k in PK_KINDS for s in ("", "_moments")) + PP_KEYS + PK_AFTER
 FREEZE_REASONS = ("curve", "cruise")    # --freeze_reasons: the expert drives on along the road, no one to wait for
 
 
@@ -690,7 +780,9 @@ def worker(wid, args, quota, out_dir, counter):
             if args.stand_parked > 0 else None
         people = PeopleKeep() if args.people_plain_keep < 1.0 else None
         late = PeopleLate(rng, args.people_late) if args.people_late > 0 and args.mode == "expert" else None
-        pk_was = None
+        pk_late = ParkedLate(env, args.parked_late) if args.parked_late > 0 else None
+        waits = ParkedWaits() if args.parked_wait_keep < 1.0 else None
+        pk_was = pk_after = None
         quarters = []                                       # --training_towns: of the frames of this drive
         if agent is not None:
             agent.reset()
@@ -739,6 +831,13 @@ def worker(wid, args, quota, out_dir, counter):
                 was = late.n
                 a = late(env, a, dt)
                 stats["people_late"] += late.n - was
+            if pk_late is not None:
+                was = pk_late.n
+                a = pk_late(env, a, dt)
+                stats["parked_late"] += pk_late.n - was
+                if pk_late.stuck:
+                    stats["parked_late_ended"] += 1
+                    break
             standing = False                                # --stand_pert: braking to, holding or leaving a stand
             if stand_pert is not None:
                 was = stand_pert.on
@@ -749,6 +848,7 @@ def worker(wid, args, quota, out_dir, counter):
                 a, on_pk = stand_pk(env, a, dt)
                 standing = standing or on_pk
                 stats["stand_parked"] += int(stand_pk.on and not was)
+            waited = waits(env) if waits is not None else False
             pp, pp_scene = people(env, env.plan) if people is not None else (None, False)
             if env._step % args.every == 0:
                 plan = env.plan
@@ -770,9 +870,14 @@ def worker(wid, args, quota, out_dir, counter):
                         or pp_scene
                     keep = keep and (focus or standing or rng.random() < args.focus_yield)
                 if args.parked_plain_keep < 1.0 and keep and not standing and \
-                        parked_kind(env, plan) is None and plan["reason"] != "pedestrian" and \
+                        parked_kind(env, plan, args.parked_wait_reach) is None and plan["reason"] != "pedestrian" and \
                         not (v_model is not None and abs(v_model - plan["target_speed"]) > args.focus_disagree) and \
                         rng.random() >= args.parked_plain_keep:
+                    keep = False
+                    stats["plain_dropped"] += 1
+                if waits is not None and keep and not standing and not waited and plan["reason"] != "pedestrian" and \
+                        not (v_model is not None and abs(v_model - plan["target_speed"]) > args.focus_disagree) and \
+                        rng.random() >= args.parked_wait_keep:
                     keep = False
                     stats["plain_dropped"] += 1
                 if people is not None and keep and not standing and not pp_scene and \
@@ -810,11 +915,19 @@ def worker(wid, args, quota, out_dir, counter):
                                                  env.world.bikes is not None and bicycle_near(env, plan, BK_FOCUS_AHEAD))
                     stats["parked"] += int(plan["reason"] == "parked")
                     if env.world.parked is not None:
-                        pk_kind = parked_kind(env, plan)
+                        pk_kind = parked_kind(env, plan, args.parked_wait_reach)
                         if pk_kind:
                             stats[pk_kind] += 1
                             stats[pk_kind + "_moments"] += int(pk_kind != pk_was)
                         pk_was = pk_kind
+                        o = next_parked(env)
+                        after = o["g"] if o is not None and o["ahead"] <= 22.0 and plan["target_speed"] < 1.0 and \
+                            wait_cause(env, o) == "after" else None
+                        if after is not None:
+                            stats["pk_after"] += 1
+                            stats["pk_after_moments"] += int(after != pk_after)
+                            stats["pk_after_out"] += int(env.world.ego.v >= 0.5 and -env.lat > 0.3)
+                        pk_after = after
                     if pp:
                         stats["pp_" + "_".join(pp)] += 1
                         if pp[0] == "stop" and people.new_stop(env.world.t):
@@ -918,8 +1031,12 @@ def report(out_dir):
               f"(parked_near: within --focus_parked m, {PK_FOCUS_AHEAD:g} m without it)")
         print("  " + "; ".join(f"{what} {tot.get(k, 0)} frames, {tot.get(k + '_moments', 0)} moments" for k, what in (
             ("pk_wait", "standing behind them and waiting"), ("pk_go", "standing and to go"),
-            ("pk_give", "slowing for an oncoming car out round its own"), ("pk_narrow", "moving out in an alley")))
+            ("pk_give", "slowing for an oncoming car out round its own"), ("pk_narrow", "moving out in an alley"))
+            + ((("pk_brake", "moving up and to wait"),) if tot.get("pk_brake") else ()))
               + f"; stands made (--stand_parked) {tot.get('stand_parked', 0)}")
+        print(f"  told to wait, the car ahead just past them: {tot.get('pk_after', 0)} frames, {tot.get('pk_after_moments', 0)} "
+              f"moments, {tot.get('pk_after_out', 0)} of the frames moving and out of the lane's middle; led out on purpose "
+              f"(--parked_late) {tot.get('parked_late', 0)} times, {tot.get('parked_late_ended', 0)} drives given up")
     if tot.get("priority_near"):
         print(f"priority crossings: {tot['priority_near']} frames ({tot['priority_near'] / fr:.1%}) before or in a "
               f"crossing without lights (--focus_priority)")
@@ -1107,6 +1224,16 @@ def parse_args(argv=None):
                     help="keep only this fraction of the frames (left after --focus_yield) that show none of "
                          "parked_kind's four (waiting, to go, giving way, moving out in an alley), no pedestrian to "
                          "slow for and no speed the driving model gets wrong (--focus_disagree)")
+    ap.add_argument("--parked_wait_reach", type=float, default=0.0,
+                    help="m: a moving car within this far behind parked cars the expert waits for is one of the kinds "
+                         "--parked_plain_keep keeps (parked_kind's pk_brake; 0: it is not, as in rounds 25 to 27)")
+    ap.add_argument("--parked_wait_keep", type=float, default=1.0,
+                    help="keep only this fraction of the frames left that do not belong to parked cars the ego has had "
+                         "to wait for with no car behind or beside them any more (ParkedWaits), show no pedestrian to slow for, no stand (--stand_parked) and no "
+                         "speed the driving model gets wrong")
+    ap.add_argument("--parked_late", type=float, default=0.0,
+                    help="expert mode: share of the parked cars where the car goes out after the car ahead for a moment "
+                         "although the expert waits, then the expert stops it (ParkedLate; 0: off)")
     ap.add_argument("--left_empty_keep", type=float, default=1.0,
                     help="keep only this fraction of the frames before and in a left turn that gives way while nobody "
                          "is due within 5 s (left_empty)")
@@ -1172,6 +1299,8 @@ def parse_args(argv=None):
         ap.error("--nav_prob and --map_guide are probabilities")
     if (args.map_guide > 0 or args.map_error) and args.nav_prob <= 0:
         ap.error("--map_guide and --map_error are for the --nav_prob episodes")
+    if args.parked_late > 0 and (args.mode != "expert" or args.parked <= 0):
+        ap.error("--parked_late is for the expert's drives (--mode expert) with parked cars (--parked)")
     if args.map_error and args.map_guide <= 0:
         ap.error("--map_error needs --map_guide (the episodes guided by the map)")
     if args.map_error:
@@ -1227,6 +1356,9 @@ def main():
                **({"people_plain_keep": args.people_plain_keep} if args.people_plain_keep < 1 else {}),
                **({"stand_parked_out": args.stand_parked_out} if args.stand_parked_out > 0 else {}),
                **({"parked_plain_keep": args.parked_plain_keep} if args.parked_plain_keep < 1 else {}),
+               **({"parked_wait_reach": args.parked_wait_reach} if args.parked_wait_reach > 0 else {}),
+               **({"parked_wait_keep": args.parked_wait_keep} if args.parked_wait_keep < 1 else {}),
+               **({"parked_late": args.parked_late} if args.parked_late > 0 else {}),
                **({"left_empty_keep": args.left_empty_keep} if args.left_empty_keep < 1 else {}),
                **({"near_route": args.near_route, "vehicle_spacing": args.vehicle_spacing} if args.near_route > 0 else {}),
                **({"focus_arrow": args.focus_arrow} if args.focus_arrow > 0 else {}),
