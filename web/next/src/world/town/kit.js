@@ -39,8 +39,8 @@ export function townTextures(baker, tileSrc) {
   return { a: a.texture, n: n.texture, scale: LAYERS.map((l) => 1 / l.size) };
 }
 
-/** The one material of the kit. X: townTextures, atlas: the printed things. */
-export function kitMaterial(X, atlas, o = {}) {
+/** The one material of the kit. X: townTextures, atlas: the printed things. rooms: in the evening (uDusk) there is light behind some of the windows, and the roofs do not mirror what the car has around it down in the street. */
+export function kitMaterial(X, atlas, { rooms = false, ...o } = {}) {
   const v = (value) => ({ value });
   return makeMaterial({ name: 'town', ...o, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide, uniforms: { tTA: v(X.a), tTN: v(X.n), tAtlas: v(atlas), uSc: v(X.scale), uDusk: v(0) }, sunTaps: 7,
     vertPars: 'in vec4 aA, aB; out vec4 vA, vB;', vertWorld: 'vA = aA; vB = aB;',
@@ -82,8 +82,8 @@ export function kitMaterial(X, atlas, o = {}) {
         else {      // a room behind the pane: curtains, then the walls, floor and ceiling
           float zc = .10, tc = zc / max(-vd.z, .05); vec2 pc = uv + vd.xy * tc; float fold = .5 + .5 * sin(pc.x * 46. + 3. * sin(pc.x * 7. + hs.y * 9.)), lace = step(kind, .5), open = mix(.16, .62, hs.z), dr = step(abs(pc.x - sz.x * .5), sz.x * .5 * open); vec3 cur = mix(vec3(.80, .78, .72), mix(vec3(.42, .36, .27), vec3(.30, .36, .42), hs.x), 1. - lace) * (.52 + .48 * fold);
           float D = 3.4, tz = D / max(-vd.z, .03); vec3 dd = vec3(vd.xy, -vd.z); vec2 lo = vec2(-1.4, -.9), hi = sz + vec2(1.4, .7); float tx = dd.x > 0. ? (hi.x - uv.x) / dd.x : (lo.x - uv.x) / min(dd.x, -1e-4), ty = dd.y > 0. ? (hi.y - uv.y) / dd.y : (lo.y - uv.y) / min(dd.y, -1e-4), t = min(min(tx, ty), tz); vec3 h = vec3(uv, 0.) + dd * t; vec3 wall = mix(vec3(.50, .46, .38), vec3(.42, .43, .44), hs.y); if (t == ty) wall = dd.y > 0. ? vec3(.55) : vec3(.24, .15, .08); else if (t == tz && abs(h.x - sz.x * hs.x) < .5 && h.y < 1.1) wall = vec3(.10, .07, .05); float lit = .35 / (1. + h.z * h.z * .55) + .03;
-          c = mix(cur * (lace > .5 ? .62 : .5), wall * lit, lace > .5 ? .22 * step(.42, fold) : dr); }
+          c = mix(cur * (lace > .5 ? .62 : .5), wall * lit, lace > .5 ? .22 * step(.42, fold) : dr);${rooms ? ' if (hs.y > .52) s.emissive = uDusk * mix(vec3(1., .70, .40), vec3(1., .90, .76), hs.z) * mix(cur * .05, wall * (.10 / (1. + h.z * .25)), dr) * (.4 + .8 * hs.x);' : ''} }
         s.albedo = c; s.ao = 1.; vec2 e = min(uv, sz - uv); if (kind < 3.5) s.albedo *= .55 + .45 * smoothstep(0., .10, min(e.x, sz.y - uv.y)); }
-      s.albedo = mix(s.albedo, s.albedo * .58, uWet * (.35 + .5 * up) * (m == 18 || m == 24 ? 0. : 1.)); s.rough = mix(s.rough, min(s.rough, .28), uWet * up * .85);
+      s.albedo = mix(s.albedo, s.albedo * .58, uWet * (.35 + .5 * up) * (m == 18 || m == 24 ? 0. : 1.)); s.rough = mix(s.rough, min(s.rough, .28), uWet * up * .85);${rooms ? ' s.envK *= 1. - uDusk * smoothstep(.3, .7, up) * smoothstep(4.5, 6., vW.y);' : ''}
       float fl = 1. / (1. + dist * .018); s.N = normalize(T * tn.x * fl + B * tn.y * fl + N * tn.z);` });
 }

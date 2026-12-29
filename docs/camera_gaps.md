@@ -6,6 +6,7 @@
 
 - 一覧の元: [`web/next/src/gaps.js`](../web/next/src/gaps.js)。違いを作るコードは、必ずここの名前を通ります。
 - 同じ絵で走らせる: アドレスに `?same=all`（すべて）、`?same=wet,shade`（名前を指定）を付けます。画面は変わらず、KeiPilotのカメラだけが変わります。
+- 例外: [トレーニングタウン](../web/next/README.md#トレーニングタウン試作)（`?place=training`）は、はじめから同じ絵です。そこでは逆に、`?same=none` で下の違いを入れて比べます。測るのは `node tools/training.mjs` です。
 - 測る: `node tools/gaps.mjs`（`web/next` で。使い方はファイルの先頭）。
 
 ## 1. 違いの一覧（14個）

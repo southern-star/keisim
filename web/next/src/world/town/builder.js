@@ -9,6 +9,7 @@ import { GUTTERS, Paint, STONES, covers, cut, kerbLines, lotLines, sweep } from 
 import { block, house } from './houses.js';
 import { layout } from './layout.js';
 import { Wires, frontage, signs, trees, utilities } from './props.js';
+import { skyMap as openness } from './sky.js';
 
 let S, L, org, data, lanes, paint, squares; const post = (m, move = []) => self.postMessage(m, move), t0 = performance.now(), ms = {}, lap = (k) => { ms[k] = Math.round(performance.now() - t0); };
 const P3 = (x, y) => [x - org[0], org[1] - y], key = (x, y) => `${Math.floor((x - S.x0) / CELL)},${Math.floor((y - S.y0) / CELL)}`;
@@ -17,13 +18,7 @@ const P3 = (x, y) => [x - org[0], org[1] - y], key = (x, y) => `${Math.floor((x 
 function pack(g, move) { if (!g) return null; let a = 1e9, b = 1e9, c = 1e9, d = -1e9, e = -1e9, f = -1e9; const p = g.p; for (let i = 0; i < p.length; i += 3) { a = Math.min(a, p[i]); d = Math.max(d, p[i]); b = Math.min(b, p[i + 1]); e = Math.max(e, p[i + 1]); c = Math.min(c, p[i + 2]); f = Math.max(f, p[i + 2]); } g.box = [a, b, c, d, e, f]; for (const k in g) if (g[k].buffer) move.push(g[k].buffer); return g; }
 function build(K, D, h, far = false) { const [x, z] = P3(h.x, h.y), b = { x, z, rot: h.rot, w: h.w, d: h.d, h: h.h, tight: h.tight }; (h.h > 9.5 || h.w * h.d > 230 ? block : house)(K, D, b, rng(h.id * 53 + 9), { far, atlas: ATLAS }); h.door = b.door; h.eave = b.eave; h.col = b.col; h.top = (b.eave || h.h) + 1; }
 
-/** How much of the sky the houses leave open, on a 2 m plan grid (r), for the light in the lanes. */
-function skyMap() {
-  const cs = 2, [x0, y0, x1, y1] = S.box, W = Math.ceil((x1 - x0) / cs), H = Math.ceil((y1 - y0) / cs), h = new Float32Array(W * H), D = new Float32Array(W * H * 4), dir = Array.from({ length: 8 }, (_, k) => [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]), far = [1.5, 3, 5, 7.5, 11, 16, 24];
-  for (const b of L.houses) { const c = Math.cos(b.yaw), s = Math.sin(b.yaw), R = Math.hypot(b.l, b.t) / 2; for (let j = Math.max(0, Math.floor((b.y - R - y0) / cs)); j <= Math.min(H - 1, Math.floor((b.y + R - y0) / cs)); j++) for (let i = Math.max(0, Math.floor((b.x - R - x0) / cs)); i <= Math.min(W - 1, Math.floor((b.x + R - x0) / cs)); i++) { const dx = x0 + (i + 0.5) * cs - b.x, dy = y0 + (j + 0.5) * cs - b.y; if (Math.abs(dx * c + dy * s) < b.l / 2 && Math.abs(-dx * s + dy * c) < b.t / 2) h[j * W + i] = Math.max(h[j * W + i], b.top); } }
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { let open = 0; for (const [ca, sa] of dir) { let t = 0; for (const d of far) { const q = Math.floor(i + ca * d / cs + 0.5), w = Math.floor(j + sa * d / cs + 0.5); if (q < 0 || w < 0 || q >= W || w >= H) break; t = Math.max(t, (h[w * W + q] - 0.8) / d); } open += 1 / (1 + t * t); } const o = ((H - 1 - j) * W + i) * 4; D[o] = h[j * W + i] ? 0.55 : 0.12 + 0.88 * open / 8; D[o + 2] = 0.10; D[o + 3] = 1; }
-  post({ type: 'sky', D, W, H, rect: [x0 - org[0], org[1] - (y0 + H * cs), 1 / (W * cs), 1 / (H * cs)] }, [D.buffer]);
-}
+function skyMap() { const m = openness(L.houses, S.box, org); post({ type: 'sky', ...m }, [m.D.buffer]); }
 
 /** Everything of the layout, sorted into squares. */
 function sort() {

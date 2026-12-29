@@ -14,10 +14,10 @@ const TAU = Math.PI * 2, clamp = (x, a, b) => Math.max(a, Math.min(b, x)), wrap 
 const BUSY = { chuo: 0.12, miyuki: 0.06, kojunsha: 0.055, hanatsubaki: 0.05, namiki: 0.05, sony: 0.035, gobangai: 0.04, suzuran: 0.045, shigaraki: 0.03, mihara: 0.03 };
 const WALK = [1.0, 1.42], TURN = 3.2, BODY = 0.27;                  // m/s, rad/s, m: half of what somebody takes up
 
-/** How far from the middle of arm A the kerb is, t metres from its mouth on side e (gap: so much beyond it): that of the whole street or, with data.kerbs (how far they stand from it), the one that is there; a street widens towards its corners, and who waits at the usual width stands on the road. */
+/** How far from the middle of arm A the kerb is, t metres from its mouth on side e (gap: so much beyond it): that of the whole street or, with data.kerbs (how far they stand from it), the one that is there (data.verge: how near to the private land they may stand, < 0: on it, where a gutter and a free strip lie before the shops of a street without a pavement); a street widens towards its corners, and who waits at the usual width stands on the road. */
 function kerbAt(S, data, A, t, e, gap = 0) {
   if (gap && data.kerbs) gap = data.kerbs; const B = e > 0 ? A.l : A.r, usual = gap && B.road ? B.kerb - (data.sides ? 0.45 : 0.7) : B.kerb + gap; if (!data.kerbs) return usual;
-  for (let d = Math.max(1, B.kerb - 1.5); d < B.kerb + 6; d += 0.1) { const x = A.p[0] + A.u[0] * t + A.n[0] * d * e, y = A.p[1] + A.u[1] * t + A.n[1] * d * e; if (S.roadSd(x, y) < -gap) return d; if (gap && S.pubSd(x, y) < 0.45) return d - 0.1; } return usual;
+  for (let d = Math.max(1, B.kerb - 1.5); d < B.kerb + 6; d += 0.1) { const x = A.p[0] + A.u[0] * t + A.n[0] * d * e, y = A.p[1] + A.u[1] * t + A.n[1] * d * e; if (S.roadSd(x, y) < -gap) return d; if (gap && S.pubSd(x, y) < (data.verge ?? 0.45)) return d - 0.1; } return usual;
 }
 
 /** What the streets look like to somebody on foot: at every junction the arms (counter-clockwise), at every arm the strip
@@ -38,7 +38,7 @@ export function footways(data, S) {
   C.forEach((_, i) => { if (seen.has(i)) return; const g = [i], st = [i]; seen.add(i); while (st.length) { const a = C[st.pop()]; C.forEach((b, j) => { if (!seen.has(j) && Math.hypot(a[0] - b[0], a[1] - b[1]) < 1.5) { seen.add(j); g.push(j); st.push(j); } }); }
     const m = [0, 1].map((k) => g.reduce((s, j) => s + C[j][k], 0) / g.length); let best = null; for (const N of nodes.values()) if (N.J.signalized || (data.sides && !N.J.bend)) for (const A of N.arms) { const dx = m[0] - A.p[0], dy = m[1] - A.p[1], t = dx * A.u[0] + dy * A.u[1], o = Math.abs(dx * A.n[0] + dy * A.n[1]); if (t > lo && t < hi && o < 2 && (!best || o < best.o)) best = { A, t, o }; }
     if (!best) return; const { A, t } = best, J = A.node.J; if (!J.signalized) { A.zt = t; return; } const head = data.signals.filter((h) => h.junction === J.id).map((h) => [Math.abs(Math.cos(h.yaw) * A.u[0] + Math.sin(h.yaw) * A.u[1]), h.phase]).sort((a, b) => b[0] - a[0])[0], at = (d) => [A.p[0] + A.u[0] * t + A.n[0] * d, A.p[1] + A.u[1] * t + A.n[1] * d], l = kerbAt(S, data, A, t, 1), r = kerbAt(S, data, A, t, -1), pts = [at(l), at(-r)], width = l + r;
-    A.z = zebras.length; A.zt = t; zebras.push({ A, J, pts, width, dir: [(pts[1][0] - pts[0][0]) / width, (pts[1][1] - pts[0][1]) / width], phase: 1 - (head ? head[1] : 0), junction: J.id }); });
+    A.z = zebras.length; A.zt = t; zebras.push({ A, J, pts, width, dir: [(pts[1][0] - pts[0][0]) / width, (pts[1][1] - pts[0][1]) / width], phase: head && head[1] > 1 ? 0 : 1 - (head ? head[1] : 0) /* over a street that has the third phase to itself: with the first */, junction: J.id }); });
   // scrambles: [{node, over: [{road, rows}], jumps: [{a, b (corners, by the road on whose left they lie), rows}], shut: [roads]}], rows: from kerb to kerb side by side over the width of the stripes, [[x, y] left or at a, [x, y] right or at b]
   for (const q of data.scrambles || []) {
     const N = nodes.get(q.node), J = N.J, m = N.arms.length, k = (road) => N.arms.findIndex((A) => A.road === road), zebra = (A, pts) => { const width = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]); A.z = zebras.length; zebras.push({ A, J, pts, width, dir: [(pts[1][0] - pts[0][0]) / width, (pts[1][1] - pts[0][1]) / width], phase: J.phases - 1, junction: J.id }); };

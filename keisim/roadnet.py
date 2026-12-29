@@ -262,6 +262,7 @@ class Junction:
         self.allred = 1.5
         self.offset = 0.0
         self.groups = None              # signal phase of each arm (signalised junctions)
+        self.own_phases = None          # road id -> its phase, where Town.from_graph is told (junctions=)
         self.scramble = False           # TownConfig.scramble: a third phase for the people only (all cars red)
         self.arrow = 0.0                # TownConfig.right_arrow: s of the right arrow after each phase's yellow
 
@@ -412,7 +413,8 @@ class Town:
         self._build()
 
     @classmethod
-    def from_graph(cls, seed, cfg, positions, roads, signalized=(), buildings=None, name=None, zebras=()):
+    def from_graph(cls, seed, cfg, positions, roads, signalized=(), buildings=None, name=None, zebras=(),
+                   junctions=None):
         """A town from a road graph. positions: junction centres [(x, y), ...]; roads: (a, b, centre polyline,
         RoadSpec) with the polyline running from junction a's centre to junction b's (both ends are cut back by the
         junction radius here); signalized: ids of the junctions with traffic lights (only those with 3+ arms count;
@@ -422,7 +424,10 @@ class Town:
         zebras: (road index, arc length along its polyline) of zebras without signals along a road (信号のない横断
         歩道): stripes, a stop line and two ◇ before them on every lane, and one of Town.ped_crossings (unsignalized:
         True, junction -1) that people cross on whenever no car is too close to stop (TrafficConfig.crosswalks,
-        Pedestrians._update_held); the cars give way as at the zebras at signals. None: the town as before."""
+        Pedestrians._update_held); the cars give way as at the zebras at signals. None: the town as before.
+        junctions: junction id -> {"radius": m instead of the one that follows from its widest arm and its tightest
+        angle, "phases": {road id: signal phase}}, both optional: a crossing of five streets needs a phase of its own
+        for the one that has no street opposite (keisim/training_town.py)."""
         self = cls.__new__(cls)
         self._init(seed, cfg)
         if name is not None:
@@ -446,6 +451,8 @@ class Town:
             if len(J.arms) < 3:
                 wo = max(wo, self.cfg.walk_outer)
             self._size_junction(J, wo, specs)
+            own = (junctions or {}).get(J.id, {})
+            J.radius, J.own_phases = float(own.get("radius", J.radius)), own.get("phases")
             J.signalized = J.id in signalized and len(J.arms) >= 3
         for rid, (a, b, pts, spec) in enumerate(roads):
             Ja, Jb = self.junctions[a], self.junctions[b]
@@ -767,6 +774,9 @@ class Town:
                 if cfg.signal_mode == "two_phase":
                     group = _two_phase_groups([a["angle"] for a in J.arms])
                     J.phases = 2
+                    if J.own_phases:
+                        group = [J.own_phases[a["road"]] for a in J.arms]
+                        J.phases = max(group) + 1
                     J.green = float(rng.uniform(*cfg.two_phase_green))
                     J.yellow = cfg.two_phase_yellow
                     J.allred = cfg.two_phase_allred

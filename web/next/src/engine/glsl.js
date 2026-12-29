@@ -182,6 +182,7 @@ export const SHADE = /* glsl */`
 // A town at night: the light of its shops, signs and lamps (world/ginza/light.js) as a volume over the streets. For each colour
 // the light from all around and where it comes from, eight levels one above the other, the colours one above the other too.
 uniform highp sampler3D tCity; uniform vec4 uCityR, uCityC[7]; uniform float uCityK;
+uniform float uEnvReach;      // m around the own car in which things may mirror what it has around it (0: everywhere). By night in a narrow street that is a wall of lanterns, and no picture for the next street
 float cityE(vec4 t, vec3 n){ float r = length(t.yzw), k = min(r / max(t.x, 1e-9), .98), q = .5 + .5 * dot(t.yzw, n) / max(r, 1e-9), a = (1. - k) / (1. + k), p = 1. + 2. * k; return t.x * (a + (1. - a) * (p + 1.) * pow(q, p)); }
 vec3 cityIrr(vec3 W, vec3 n){
   vec2 q = (W.xz - uCityR.xy) * uCityR.zw; if (uCityK <= 0. || q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) return vec3(0.);
@@ -229,6 +230,9 @@ vec3 shade(Surf s, vec3 W, vec2 px, vec2 prevUV){
   float nv = sat(dot(s.N, V)); vec3 R = reflect(-V, s.N);
   float so = sat(pow(nv + ao, exp2(-16. * s.rough - 1.)) - 1. + ao);
   float vis = uEnvOn > .5 ? 1. : open;
+  #ifdef CITY
+  if (uEnvReach > 0.) vis *= smoothstep(2.4, 1., distance(W.xz, uCityC[0].xy) / uEnvReach);
+  #endif
   c += envRadiance(R, s.rough) * envBRDF(f0, s.rough, nv) * so * vis * s.envK * mix(1., .45, smoothstep(.45, .8, s.rough));
   if (s.coat > 0.) { float nc = sat(dot(s.Ng, V)), Fc = (.04 + .96 * pow(1. - nc, 5.)) * s.coat; c = c * (1. - Fc) + envRadiance(reflect(-V, s.Ng), s.coatRough) * Fc * mix(ao, 1., .3) * vis; }
   c += s.emissive;

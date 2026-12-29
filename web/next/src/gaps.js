@@ -19,7 +19,8 @@ export const GAPS = {
   setts: '石畳と赤い舗装をアスファルトにする',
   joints: '橋の継ぎ目を消す',
 };
-const same = new Set((new URLSearchParams(globalThis.location?.search || '').get('same') || '').split(',').filter(Boolean));
+// The training town (?place=training) has one picture for both from the start; there ?same=none brings the help back, for a comparison.
+const Q = new URLSearchParams(globalThis.location?.search || ''), same = new Set((Q.get('same') ?? (Q.get('place') === 'training' ? 'all' : '')).split(',').filter((k) => k && k !== 'none'));
 for (const k of same) if (k !== 'all' && !GAPS[k]) console.error(`[gaps] ?same=${k}: there is no such thing`);
 
 /** Do the cameras get their own picture in this respect? */

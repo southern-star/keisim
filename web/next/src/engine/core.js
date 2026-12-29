@@ -16,7 +16,7 @@ export const F = {
   tEnv: v(null), uEnvMips: v(6), uEnvOn: v(0), tAO: v(null), uAOOn: v(0),
   uLampP: v(Array.from({ length: 6 }, () => new V4())), uLampD: v(Array.from({ length: 6 }, () => new V4())), uLampC: v(Array.from({ length: 6 }, () => new V3())), uLampN: v(0),
   uTunnel: v(new V4(0, 0, 0, 0)), uShade: v(new V3(0.115, 0.140, 0.062)), uWind: v(new V3(1, 0, 0.6)), uWet: v(0), uRain: v(0), uMaxL: v(6000), tNoise: v(null),
-  tCity: v(null), uCityR: v(new V4(0, 0, 1, 1)), uCityC: v(Array.from({ length: 7 }, () => new V4())), uCityK: v(0),
+  tCity: v(null), uCityR: v(new V4(0, 0, 1, 1)), uCityC: v(Array.from({ length: 7 }, () => new V4())), uCityK: v(0), uEnvReach: v(0),
 };
 
 const WIND = /* glsl */`
