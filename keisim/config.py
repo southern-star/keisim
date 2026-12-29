@@ -458,7 +458,8 @@ class EnvConfig:
     render_bev: bool = False
     weather: str = "random"           # random | noon | cloudy | sunset | fog
     terminate_on_collision: bool = True
-    renderer: str = "keisim"          # keisim (CPU, numpy + OpenCV) | keiview (web/, three.js on the GPU)
+    renderer: str = "keisim"          # keisim (CPU, numpy + OpenCV) | keiview (web/, three.js on the GPU) |
+    #                                   next (web/next, KeiSim Next on the GPU: the training town, wide_narrow only)
     keiview_quality: str = "medium"
     keiview_gl: str = "auto"          # auto (GPU, else SwiftShader on the CPU) | hw | soft
     keiview_roads: str = "plain"      # plain (the look of every KeiView dataset so far) | detail (markings, signs, ...)

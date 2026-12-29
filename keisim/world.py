@@ -153,6 +153,8 @@ class World:
         st = SceneState(xy, yaw, dims, color, kind, brake, pd.xy, pd.yaw, pd.height, pd.colors, pd.phase,
                         self.lamp_states())
         st.arrow_state = self.arrow_states()
+        e = self.ego
+        st.ped_vel, st.ego_motion = pd.vel, (e.v, e.acc, e.v ** 2 * math.tan(e.steer) / e.WHEELBASE)
         parts = [b.scene() for b in (self.bikes, self.sw_bikes) if b is not None and b.n]
         if parts:                       # the sidewalk riders after the road bicycles
             (st.bike_xy, st.bike_yaw, st.bike_pose, st.bike_kind, st.bike_height,

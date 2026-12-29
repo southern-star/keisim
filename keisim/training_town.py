@@ -15,6 +15,10 @@ KeiSim Next makes them up anew from a number (?seed=). Metres, x east, y north.
 """
 from __future__ import annotations
 
+import math
+
+import numpy as np
+
 from .bypass import spline
 from .realworld import town_config
 from .roadnet import RoadSpec, Town
@@ -96,6 +100,86 @@ def training_town(seed=SEED):
     town.trees, town.extra_lots, town.max_vehicle_dims = [], False, (6.0, 2.0)
     town.parcel_reach = 0.01        # no far-town ring in KeiView
     return town
+
+
+def numbered_town(number):
+    """The training town as KeiSim Next draws it for ?seed=number (keisim/render/next.py), to collect teaching material
+    in: houses, trees, signs and people of that number, and lights that turn at other moments. Only cars of the sizes
+    KeiSim Next has models for."""
+    town = training_town(int(number))
+    town.number, town.max_vehicle_dims = int(number), (4.8, 1.85)
+    return town
+
+
+def quarter(town, x, y, lane):
+    """The quarter a car at (x, y) on lane number `lane` is in: "five" within 14 m of the five-way crossing, a key of
+    DISTRICTS, or "between" (the streets that join them, and the other junctions)"""
+    J = town.junctions[list(NODES).index("X5")]
+    if math.hypot(x - J.pos[0], y - J.pos[1]) < J.radius + 14.0:
+        return "five"
+    if town.lanes[lane].kind != "road":
+        return "between"
+    name = list(LINES)[town.lanes[lane].road]
+    return next((q for q, roads in DISTRICTS.items() if name in roads), "between")
+
+
+class Held:
+    """A ShardWriter whose frames wait for `steps` steps of the drive: the last ones before a contact are no example of
+    how to drive and are dropped (the expert grazes a car that waits at the mouth of a narrow street now and then)."""
+
+    def __init__(self, writer, steps):
+        self.writer, self.steps, self.queue = writer, steps, []
+
+    @property
+    def k(self):
+        return self.writer.k
+
+    def add(self, *args, step, **labels):
+        self.queue.append((int(step), args, {"step": step, **labels}))
+        self.release(int(step) - self.steps)
+
+    def release(self, until=math.inf):
+        """Writes the frames up to the step `until`: all of them at the end of a drive without a contact."""
+        while self.queue and self.queue[0][0] <= until:
+            _, args, labels = self.queue.pop(0)
+            self.writer.add(*args, **labels)
+
+    def drop(self):
+        """After a contact: forgets the frames that wait and returns how many they were."""
+        n = len(self.queue)
+        self.queue.clear()
+        return n
+
+    def flush(self):
+        self.release()
+        self.writer.flush()
+
+
+def round_route(town, rng, length):
+    """A route of about `length` m from a random point of a random quarter, each as likely: along the round (from the
+    dining street it goes over the five-way crossing into the avenue), or from 40 to 80 m before the five-way crossing,
+    on any of its approaches, over it and on at random."""
+    from .route import _finish, random_route
+    k = int(rng.integers(len(DISTRICTS) + 1))
+    if k == len(DISTRICTS):
+        ins = [i for arm in town.junctions[list(NODES).index("X5")].arms for i in arm["ins"]]
+        i = ins[int(rng.integers(len(ins)))]
+        return random_route(town, rng, length, start_lane=i, s_start=town.lanes[i].length - float(rng.uniform(40.0, 80.0)))
+    lanes = round_lanes(town)
+    lanes.append(next(c for c in town.lanes[lanes[-1]].succ if town.lanes[c].succ[0] == lanes[0]))     # and on into the next round
+    roads = [k for k, i in enumerate(lanes) if town.lanes[i].kind == "road" and town.lanes[i].length > 30.0]
+    names = list(LINES)
+    part = [j for j in roads if names[town.lanes[lanes[j]].road] in list(DISTRICTS.values())[k]]
+    w = np.array([town.lanes[lanes[j]].length for j in part])
+    k = part[int(rng.choice(len(part), p=w / w.sum()))]
+    L = town.lanes[lanes[k]].length
+    s0 = float(rng.uniform(3.0, max(3.5, L - 25.0)))
+    way, total = [lanes[k]], L - s0
+    while total < length + 60.0 or town.lanes[way[-1]].kind != "road":
+        k = (k + 1) % len(lanes)
+        way.append(lanes[k])
+        total += town.lanes[lanes[k]].length
+    return _finish(town, way, s0, total, length)
 
 
 def round_lanes(town):

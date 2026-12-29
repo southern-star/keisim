@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from collections import OrderedDict
+from dataclasses import replace
 
 import numpy as np
 
@@ -19,6 +20,7 @@ from .roadnet import Town
 from .route import give_way_left_route, ramp_route, random_route, right_turn_route, signal_turn_route
 from .world import World
 
+BROWSERS = ("keiview", "next")      # renderers that live in a headless Chrome
 PENALTY = {"vehicle": 0.60, "parked": 0.60, "pedestrian": 0.50, "static": 0.65, "red_light": 0.70, "off_road": 0.80, "crosswalk": 0.70,
            "bicycle": 0.50}
 CW_FAIL = 1.5      # s: crosswalks at signals: the ego's front entering a zebra while someone is on its stretch of it or
@@ -99,7 +101,11 @@ class KeiEnv:
         self._keiview = None
 
     def keiview(self):
-        """Lazily started KeiView renderer (one headless Chrome per env, for every camera of the rig)."""
+        """Lazily started KeiView (or KeiSim Next: renderer="next") renderer (one headless Chrome per env, for every
+        camera of the rig)."""
+        if self._keiview is None and self.cfg.renderer == "next":
+            from .render.next import NextRenderer
+            self._keiview = NextRenderer(self.cfg.cameras)
         if self._keiview is None:
             from .render.keiview import KeiViewRenderer
             self._keiview = KeiViewRenderer(self.cfg.camera, quality=self.cfg.keiview_quality, gl=self.cfg.keiview_gl,
@@ -210,14 +216,16 @@ class KeiEnv:
         h = float(self.route.poly.heading(self.route.s_start))
         self.world = World(town, cfg, rng, (p[0], p[1], h), self.route)
         self.weather = make_weather(weather or cfg.weather, rng)
-        if self.cfg.renderer == "keiview":
+        if self.cfg.renderer in BROWSERS:
             # the town in KeiView before anything draws: a fused guidance's camera map (local_map truth / model)
             # draws its first keyframe in the _update_guide below
             kv = self.keiview()
             kv.load_town(town_seed, cfg.town)
             # lighting from its own stream so the simulation is identical to the KeiSim-rendered episode
             light_rng = np.random.default_rng([0 if episode_seed is None else int(episode_seed), 7707])
-            kv.new_episode(light_rng if self.cfg.weather == "random" else None)
+            mood = kv.new_episode(light_rng if self.cfg.weather == "random" else None)
+            if mood is not None:                # KeiSim Next: its own hours and weathers
+                self.weather = replace(self.weather, name=mood)
         self.follower.reset()
         self.s_ego = self.route.s_start
         self.lat = 0.0
@@ -338,7 +346,7 @@ class KeiEnv:
                                self._guide.command() != route_command(self.route, self.s_ego)))
 
     def render_camera(self, offset=None, want_rgb=True, want_seg=True):
-        if self.cfg.renderer == "keiview":
+        if self.cfg.renderer in BROWSERS:
             return self.keiview().render(self.world.ego.pose, self.world.scene_state(), self.world.t,
                                          want_rgb=want_rgb, want_seg=want_seg, offset=offset)
         cam = self.assets.camera
@@ -349,7 +357,7 @@ class KeiEnv:
         """[(rgb, seg)] of every camera of the rig (cfg.cameras), all on the same (displaced) rig."""
         if not self.cfg.extra_cameras:
             return [self.render_camera(offset, want_rgb, want_seg)]
-        if self.cfg.renderer == "keiview":
+        if self.cfg.renderer in BROWSERS:
             return self.keiview().render_rig(self.world.ego.pose, self.world.scene_state(), self.world.t,
                                              want_rgb=want_rgb, want_seg=want_seg, offset=offset)
         state = self.world.scene_state()

@@ -103,6 +103,10 @@ class SceneState:
     bike_colors: np.ndarray = None    # (B,4,3): frame, shirt, pants, skin
     # right arrows (TownConfig.right_arrow): (n_heads,) bool, lit; None without any
     arrow_state: np.ndarray = None
+    # for KeiSim Next (keisim/render/next.py): how fast the people walk, and the ego's speed, acceleration and sideways
+    # acceleration (to the left), by which its body leans
+    ped_vel: np.ndarray = None
+    ego_motion: tuple = None
 
 
 def _gather_ranges(f0, f1):
