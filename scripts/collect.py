@@ -10,6 +10,8 @@ mode=dagger : a trained KeiPilot drives (on-policy states), the expert labels.
 --curve_scenes P: a town is, with probability P, a random winding road with guardrails and (mostly) no paint
 (keisim/curve_course.py scene_town: where KeiPilot is pulled towards a guardrail in tight curves). Its episodes drive
 a random stretch either way with no other traffic, the target point 50 m ahead; every frame there is in focus.
+
+--renderer next --training_towns FROM TO: the training town as KeiSim Next draws it (web/next/README.md, 教材集め).
 """
 from __future__ import annotations
 
@@ -34,12 +36,14 @@ from keipilot.data import STAND_CAP, ShardWriter, stand_update, write_meta  # no
 from keisim.config import TOWN_STYLES, town_config  # noqa: E402
 from keisim.expert import LABEL_VERSION  # noqa: E402
 from keisim.navigation import NoRouteError  # noqa: E402
+from keisim.render.next import MOODS, mood_name  # noqa: E402
 from keisim.realworld import OSM_BOXES  # real towns: name -> box (south, west, north, east)  # noqa: E402
 from keisim.traffic import YIELD_GAP  # noqa: E402
 
 REASONS = {"cruise": 0, "curve": 1, "vehicle": 2, "pedestrian": 3, "red_light": 4, "junction_blocked": 5, "yield": 6,
            "crossing": 7, "stop_sign": 8, "crosswalk": 9, "bicycle": 10, "parked": 11, "goal": 12}
-WEATHERS = {"noon": 0, "cloudy": 1, "sunset": 2, "fog": 3}
+WEATHERS = {"noon": 0, "cloudy": 1, "sunset": 2, "fog": 3,
+            **{mood_name(k): 10 + k for k in range(len(MOODS))}}          # 10 ...: the hours and weathers of KeiSim Next
 
 
 class Perturbation:
@@ -546,7 +550,7 @@ def worker(wid, args, quota, out_dir, counter):
     cfg = set_camera_rig(EnvConfig(), args.rig)
     cfg.town = town_config(args.town_style)
     cfg.traffic.box_rule = cfg.traffic.release_hidden = bool(args.jam_fixes)
-    if args.town_style != "classic" or args.osm_towns:   # varied / real towns: twice the caps keep the classic density
+    if args.town_style != "classic" or args.osm_towns or args.training_towns:   # varied / real towns: twice the caps keep the classic density
         cfg.traffic.max_vehicles *= 2
         cfg.traffic.max_peds *= 2
     # real towns: each worker builds its own variant of every box once (seed: signal timings, trees, building colours),
@@ -606,6 +610,9 @@ def worker(wid, args, quota, out_dir, counter):
         from keipilot.agent import KeiPilotAgent
         agent = KeiPilotAgent(args.ckpt, device=args.device)
     writer = ShardWriter(out_dir, prefix, frames_per_shard=args.shard, start=len(have))
+    if args.training_towns:                             # 4 s before a contact of the expert's own are not recorded
+        from keisim.training_town import Held
+        writer = Held(writer, round(4.0 / (cfg.dt * cfg.action_repeat)))
     n = n0
     stats_path = os.path.join(out_dir, f"stats_w{wid:02d}.json")
     stats = dict.fromkeys(STAT_KEYS, 0)
@@ -630,6 +637,10 @@ def worker(wid, args, quota, out_dir, counter):
             elif args.osm_towns:
                 town = osm_town_of(int(rng.integers(len(args.osm_towns))))
                 env.cfg.town = town.cfg
+            elif args.training_towns:
+                from keisim.training_town import numbered_town
+                town = numbered_town(rng.integers(args.training_towns[0], args.training_towns[1] + 1))
+                env.cfg.town = town.cfg
             else:
                 town = int(rng.integers(args.town_lo, args.town_hi))
                 env.cfg.town = base_town_cfg
@@ -647,6 +658,9 @@ def worker(wid, args, quota, out_dir, counter):
         if in_scene:
             from keisim.curve_course import scene_route
             route = scene_route(town, rng, rng.uniform(args.route_min, args.route_max))
+        elif args.training_towns and rng.random() < args.round_prob:
+            from keisim.training_town import round_route
+            route = round_route(town, rng, rng.uniform(args.route_min, args.route_max))
         # --nav_prob: to a random destination on the town's lanes, stopping there (navigation P3); --map_guide of
         # those guided by the town's road map with --map_error's errors (one of --map_seeds maps per town)
         nav = {}
@@ -677,6 +691,7 @@ def worker(wid, args, quota, out_dir, counter):
         people = PeopleKeep() if args.people_plain_keep < 1.0 else None
         late = PeopleLate(rng, args.people_late) if args.people_late > 0 and args.mode == "expert" else None
         pk_was = None
+        quarters = []                                       # --training_towns: of the frames of this drive
         if agent is not None:
             agent.reset()
         done = False
@@ -778,6 +793,11 @@ def worker(wid, args, quota, out_dir, counter):
                 stats["steps_freeze"] += int(frozen_t > 0)
                 if keep:
                     stats["frames"] += 1
+                    if args.training_towns:
+                        from keisim.training_town import quarter
+                        q = "quarter_" + quarter(env.world.town, *env.world.ego.pose[:2], env.route.lane_at(env.s_ego))
+                        stats[q] = stats.get(q, 0) + 1
+                        quarters.append(q)
                     stats["focus"] += int(focus)
                     stats["freeze"] += int(frozen_t > 0)
                     stats["stand_pert"] += int(standing)
@@ -830,6 +850,16 @@ def worker(wid, args, quota, out_dir, counter):
                     save_stats()
             _, _, done, info = env.step(a)
             env._step += 1
+        if args.training_towns:
+            dropped = writer.drop() if env.status.startswith("collision") else 0
+            for q in quarters[len(quarters) - dropped:]:
+                stats[q] -= 1
+            n -= dropped
+            stats["frames"] -= dropped
+            stats["contacts"] = stats.get("contacts", 0) + int(env.status.startswith("collision"))
+            stats["contact_dropped"] = stats.get("contact_dropped", 0) + dropped
+            stats["km"] = stats.get("km", 0.0) + env.distance / 1e3
+            writer.release()
         stats["nav_arrived"] += int(bool(nav) and env.status == "success")
         with counter.get_lock():
             counter.value += 0
@@ -895,6 +925,11 @@ def report(out_dir):
               f"crossing without lights (--focus_priority)")
     if tot.get("left_empty_dropped"):
         print(f"frames dropped before left turns with nobody coming (--left_empty_keep): {tot['left_empty_dropped']}")
+    if any(k.startswith("quarter_") for k in tot):
+        print("the training town's quarters: " + ", ".join(f"{k[8:]} {v} frames ({v / fr:.0%})" for k, v in sorted(tot.items())
+                                                           if k.startswith("quarter_")))
+        print(f"{tot.get('km', 0):.1f} km with {tot.get('contacts', 0)} contacts; frames dropped before them: "
+              f"{tot.get('contact_dropped', 0)}")
     if tot.get("arrow"):
         print(f"right arrows: {tot['arrow']} frames ({tot['arrow'] / fr:.1%}) under a lit arrow of the ego's lane")
     if tot.get("nav_episodes") or tot.get("nav_no_route"):
@@ -1019,7 +1054,8 @@ def parse_args(argv=None):
                     help="with --focus_yield < 1, frames are also in focus where the expert's reason is parked, a "
                          "group of parked cars on the route is within this many m ahead, or a child runs out "
                          "(parked_near)")
-    ap.add_argument("--renderer", default="keisim", choices=["keisim", "keiview"], help="camera renderer")
+    ap.add_argument("--renderer", default="keisim", choices=["keisim", "keiview", "next"],
+                    help="camera renderer (next: KeiSim Next, web/next, for --training_towns with --rig wide_narrow)")
     ap.add_argument("--depth", type=int, default=0, choices=[0, 1],
                     help="1: also store every camera's depth image (dep, dep_c1: 16 bit codes at the labels' resolution, "
                          "keisim/render/rays.py; ReconView's depth head, docs/recon_view.md). KeiView only, no --history")
@@ -1027,6 +1063,12 @@ def parse_args(argv=None):
                     help="KeiView road surface: plain (every KeiView dataset so far) or detail (markings, signs, ...)")
     ap.add_argument("--keiview_peds", default="plain", choices=["plain", "detail"],
                     help="KeiView pedestrians: plain (every KeiView dataset so far) or detail (types, clothes, gait)")
+    ap.add_argument("--training_towns", type=int, nargs=2, default=None, metavar=("FROM", "TO"),
+                    help="drive in KeiSim Next's training town (keisim/training_town.py) with the numbers FROM to TO: other "
+                         "houses, trees, signs and lights on the same streets, another hour and weather for every episode")
+    ap.add_argument("--round_prob", type=float, default=0.9,
+                    help="--training_towns: share of the episodes that begin in one of its quarters, each as likely "
+                         "(keisim.training_town.round_route); the others take random routes")
     ap.add_argument("--episodes_per_town", type=int, default=1, help="episodes before switching town")
     ap.add_argument("--town_style", default="classic", choices=list(TOWN_STYLES),
                     help="town style (keisim/config.py); twophase: right turns wait for gaps in the oncoming traffic; "
@@ -1110,6 +1152,12 @@ def parse_args(argv=None):
     args = ap.parse_args(argv)
     if any(osm_spec(t)[0] == "osm_sapporo" for t in args.osm_towns) and not args.allow_eval_town:
         ap.error("osm_sapporo is the evaluation town (evaluate.py --osm_town): collect in other boxes")
+    if (args.renderer == "next") != bool(args.training_towns):
+        ap.error("--renderer next and --training_towns belong together")
+    if args.renderer == "next" and args.rig != "wide_narrow":
+        ap.error("--renderer next has the cameras of --rig wide_narrow only")
+    if args.training_towns and not 1 <= args.training_towns[0] <= args.training_towns[1]:
+        ap.error("--training_towns: FROM and TO, 1 <= FROM <= TO")
     if args.rig != "front" and args.history:
         ap.error("camera rigs: no --history")
     if args.mode == "dagger":
@@ -1191,6 +1239,7 @@ def main():
                **({"rig": args.rig, "cameras": [asdict(c) for c in set_camera_rig(EnvConfig(), args.rig).cameras]}
                   if args.rig != "front" else {}),
                **({"curve_scenes": args.curve_scenes} if args.curve_scenes else {}),
+               **({"training_towns": args.training_towns, "round_prob": args.round_prob} if args.training_towns else {}),
                **({"nav_prob": args.nav_prob} if args.nav_prob > 0 else {}),
                **({"map_guide": args.map_guide, "map_error": args.map_error, "map_seeds": args.map_seeds}
                   if args.map_guide > 0 else {}),

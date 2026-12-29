@@ -13,10 +13,10 @@ export const VULKAN = ['--use-angle=vulkan', '--enable-features=Vulkan', '--disa
 
 /** Opens the page and waits until the world is there. query: what comes after test=1 and the size; limit: s after which
  *  everything is stopped, late() is called before; lost: what to do when the page loses its WebGL context later on (without it: everything is stopped); server: another one than the usual; tools: functions of this side that the
- *  page can call; size: of its picture. -> {page, close(), s: s since the start}. */
-export async function open(query, { limit, late = () => {}, lost = null, server = createServer(), tools = {}, size: [w, h] = [480, 270] }) {
+ *  page can call; size: of its picture; vulkan: false where the model does not run. -> {page, close(), s: s since the start}. */
+export async function open(query, { limit, late = () => {}, lost = null, server = createServer(), tools = {}, size: [w, h] = [480, 270], vulkan = process.platform === 'linux' }) {
   const t0 = Date.now(), s = () => (Date.now() - t0) / 1000, exe = process.env.CHROME || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find((p) => fs.existsSync(p)); if (!server.listening) await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  const browser = await puppeteer.launch({ executablePath: exe, headless: true, protocolTimeout: limit * 1000, args: ['--enable-gpu', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--no-first-run', '--disable-extensions', `--window-size=${w},${h}`, ...(process.platform === 'linux' ? VULKAN : [])] });
+  const browser = await puppeteer.launch({ executablePath: exe, headless: true, protocolTimeout: limit * 1000, args: ['--enable-gpu', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--no-first-run', '--disable-extensions', `--window-size=${w},${h}`, ...(vulkan ? VULKAN : [])] });
   const dead = setTimeout(() => { late(); browser.process()?.kill(); process.exit(2); }, limit * 1000), close = async () => { up = false; clearTimeout(dead); await browser.close(); server.close(); }; let broken = null, n = 0, up = false;
   const gone = () => { broken = 'Chrome has taken the graphics card away from the page (the WebGL context is lost): its pictures are empty until the app has drawn everything once more'; if (!up) return; if (lost) return lost(); console.log(`FAILED ${broken}. Start the same command again`); browser.process()?.kill(); process.exit(1); };
   try {

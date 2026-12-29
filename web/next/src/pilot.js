@@ -130,6 +130,17 @@ export class Pilot {
     const { p, q } = pose, yaw = s.yaw * Math.PI / 180, pit = s.pitch * Math.PI / 180, c = this.cam, f = new THREE.Vector3(Math.cos(yaw) * Math.cos(pit), -Math.sin(pit), -Math.sin(yaw) * Math.cos(pit)).applyQuaternion(q);
     c.fov = 2 * Math.atan(Math.tan(s.fov * Math.PI / 360) * s.height / s.width) * 180 / Math.PI; c.aspect = s.width / s.height; c.updateProjectionMatrix(); c.position.set(s.x, s.z, -s.y).applyQuaternion(q).add(p); c.up.set(0, 1, 0).applyQuaternion(q); c.lookAt(c.position.x + f.x, c.position.y + f.y, c.position.z + f.z);
   }
+  /** What only the screen shows goes, what is meant for these cameras comes (on), and back again. */
+  eyes(on) { if (on) this.vis = this.hide.map((o) => o.visible); this.hide.forEach((o, i) => { o.visible = on ? false : this.vis[i]; }); if (this.signals) this.signals.view(on); }
+  /** The scene as shot i of the rig sees it from the body, before the sensor. */
+  shoot(i, s, body) { this.aim(s, body); this.stage.sensorMax = 1.2 / this.E; /* glints clip like a camera's, before they are averaged into a pixel */ this.stage.sensor(this.cam, this.hdr[i]); }
+  /** The light under which these cameras see a place where a town has its own for them (gaps.js). */
+  daylight(car) { if (this.signals) this.stage.sensorLight = this.signals.ahead(car.x, car.y, car.yaw) ? this.lowSun : this.day; else if (this.winds) this.stage.sensorLight = F.uRain.value > 0 ? this.clear : this.day; }
+  /** The sensor: all shots, side by side in the atlas. */
+  develop() {
+    const P = this.stage.post, r = this.stage.r; this.sensor.uniforms.E.value = this.E; P.quad.material = this.sensor;
+    this.shots.forEach((q, i) => { this.sensor.uniforms.t.value = this.hdr[i].texture; this.atlas.viewport.set(q.x, 0, q.w, q.h); r.setRenderTarget(this.atlas); r.render(P.qs, P.cam); }); r.setRenderTarget(null);
+  }
   /** Once per drawn frame, after stage.prepare(): takes the model's pictures, one shot per frame (all: at once). When the
    *  frames come slowly, several: at 30 fps with one each the answers were 0.27 s old (at 60 fps 0.14 s), and the car no
    *  longer came to a stand before a red light. */
@@ -137,17 +148,12 @@ export class Pilot {
     if (!this.session || this.mode === 'off') return;
     const dt = time - (this.drawnT ?? time); this.drawnT = time; if (dt > 4e-3 && dt < 0.2) this.frameDt += (dt - this.frameDt) * 0.15; const n = all || this.frameDt > 0.037 ? this.shots.length : Math.max(1, Math.ceil(this.frameDt * 60 - 0.3));
     if (!this.stage1) {
-      if (this.busy || (this.lastT !== undefined && time - this.lastT < CDT - 1e-3 && time >= this.lastT)) return; const car = this.V.car;
-      if (this.signals) this.stage.sensorLight = this.signals.ahead(car.x, car.y, car.yaw) ? this.lowSun : this.day;
-      else if (this.winds) this.stage.sensorLight = F.uRain.value > 0 ? this.clear : this.day;
+      if (this.busy || (this.lastT !== undefined && time - this.lastT < CDT - 1e-3 && time >= this.lastT)) return; const car = this.V.car; this.daylight(car);
       this.lastT = time; this.flightT = time; this.stage1 = { i: 0, gen: this.gen, t: time, v: car.v, stand: this.standM, pose: { x: car.x, y: car.y, yaw: car.yaw }, body: { p: body.position.clone(), q: body.quaternion.clone() }, inp: { ...this.ahead(this.nav.inputs(), car), route: this.useRoute ? this.nav.routeInput() : null } };
     }
-    const S = this.stage1, r = this.stage.r, vis = this.hide.map((o) => o.visible); this.hide.forEach((o) => { o.visible = false; }); if (this.signals) this.signals.view(true);
-    let taken = 0; do { const q = this.shots[S.i]; this.aim(q.s, S.body); this.stage.sensorMax = 1.2 / this.E; /* glints clip like a camera's, before they are averaged into a pixel */ this.stage.sensor(this.cam, this.hdr[S.i]); S.i++; } while (++taken < n && S.i < this.shots.length);
-    this.hide.forEach((o, i) => { o.visible = vis[i]; }); if (this.signals) this.signals.view(false);
-    if (S.i < this.shots.length) return; this.stage1 = null; this.busy = true;
-    const P = this.stage.post; this.sensor.uniforms.E.value = this.E; P.quad.material = this.sensor;
-    this.shots.forEach((q, i) => { this.sensor.uniforms.t.value = this.hdr[i].texture; this.atlas.viewport.set(q.x, 0, q.w, q.h); r.setRenderTarget(this.atlas); r.render(P.qs, P.cam); }); r.setRenderTarget(null);
+    const S = this.stage1, r = this.stage.r; this.eyes(true);
+    let taken = 0; do { this.shoot(S.i, this.shots[S.i].s, S.body); S.i++; } while (++taken < n && S.i < this.shots.length); this.eyes(false);
+    if (S.i < this.shots.length) return; this.stage1 = null; this.busy = true; this.develop();
     if (all) { r.readRenderTargetPixels(this.atlas, 0, 0, this.aw, this.ah, this.px); this.done = this.infer(S); } else this.done = r.readRenderTargetPixelsAsync(this.atlas, 0, 0, this.aw, this.ah, this.px).then(() => this.infer(S)).catch((e) => { console.error('[pilot]', e); this.busy = false; this.flightT = null; });
     return this.done;
   }

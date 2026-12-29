@@ -100,6 +100,35 @@ void main(){
   oColor = vec4(1.);
 }`;
 
+/** The same surface as FRAG, cut the same way, but what comes out is the number of its class (labelMaterial). */
+const FRAG_LABEL = (o, expr) => /* glsl */`
+precision highp float; precision highp int;
+${city ? '#define CITY' : ''}
+#define SUN_TAPS ${o.sunTaps || 9}
+${o.paved ? '#define PAVED' : ''}
+#define SUN_SRCH ${o.sunTaps < 6 ? 3 : 6}
+uniform float uMaxL; in vec3 vW, vN; in vec2 vUv; in vec4 vCur, vPrev; out vec4 oColor;
+${NOISE}${FRAME}${SKY}${SHADOW}${BRDF}${SHADE}
+uniform sampler2D tNoise; uniform float uWet, uRain;
+${o.pars || ''}
+${o.fragPars || ''}
+void main(){
+  vec2 px = gl_FragCoord.xy; vec3 N = normalize(vN);
+  ${o.side === THREE.DoubleSide ? 'if (!gl_FrontFacing) N = -N;' : ''}
+  float dither = .5;
+  ${o.alpha ? `float alpha = 1.; ${o.alpha} if (alpha < .5) discard;` : ''}
+  Surf s = newSurf(N);
+  ${o.transparent ? '' : o.frag || ''}
+  int label = ${expr};
+  oColor = vec4(float(label) / 255., 0., 0., 1.);
+}`;
+
+/** For the label pictures of teach.js: m's surface drawn as a class number. expr: GLSL for an int, with everything in reach that m's own `frag` has declared. */
+export function labelMaterial(m, expr) {
+  const o = m.userData.opts, q = new THREE.ShaderMaterial({ uniforms: m.uniforms, defines: m.defines, glslVersion: THREE.GLSL3, side: m.side, name: `${o.name || ''}-label`, vertexShader: VERT(o, true), fragmentShader: FRAG_LABEL(o, expr) });
+  if (o.polygonOffset) { q.polygonOffset = true; q.polygonOffsetFactor = o.polygonOffset; q.polygonOffsetUnits = o.polygonOffset; } return q;
+}
+
 /** #defines for every shader of the scene, set by a place before the first of them is made. A place that sets none runs the
  *  very same shaders as before: an added branch alone changes the rounding, and with it KeiPilot's drive. */
 export const SWITCHES = {};

@@ -4,12 +4,15 @@ import math
 import os
 import sys
 
+import numpy as np
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 from keisim.realworld import town_config  # noqa: E402
 from keisim.roadnet import RoadSpec, Town  # noqa: E402
-from keisim.training_town import DISTRICTS, LINES, NODES, ROUND, round_lanes, training_town  # noqa: E402
+from keisim.training_town import (DISTRICTS, LINES, NODES, ROUND, Held, numbered_town, quarter, round_lanes,  # noqa: E402
+                                  round_route, training_town)
 
 
 def test_the_round_passes_every_quarter_and_closes():
@@ -60,3 +63,46 @@ def test_the_exported_file_is_this_town():
     five = data["training"]["five"]
     assert math.dist(five[:2], NODES["X5"]) < 0.1 and five[2] == 21.0
     assert [r["center"][0] for r in data["roads"]] == [[round(float(v), 2) for v in r.center[0]] for r in town.roads]
+
+
+def test_a_route_along_the_round_is_a_way_without_gaps_from_every_quarter():
+    town, rng, starts = numbered_town(12), np.random.default_rng(0), set()
+    for _ in range(80):
+        r = round_route(town, rng, 400.0)
+        for a, b in zip(r.lanes, r.lanes[1:]):
+            assert b in town.lanes[a].succ or b in town.lanes[a].links           # (links: a lane change)
+        starts.add(quarter(town, *r.poly.interp1(r.s_start), r.lanes[0]))
+        assert 330.0 < r.s_end - r.s_start < 480.0
+    assert starts >= {*DISTRICTS, "between"}         # (between: the other approaches of the five-way crossing)
+
+
+def test_numbers_change_the_lights_and_not_the_streets():
+    a, b = numbered_town(3), numbered_town(4)
+    assert [lane.pts.tolist() for lane in a.lanes] == [lane.pts.tolist() for lane in b.lanes]
+    assert [J.offset for J in a.junctions if J.signalized] != [J.offset for J in b.junctions if J.signalized]
+
+
+def test_the_frames_before_a_contact_are_not_recorded():
+    class Writer:
+        k, got = 0, []
+
+        def add(self, rgb, **labels):
+            self.got.append((rgb, labels["step"], labels["v"]))
+
+        def flush(self):
+            self.k += 1
+
+    w = Writer()
+    held = Held(w, 40)
+    for step in range(0, 100, 5):
+        held.add(f"a{step}", step=step, v=1.0)
+    assert [g[1] for g in w.got] == list(range(0, 56, 5))         # 40 steps wait
+    assert held.drop() == 8 and len(w.got) == 12
+    held.release()                                                # the next drive starts at step 0 again
+    for step in (0, 5):
+        held.add(f"b{step}", step=step, v=2.0)
+    held.release()
+    assert [g[0] for g in w.got[-3:]] == ["a55", "b0", "b5"]
+    held.add("c0", step=0, v=3.0)
+    held.flush()
+    assert w.got[-1] == ("c0", 0, 3.0) and held.k == 1
