@@ -9,6 +9,9 @@ gate     mc29p against mc27p, all of them:
          2. KeiView's 40 routes with parked cars: at least KV_NEED completed, at most WAIT_MAX waiting for good
          3. nothing lost: KeiSim's 40 routes with parked cars, SIM_NEED completed; the 60 zebra routes, at most CW_MAX
             with a violation; no main or watched number of round 27's rulers clearly worse (99 % interval above 0)
+         Round 30 (2v) keeps these lines and adds two, where mc28p was weak:
+         4. --go_as MODEL: standing and told to go, missed no more often than MODEL (the ruler's "go" moments)
+         5. --ped_max N: at most N zebra routes with a person hit
 
 A route "waits for good" when it ends blocked (or out of time) and the expert would have waited there too (evaluate.py
 blocked_cause "traffic"): mc27p's seven of round 26.
@@ -49,6 +52,18 @@ def ruler(base, new, ratio=RATIO):
             f"{100 * d['diff']:+.1f} [{100 * d['ci95'][0]:+.1f}, {100 * d['ci95'][1]:+.1f}] over {len(base)} moments")
 
 
+def go(base, new, limit):
+    """Rows of the "go" moments: the base's, the new model's and those of the model it must not be worse than."""
+    d, most = diff("wait go", base, new), diff("wait go", base, limit)["new"]
+    return ("go", d["new"] <= most, f"standing and told to go, missed {100 * d['base']:.1f} -> {100 * d['new']:.1f} % (at most "
+            f"{100 * most:.1f}), {100 * d['diff']:+.1f} [{100 * d['ci95'][0]:+.1f}, {100 * d['ci95'][1]:+.1f}] over {len(base)} moments")
+
+
+def people(base, new, most):
+    b, n = (sum(any(i["type"] == "pedestrian" for i in r["infractions"]) for r in x.values()) for x in (base, new))
+    return ("people hit", n <= most, f"{b} -> {n} of {len(new)} zebra routes (at most {most})")
+
+
 def gate(kv, sim, cw, numbers, wait=None):
     """kv, sim, cw: (base, new) of parked_report.load; numbers: (base, new) of round 27's rulers; wait: (base, new) rows of
     the "after" moments, None: only for the record -> [(what, ok, text)]"""
@@ -87,6 +102,8 @@ def main():
     q.add_argument("--dir", required=True, help="ruler_report.py read's folder")
     q.add_argument("--wait", required=True, help="parked_wait_report.py read's file")
     q.add_argument("--follows", required=True, help="the file of `follows`")
+    q.add_argument("--go_as", default=None, metavar="MODEL", help="round 30: miss no more \"go\" moments than MODEL in --wait")
+    q.add_argument("--ped_max", type=int, default=None, help="round 30: at most this many zebra routes with a person hit")
     q.add_argument("--names", nargs=2, required=True, metavar=("BASE", "NEW"))
     a = ap.parse_args()
     if a.what == "follows":
@@ -104,6 +121,10 @@ def main():
     r = readings(a.dir, a.names)
     rows = gate(*((load(getattr(a, f"{s}_base")), load(getattr(a, f"{s}_new"))) for s in ("kv", "sim", "cw")),
                 [r[n]["numbers"] for n in a.names], wait if counts else None)
+    if a.go_as is not None:
+        rows.append(go(*(w[n]["go"] for n in (*a.names, a.go_as))))
+    if a.ped_max is not None:
+        rows.append(people(load(a.cw_base), load(a.cw_new), a.ped_max))
     verdict(rows, a.json, ruler_counts=counts)
 
 
