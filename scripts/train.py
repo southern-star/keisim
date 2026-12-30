@@ -47,6 +47,27 @@ def sample_weights(d, dagger_weight=1.0, kv_weight=1.0):
     return w
 
 
+def dir_shares(w, train, src, files, specs):
+    """{(directory, share): (factor, its frames)} for --dir_share: with these factors the directories' training frames are
+    the given shares of the training frames' weight, the others keep their weights among themselves."""
+    home = [os.path.dirname(os.path.abspath(f)) for f in files]
+    want = {}
+    for spec in specs:
+        d, s = spec.rsplit("=", 1)
+        want[d, float(s)] = np.array([h == os.path.abspath(d) for h in home])[src]
+    total = sum(s for _, s in want)
+    if any(s <= 0 for _, s in want) or total >= 1:
+        sys.exit("--dir_share: shares above 0, together below 1")
+    rest = w[train & ~np.any(list(want.values()), axis=0)].sum() / (1 - total)
+    out = {}
+    for (d, s), m in want.items():
+        own = w[train & m].sum()
+        if own <= 0:
+            sys.exit(f"--dir_share: no training frame from {d}")
+        out[d, s] = s * rest / own, m
+    return out
+
+
 GOAL_NEAR = 30.0        # m: validation's goal_speed_MAE: the speed error on the frames this close to a destination
 
 
@@ -208,6 +229,9 @@ def main():
                          "where one does count W times) and when (keipilot.model.give_soon_loss); 0: one number, L1")
     ap.add_argument("--dir_weight", nargs="*", default=[], metavar="DIR=W",
                     help="extra sampling weight for every frame from a data directory, e.g. data/dir_expert=3")
+    ap.add_argument("--dir_share", nargs="*", default=[], metavar="DIR=S",
+                    help="weigh the frames of a data directory, after all the other weights, so that they are this share "
+                         "of the samples (0-1), e.g. data/training_town=0.2 (round 29)")
     ap.add_argument("--future_weight", type=float, default=0.0,
                     help="weight of the auxiliary future head (the segmentation 0.4-2 s ahead, used in training "
                          "only: docs/future_aux.md); 0: off")
@@ -310,6 +334,14 @@ def main():
             f = args.give_stop_share * (wt - ws) / (ws * (1.0 - args.give_stop_share))
             w[near] *= f
             print(f"give-way stops: weight x{f:.2f}, share {w[near & tr].sum() / w[tr].sum():.2%}", flush=True)
+    if args.dir_share:
+        tr = np.zeros(N, bool)
+        tr[tr_idx] = True
+        for (d_, s_), (f, m) in dir_shares(w, tr, data["src"], files, args.dir_share).items():
+            w[m] *= f
+            print(f"{d_}: weight x{f:.2f} for {int((m & tr).sum())} training frames, {s_:.0%} of the samples "
+                  f"(each drawn {s_ * (args.samples_per_epoch or len(tr_idx)) * args.epochs / (m & tr).sum():.2f} times "
+                  f"on average in the whole training)", flush=True)
     w = w[tr_idx]
     if future:
         print(f"expected share of the samples with a future label: {w[fut_ok[tr_idx]].sum() / w.sum():.1%}", flush=True)
