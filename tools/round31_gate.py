@@ -4,9 +4,10 @@ mc22p (v0.15.0), in this order; the round ends at the first "gate: stop ...".
 stop      A. does it stop at red? web/next/tools/stop.mjs, one car alone before every light of the six real towns (at most 24
           lanes each), its cameras with the screen's picture and as they are now, both together
           1. red all the way: over the line in at most HELD of the approaches
-          2. amber on the way: over the line no more often than mc30p
+          2. amber on the way: over the line not clearly more often than mc30p (sign test of the lanes that changed, p < 0.05:
+             mc30p measured twice differs from itself in about 17 of 230)
           3. it does not stop too soon: standing more than SOON m before the line in at most SHORT of the approaches (1 and 2)
-          4. green all the way: driven through no less often than by mc30p
+          4. green all the way: driven through not clearly less often than by mc30p (the same test)
 keep      B. does it read, and has it forgotten nothing?
           1. data/ho_training_town: round 29's lines (red and green within 15 m, no light where there is none)
           2. red read as green no more often than by mc30p (round 29's line was 1 %)
@@ -27,7 +28,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import round29_gate as r29  # noqa: E402
 from next_read_report import GREEN, RED, pct, rate  # noqa: E402
-from parked_report import load  # noqa: E402
+from parked_report import load, sign_p  # noqa: E402
 from round27_gate import recipe, verdict  # noqa: E402
 from ruler_report import readings  # noqa: E402
 
@@ -48,6 +49,13 @@ def approaches(drives):
     return out
 
 
+def changed(base, new, kind):
+    """(lanes only the base went over, lanes only the new one did), of those that count in both."""
+    b, n = ({(o["place"], o["same"], o["lane"]): o["end"] == "passed" for o in r[kind]} for r in (base, new))
+    both = b.keys() & n.keys()
+    return sum(b[k] and not n[k] for k in both), sum(n[k] and not b[k] for k in both)
+
+
 def stop(base, new):
     if {(o["place"], o["same"], o["kind"], o["lane"]) for o in base} != {(o["place"], o["same"], o["kind"], o["lane"]) for o in new}:
         raise SystemExit("not the same approaches")
@@ -56,10 +64,16 @@ def stop(base, new):
     soon = lambda r: (sum(o["end"] == "stood" and o["d"] > SOON for k in ("held", "late") for o in r[k]), len(r["held"]) + len(r["late"]))  # noqa: E731
     text = lambda f, x, y: f"{pct(*f(x))} -> {pct(*f(y))}"  # noqa: E731
     share = lambda x: x[0] / x[1]  # noqa: E731
+
+    def even(what, kind, text_, more_is_worse):
+        less, more = changed(b, n, kind)
+        better, worse = (less, more) if more_is_worse else (more, less)
+        p = sign_p(better, worse)
+        return what, not (worse > better and p < 0.05), f"{text_}, better {better}, worse {worse}, p = {p:.3f} (not clearly worse)"
     return [("red all the way", share(over(n["held"])) <= HELD, f"over the line {text(over, b['held'], n['held'])} (at most {HELD:.0%})"),
-            ("amber on the way", share(over(n["late"])) <= share(over(b["late"])), f"over the line {text(over, b['late'], n['late'])} (no more)"),
+            even("amber on the way", "late", f"over the line {text(over, b['late'], n['late'])}", True),
             ("not too soon", share(soon(n)) <= SHORT, f"standing > {SOON:.0f} m before the line {text(soon, b, n)} (at most {SHORT:.0%})"),
-            ("green all the way", share(over(n["green"])) >= share(over(b["green"])), f"driven through {text(over, b['green'], n['green'])} (no less)")]
+            even("green all the way", "green", f"driven through {text(over, b['green'], n['green'])}", False)]
 
 
 def keep(base, mid, new, base_r, new_r):

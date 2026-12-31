@@ -128,9 +128,18 @@ def test_stop():
     judge = lambda **k: ok(gate.stop(base, lights(**k)))  # noqa: E731
     assert judge(held=12, late=50, green=230, soon=9) == [True] * 4
     assert judge(held=13, late=50) == [False, True, True, True]
-    assert judge(held=12, late=51) == [True, False, True, True]
+    assert judge(held=12, late=55) == [True] * 4 and judge(held=12, late=56) == [True, False, True, True]          # 5 worse: p = 0.06; 6: 0.03
     assert judge(held=12, soon=10) == [True, True, False, True]
-    assert judge(held=12, green=229) == [True, True, True, False]
+    assert judge(held=12, green=225) == [True] * 4 and judge(held=12, green=224) == [True, True, True, False]
+    assert judge(held=12, late=0, green=240) == [True] * 4                                                          # clearly better is fine
+    a, b = lights(late=50), lights(late=60)                                 # lanes that changed the other way count against it
+    for o in [o for o in b if o["kind"] == "late" and o["place"] in gate.REAL][:4]:
+        o.update(end="stood", d=1.5)
+    assert gate.changed(gate.approaches(a), gate.approaches(b), "late") == (4, 10) and ok(gate.stop(a, b))[1]      # p = 0.18
+    for o in [o for o in b if o["kind"] == "late" and o["place"] in gate.REAL][:50]:
+        if o["lane"]:
+            o.update(end="left", d=20)
+    assert gate.changed(gate.approaches(a), gate.approaches(b), "late") == (1, 10) and not ok(gate.stop(a, b))[1]  # left: not compared
     assert judge(held=11, left=19) == [True] * 4 and judge(held=12, left=19) == [False, True, True, True]      # 11 and 12 of 221
     with pytest.raises(SystemExit):
         gate.stop(base, lights()[:-1])                                      # an approach is missing
