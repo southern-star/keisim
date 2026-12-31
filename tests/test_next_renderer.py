@@ -43,6 +43,16 @@ def test_the_moods_are_those_of_the_page():
     assert len({mood_name(k) for k in range(len(MOODS))}) == len(MOODS) and set(HOURS) == {sky for sky, _ in MOODS}
 
 
+def test_the_builder_sends_all_that_the_page_waits_for():
+    """(a comment in the middle of a line once kept the parked cars and the places of the poles from being sent)"""
+    src = os.path.join(ROOT, "web", "next", "src", "world", "training")
+    with open(os.path.join(src, "training.js")) as f:
+        waits = set(re.findall(r"m\.type === '(\w+)'", f.read()))
+    with open(os.path.join(src, "builder.js")) as f:
+        sent = set(re.findall(r"type: '(\w+)'", re.sub(r"(?m)(^|\s)//.*$", "", f.read())))
+    assert {"posts", "cars", "mesh"} <= waits <= sent
+
+
 def test_only_the_cameras_of_keipilot_mc():
     with pytest.raises(ValueError):
         NextRenderer(EnvConfig().cameras)
