@@ -19,10 +19,10 @@ from torch.utils.data import DataLoader, WeightedRandomSampler
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from keipilot.data import (FUTURE_HORIZONS, N_TL_VISIBLE, STEP_S, DrivingDataset, future_index,  # noqa: E402
-                           give_stops, load_shards)
+from keipilot.data import (CF_KEYS, FUTURE_HORIZONS, N_TL_VISIBLE, RED_RULES, SS_KEYS, STEP_S, DrivingDataset,  # noqa: E402
+                           future_index, give_stops, load_shards)
 from keipilot.model import GIVE_SOON, YIELD_TTA_MAX, KeiPilot, channels_last, compute_loss  # noqa: E402
-from keisim.config import N_SEM, SEM  # noqa: E402
+from keisim.config import N_SEM, SEM, TL_RED  # noqa: E402
 from keisim.expert import YELLOW_VERSION  # noqa: E402
 
 
@@ -248,6 +248,10 @@ def main():
                          "of the same episode within --give_stop_window s) until they are this share of the samples; "
                          "never lowered. 0: off")
     ap.add_argument("--give_stop_window", type=float, default=1.5, help="--give_stop_share: s on either side")
+    ap.add_argument("--red_rule", default="line", choices=sorted(RED_RULES),
+                    help="target speed at red once a hard stop (6 m/s^2) no longer ends at the stop line. line: go on, "
+                         "as the expert drives; entry: stop while the car still can before the junction's entry "
+                         "(keipilot.data.red_entry_target, round 31)")
     ap.add_argument("--mmap", action="store_true",
                     help="leave the shards' image bytes on disk (np.memmap) instead of reading them all into memory; "
                          "same frames and batches, the page cache holds what fits")
@@ -294,12 +298,21 @@ def main():
             sys.exit("--future_weight: no training frame has a future frame (odd --future_horizons?)")
     ds_tr = DrivingDataset(data, tr_idx, train=True, cf_prob=args.cf_prob if args.speed_input else 0.0,
                            speed_drop=args.speed_drop if args.speed_input else 0.0, history_drop=args.history_drop,
-                           future=future, tl_visible=args.tl_visible)
+                           future=future, tl_visible=args.tl_visible, red_rule=args.red_rule)
     if args.speed_input:
         print(f"frames with light-decision inputs (counterfactual speeds): {int(data['cf_ok'][tr_idx].sum())}", flush=True)
     if args.mem_input:
         print(f"frames with stand_m: {int(np.isfinite(data['stand_m'][tr_idx]).sum())} / {len(tr_idx)}", flush=True)
-    ds_va = DrivingDataset(data, va_idx, train=False, future=future, tl_visible=args.tl_visible)
+    ds_va = DrivingDataset(data, va_idx, train=False, future=future, tl_visible=args.tl_visible, red_rule=args.red_rule)
+    if args.red_rule != "line":
+        near = tr_idx[data["cf_ok"][tr_idx] & (data["lt_st"][tr_idx] == TL_RED) & (data["lt_d"][tr_idx] < 12.0)]
+        differ = [0, 0]
+        for i in near:
+            lab, u = {k: data[k][i] for k in CF_KEYS + SS_KEYS}, float(rng.uniform(0.0, ds_tr.cf_vmax))
+            for j, v in enumerate((float(data["v"][i]), u)):
+                differ[j] += RED_RULES[args.red_rule](v, lab) != RED_RULES["line"](v, lab)
+        print(f"red rule {args.red_rule}: of {len(near)} training frames at red within 12 m of the line the target "
+              f"speed differs in {differ[0]} at their own speed, in {differ[1]} at a random one", flush=True)
     w = sample_weights(data, args.dagger_weight, args.kv_weight)
     w[data["cf_ok"]] *= args.cf_weight
     for spec in args.dir_weight:

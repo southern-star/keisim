@@ -13,9 +13,9 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from keisim.config import CMD_RIGHT, ROUTE_PTS, SEM, EnvConfig
-from keisim.expert import (CROSSING_B, CROSSING_V, STOP_SIGN_MARGIN, STOP_SIGN_V, STOP_SIGN_ZONE, YIELD_GAP, Expert,
-                           stop_profile, target_for_speed)
+from keisim.config import CMD_RIGHT, ROUTE_PTS, SEM, TL_RED, EnvConfig
+from keisim.expert import (BOX_IN, BOX_MARGIN, CROSSING_B, CROSSING_V, STOP_SIGN_MARGIN, STOP_SIGN_V, STOP_SIGN_ZONE,
+                           TL_MARGIN, YIELD_GAP, Expert, stop_profile, target_for_speed)
 
 LABEL_KEYS = ("cmd", "tp", "path", "speed", "tl", "v", "reason", "town", "episode", "step", "weather", "virtual")
 # inputs of the expert's traffic-light decision (keisim.expert.target_for_speed); shards recorded before
@@ -215,6 +215,35 @@ def relabel_wait_back(target, reason, yield_tta, back):
             v = min(v, v_x) if yield_tta[i] < YIELD_GAP else v_x
         out[i] = 0.0 if v < 0.3 else v
     return out
+
+
+RED_OVER_V = 5.0        # m/s: red_entry_target, up to 3 m past the line (where exactly is not recorded, lt_over)
+
+
+def red_entry(v, d, d_in):
+    """Can a car at `v` m/s, `d` m before the stop line, still stop short of the junction's entry `d_in` m beyond the
+    line (BOX_MARGIN before it), braking at 6 m/s^2? Numbers or arrays."""
+    return d + d_in - BOX_MARGIN > v * v / (2 * 6.0) + 0.3
+
+
+def red_entry_target(v, lab):
+    """target_for_speed with the red rule of round 31 (docs/red_stop_round.md, train.py --red_rule entry). The expert
+    drives on at red once 6 m/s^2 no longer stops it at the line, and models learned to speed up there although they
+    read the light. Here red says stop as long as the car can stop before the junction's entry, a little past the line
+    if need be; beyond that go, as before. Just past the line (lt_over) the same holds below RED_OVER_V, where the
+    expert's rule says 3 m/s: a car that crosses the line braking is not told to speed up again. Amber stays as it is.
+    Only labels change, at load time: the expert's driving and the evaluation do not."""
+    target, d = target_for_speed(v, lab), float(lab["lt_d"])
+    if lab["lt_over"] and v < RED_OVER_V:
+        return 0.0
+    if math.isfinite(d) and int(lab["lt_st"]) == TL_RED:
+        d_in = float(lab.get("lt_in", math.nan))
+        if red_entry(v, d, d_in if math.isfinite(d_in) else BOX_IN):
+            target = min(target, stop_profile(d - TL_MARGIN, Expert.B_COMF))
+    return 0.0 if target < 0.3 else target
+
+
+RED_RULES = {"line": target_for_speed, "entry": red_entry_target}       # train.py --red_rule
 
 
 def _npy_len(zf, key):
@@ -597,11 +626,13 @@ class DrivingDataset(Dataset):
     at the labels' resolution ((h, w), rigs (K, h, w); int32, keisim/render/rays.py).
     Data with the route ahead (a shard of collect.py --route_input among them: data["route"]): the samples also have
     "route" (ROUTE_PTS, 2), "goal_d" (GOAL_NONE for no destination) and "route_known" (False for the frames recorded
-    without it, which then hold zeros and GOAL_NONE)."""
+    without it, which then hold zeros and GOAL_NONE).
+    red_rule: the target speed at red, a key of RED_RULES ("line": the expert's own rule)."""
 
     def __init__(self, data, indices, train=True, cf_prob=0.0, speed_drop=0.0, cf_vmax=11.5, history_drop=0.0,
-                 future=False, tl_visible=False):
+                 future=False, tl_visible=False, red_rule="line"):
         self.d = data
+        self.target = RED_RULES[red_rule]
         self.tl_visible = tl_visible
         self.idx = np.asarray(indices)
         self.train = train
@@ -680,7 +711,7 @@ class DrivingDataset(Dataset):
             elif rng.random() < self.speed_drop:
                 known = False
         if cf:          # label from the recorded decision inputs with the current rule (and the chosen speed)
-            speed = target_for_speed(v, {k: d[k][i] for k in CF_KEYS + SS_KEYS})
+            speed = self.target(v, {k: d[k][i] for k in CF_KEYS + SS_KEYS})
         stand_known = known and math.isfinite(stand)    # a hidden speed hides the memory too (it would give v = 0 away)
         tl = int(d["tl"][i])
         if self.tl_visible:
