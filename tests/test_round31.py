@@ -167,13 +167,13 @@ def test_towns():
         new, tn = drives(**{"all_stand": 15, "all_kmh": 18.0, "red": 2, **k})
         if hits is not None:
             new[hits]["r"]["hits"] = 1
-        return ok(gate.towns(base, mid, new, tb, tn))
+        return ok(gate.towns(base, mid, new, tb, tb, tn))
     assert judge() == [True] * 5
     for i, bad in ((0, dict(red=3)), (0, dict(now_red=1)), (1, dict(hits=0)), (1, dict(hits=3)), (2, dict(all_stand=16)), (3, dict(now_kmh=20.9)),
                    (4, dict(done=11))):
         assert judge(**bad) == [j != i for j in range(5)], bad
     with pytest.raises(SystemExit):
-        gate.towns(base, mid[:-1], base, tb, tb)
+        gate.towns(base, mid[:-1], base, tb, tb, tb)
 
 
 def test_trained():
@@ -207,7 +207,8 @@ def test_scripts():
     mac, gpu, old, old_gpu = (script(f"round{n}.sh") for n in ("31", "31_gpu", "29", "29_gpu"))
     for t in ("round31.sh", "round31_gpu.sh"):
         subprocess.run(["bash", "-n", str(ROUNDS / t)], check=True)
-    order = ("same_code ||", "since $O/towns_mc22p", "remote_bg round31_gpu", "stage base_stop approach mc30p", "stage pull", "stage stop approach mc32p",
+    order = ("same_code ||", "since $O/towns_mc22p", "remote_bg round31_gpu", "stage base_stop approach mc30p", "stage base_town22 town mc22p keipilot_mc ||",
+             "stage base_town30 town mc30p keipilot_mc30p", "stage pull", "stage stop approach mc32p",
              "gate A", "stage read", "stage rulers", "gate B", "stage towns towns mc32p", "gate C", "stage routes routes mc32p", "gate D")
     at = [mac.index(x) for x in order]
     assert at == sorted(at)
@@ -219,8 +220,8 @@ def test_scripts():
     # the drives and the routes as in round 29
     body = lambda t, f: re.search(rf"^{f}\(\) \{{.*?^\}}", t, re.M | re.S)[0]  # noqa: E731
     f = lambda t: re.findall(r"--suite.*?--out|--sidewalk_bikes[^\"]*", body(t, "routes"))  # noqa: E731
-    g = lambda t: re.findall(r"--only same.*?--at 4|--seeds.*?--at 4", body(t, "towns"))  # noqa: E731
-    assert f(mac) == f(old) and len(f(mac)) == 4 and g(mac) == g(old) and len(g(mac)) == 2
+    g = lambda t: re.findall(r"--only same.*?--at 4|--seeds.*?--at 4", t)  # noqa: E731
+    assert f(mac) == f(old) and len(f(mac)) == 4 and sorted(g(mac)) == sorted(g(old)) and len(g(mac)) == 2
     assert body(mac, "drive").replace("uv run python tools/round29_gate.py", "$GATE") == body(old, "drive")
 
 
@@ -231,7 +232,9 @@ def test_since(tmp_path):
     G = "git -c user.name=t -c user.email=t@t"
     assert sh(f"git init -q . && mkdir -p web/next/tools && echo 1 > web/app.js && git add . && {G} commit -qm a && git rev-parse HEAD > ../x.commit "
               f"&& echo 1 > web/next/tools/stop.mjs && git add . && {G} commit -qm b").returncode == 0
-    check = f"{f}\nsince ../x web ':!web/next/tools/stop.mjs'"
+    check = f"{f}\nsince ../x web ':!web/next/tools/stop.mjs' ':!web/next/src/world/training'"
+    assert "since $O/towns_mc22p web ':!web/next/tools/stop.mjs' ':!web/next/src/world/training' ||" in script("round31.sh")
+    sh(f"mkdir -p web/next/src/world/training && echo 1 > web/next/src/world/training/builder.js && git add . && {G} commit -qm t")
     assert sh(check).returncode == 0 and sh(f"{f}\nsince ../x web").returncode == 1
     sh(f"echo 2 > web/app.js && git add . && {G} commit -qm c")
     assert sh(check).returncode == 1

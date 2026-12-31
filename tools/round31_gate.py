@@ -12,7 +12,8 @@ keep      B. does it read, and has it forgotten nothing?
           1. data/ho_training_town: round 29's lines (red and green within 15 m, no light where there is none)
           2. red read as green no more often than by mc30p (round 29's line was 1 %)
           3. no main or watched number of round 27's rulers clearly worse than mc22p's
-towns     C. does it drive? Round 29's 84 drives in the real towns and 16 in the training town
+towns     C. does it drive? Round 29's 84 drives in the real towns, and 16 in the training town
+             (mc22p and mc30p driven again there: its parked cars had been missing)
           1. red lights passed: with the screen's picture fewer than mc30p, as now none
           2. contacts: none
           3. standing without a reason with the screen's picture at most half of mc22p's; as now at least 21 km/h
@@ -83,16 +84,17 @@ def keep(base, mid, new, base_r, new_r):
     return rows + [("red read green", n[0] * m[1] <= m[0] * n[1], f"{pct(*m)} (mc30p) -> {pct(*n)} (no more)")] + r29.keep(base_r, new_r)
 
 
-def towns(base, mid, new, town_base, town_new):
-    """base, mid, new: mc22p's, mc30p's and mc32p's 84 drives; town_*: the training town's, of mc22p and mc32p."""
+def towns(base, mid, new, town_base, town_mid, town_new):
+    """base, mid, new: mc22p's, mc30p's and mc32p's 84 drives; town_*: the training town's."""
     mid = r29.whole(mid, 2 * r29.CASES * r29.RUNS)
     old = {r[0]: r for r in r29.towns(base, new, town_base, town_new)}
+    through = sum(j["r"]["done"] == 1 for j in r29.whole([j for j in town_mid if j["same"] == "all"], r29.QUARTERS * r29.SEEDS))
     (m, n), (hm, hn) = ([r29.world(d, s) for d in (mid, new)] for s in ("all", ""))
     return [("red lights", n["red"] < m["red"] and not hn["red"],
              f"passed with the same picture {m['red']} (mc30p) -> {n['red']} (fewer), as now {hm['red']} -> {hn['red']} (none)"),
             ("contacts", not n["hits"] and not hn["hits"],
              f"same picture {m['hits']} (mc30p) -> {n['hits']}, as now {hm['hits']} -> {hn['hits']} (none)"),
-            *(old[k] for k in ("same picture: standing", "as now: speed", "training town"))]
+            old["same picture: standing"], old["as now: speed"], (*old["training town"][:2], f"{old['training town'][2]}; mc30p {through}")]
 
 
 def trained(base, new, folder, share):
@@ -113,7 +115,7 @@ def main():
     p["keep"].add_argument("--read", required=True, help="tools/next_read_report.py's directory")
     p["keep"].add_argument("--rulers", required=True, help="tools/ruler_report.py's directory")
     p["keep"].add_argument("--names", nargs=3, required=True, metavar=("BASE", "MID", "NEW"))
-    for k in ("base", "mid", "new", "town_base", "town_new"):
+    for k in ("base", "mid", "new", "town_base", "town_mid", "town_new"):
         p["towns"].add_argument(f"--{k}", required=True)
     for k in ("cw", "parked"):
         for w in ("base", "new"):
@@ -134,7 +136,7 @@ def main():
         rulers = readings(a.rulers, [a.names[0], a.names[2]])
         verdict(keep(*readings(a.read, a.names).values(), *(x["numbers"] for x in rulers.values())), a.json)
     elif a.what == "towns":
-        verdict(towns(*map(js, (a.base, a.mid, a.new, a.town_base, a.town_new))), a.json)
+        verdict(towns(*map(js, (a.base, a.mid, a.new, a.town_base, a.town_mid, a.town_new))), a.json)
     elif a.what == "routes":
         verdict(r29.routes(*((load(getattr(a, f"{k}_base")), load(getattr(a, f"{k}_new"))) for k in ("cw", "parked"))), a.json)
     else:

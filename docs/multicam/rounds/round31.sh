@@ -5,7 +5,9 @@
 #   KEI_REMOTE_DIR=THE_3060_PCS_COPY bash docs/multicam/rounds/round31.sh 2>&1 | tee -a logs/round31.log
 # 0. checks: same commit on both machines, mc22p's and mc30p's weights, rulers and drives of round 29, Chrome
 # 1. round31_gpu.sh trains mc32p on the 3060 PC, 4 x 200k. Meanwhile mc30p's approaches to the lights here
-#    (web/next/tools/stop.mjs; skipped when they are there and neither the app nor the tool has changed since)
+#    (web/next/tools/stop.mjs) and mc22p's and mc30p's drives in the training town, whose parked cars were missing in
+#    round 29 (#187); both skipped when they are there and neither the app nor the tools have changed since. The pictures
+#    of round 29, without those cars, stay: material and ruler are the same for mc30p and mc32p
 # 2. pull mc32p; the gate (tools/round31_gate.py), in this order, the round ends at the first stop: A stop, B keep,
 #    C towns, D routes. No full evaluation and no release here
 # Every step skips what is already there. Markers in the log: R31_CHECKS_DONE, R31_BASE_DONE, R31_PULL_DONE,
@@ -34,18 +36,20 @@ mkdir -p runs/twopc $D logs
 same_code || exit 1
 for m in mc22p mc30p; do sha256_check runs/keipilot_$m/DONE || { echo "no keipilot_$m here"; exit 1; }; done
 for f in data/ho_training_town/.done $R/sets.json $R/keipilot_mc22p.json $N/keipilot_mc22p.json $N/keipilot_mc30p.json \
-    $O/{towns,training}_mc22p.json $O/towns_mc30p.json $O/keipilot_mc22p_{parked,parked_600m,crosswalks,crosswalks_sw12,bigjunction}.json \
-    web/models/keipilot_mc30p.onnx; do [ -s $f ] || { echo "no $f (round29.sh)"; exit 1; }; done
+    $O/towns_{mc22p,mc30p}.json $O/keipilot_mc22p_{parked,parked_600m,crosswalks,crosswalks_sw12,bigjunction}.json \
+    web/models/keipilot_{mc,mc30p}.onnx; do [ -s $f ] || { echo "no $f (round29.sh)"; exit 1; }; done
+sha256_check runs/twopc/mc22p_onnx.sha256 || { echo "web/models/keipilot_mc.onnx is not v0.15.0's (mc22p)"; exit 1; }
 [ -d web/node_modules/onnxruntime-web ] && [ -d web/node_modules/puppeteer-core ] && [ -d web/node_modules/three ] \
     || { echo "web/node_modules is not complete (web/README.md: npm install, onnxruntime-web)"; exit 1; }
 [ -x "${CHROME:-/Applications/Google Chrome.app/Contents/MacOS/Google Chrome}" ] || { echo "no Chrome"; exit 1; }
 # earlier drives count only if what they ran on is what mc32p will run on: since FILE.commit PATHS...
-# (web/next/tools/stop.mjs came after round 29's drives, and keipilot/data.py only makes the labels of the training)
+# (since round 29's drives in the real towns: web/next/tools/stop.mjs is new, and the training town has its parked cars
+# back; keipilot/data.py only makes the labels of the training)
 since() {
   local f=$1; shift
   git diff --quiet "$(cat $f.commit)" HEAD -- "$@" || { echo "$f: made at $(cat $f.commit), $* changed since"; return 1; }
 }
-since $O/towns_mc22p web ':!web/next/tools/stop.mjs' || exit 1
+since $O/towns_mc22p web ':!web/next/tools/stop.mjs' ':!web/next/src/world/training' || exit 1
 since $O/keipilot_mc22p keisim keipilot ':!keipilot/data.py' scripts/evaluate.py bench/run_script.py || exit 1
 echo R31_CHECKS_DONE
 
@@ -58,6 +62,26 @@ approach() {   # approach MODEL: every light, both pictures, all three ways; abo
   git rev-parse HEAD > $o.commit && mv $o.part $o.json
 }
 stage base_stop approach mc30p || exit 1
+drive() {   # drive TOOL OUT ARGS...: gaps.mjs or training.mjs into OUT once; what failed is tried a second time
+  local t=$1 o=$2 bad; shift 2
+  [ -f $o ] && return
+  (cd web/next && node tools/$t.mjs "$@" --out $TOP/$o.part) || return 1
+  bad=$(uv run python tools/round29_gate.py mend --file $o.part) || return 1
+  if [ -n "$bad" ]; then
+    (cd web/next && node tools/$t.mjs $bad "$@" --out $TOP/$o.again) || return 1
+    bad=$(uv run python tools/round29_gate.py mend --file $o.part --again $o.again) || return 1
+  fi
+  [ -z "$bad" ] || { echo "$o: drives failed twice: $bad"; return 1; }
+  mv $o.part $o
+}
+town() {   # town MODEL ONNX: the training town, 4 quarters x 4 towns, both pictures; about 6 min
+  local o=$D/training_$1
+  [ -f $o.json ] && { since $o web; return; }
+  git rev-parse HEAD > $o.commit
+  drive training $o.json --seeds 1,2,3,4 --same all,none --at 4 --model ../models/$2.onnx
+}
+stage base_town22 town mc22p keipilot_mc || exit 1
+stage base_town30 town mc30p keipilot_mc30p || exit 1
 echo R31_BASE_DONE
 
 # ---- 2. mc32p and the gate
@@ -87,26 +111,13 @@ uv run python tools/ruler_report.py table --dir $R --models keipilot_mc22p keipi
     > runs/twopc/ruler_r31.txt || exit 1
 cat runs/twopc/ruler_r31.txt
 gate B keep --read $N --rulers $R --names keipilot_mc22p keipilot_mc30p keipilot_mc32p
-drive() {   # drive TOOL OUT ARGS...: gaps.mjs or training.mjs into OUT once; what failed is tried a second time
-  local t=$1 o=$2 bad; shift 2
-  [ -f $o ] && return
-  (cd web/next && node tools/$t.mjs "$@" --out $TOP/$o.part) || return 1
-  bad=$(uv run python tools/round29_gate.py mend --file $o.part) || return 1
-  if [ -n "$bad" ]; then
-    (cd web/next && node tools/$t.mjs $bad "$@" --out $TOP/$o.again) || return 1
-    bad=$(uv run python tools/round29_gate.py mend --file $o.part --again $o.again) || return 1
-  fi
-  [ -z "$bad" ] || { echo "$o: drives failed twice: $bad"; return 1; }
-  mv $o.part $o
+towns() {   # towns MODEL: the real towns, as round29.sh, then the training town; about 45 min
+  drive gaps $D/towns_$1.json --only same --runs 3 --at 4 --model ../models/keipilot_$1.onnx && town $1 keipilot_$1
 }
-towns() {   # towns MODEL ARGS...: the real towns, then the training town, as round29.sh; about 45 min
-  local m=$1; shift
-  drive gaps $D/towns_$m.json --only same --runs 3 --at 4 "$@" && drive training $D/training_$m.json --seeds 1,2,3,4 --same all,none --at 4 "$@"
-}
-stage towns towns mc32p --model ../models/keipilot_mc32p.onnx || exit 1
+stage towns towns mc32p || exit 1
 (cd web/next && for f in $O/towns_mc22p $O/towns_mc30p $D/towns_mc32p; do node tools/gaps.mjs none --with $TOP/$f.json; done) > runs/twopc/towns_r31.txt
 gate C towns --base $O/towns_mc22p.json --mid $O/towns_mc30p.json --new $D/towns_mc32p.json \
-    --town_base $O/training_mc22p.json --town_new $D/training_mc32p.json
+    --town_base $D/training_mc22p.json --town_mid $D/training_mc30p.json --town_new $D/training_mc32p.json
 routes() {   # routes MODEL: KeiSim's 100 routes, as round29.sh; about 1 h 10 min
   local P=$D/keipilot_$1 s
   local E="uv run python bench/run_script.py scripts/evaluate.py --agent model --ckpt runs/keipilot_$1/last.pt $L --workers $W"
