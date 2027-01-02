@@ -116,6 +116,11 @@ SUITES = {
     # routes to a destination (keisim/navigation.py, --via_nav 1): the fastest route from a random start to a random
     # destination about 1.2 km on, in long3's towns, episodes no other suite uses
     "nav": [(t, 9990 + e) for t in range(1010, 1020) for e in range(2)],
+    # round 32's ruler of the people past a turn (roadmap 2aa): short scenes from before a turn at a signal to 8 m past the
+    # zebra at its exit, even episodes left turns, odd ones right; towns no training uses. 1000 scenes each, two-phase and
+    # big-junction towns; turns2: as many again, for a model that breaks the rule too rarely to compare
+    **{f"turns{more}{style}": [(t, 9700 + e0 + e) for t in range(500, 750) for e in range(4)]
+       for more, e0 in (("", 0), ("2", 4)) for style in ("", "_bj")},
 }
 CAP_SCALE = {"classic": 1, "varied": 2, "twophase": 2, "roadtypes": 2, "suburban": 2, "ramps": 2, "bigjunction": 2,
              "arrows": 2, "unsig": 2, "unsig_sub": 2}      # NPC count caps per town style
@@ -154,6 +159,11 @@ SUITE_DEFAULTS["unsig_sub"] = {**SUITE_DEFAULTS["long3"], "town_style": "unsig_s
 SUITE_DEFAULTS["unsig_kv"], SUITE_DEFAULTS["unsig_sub_kv"] = SUITE_DEFAULTS["unsig"], SUITE_DEFAULTS["unsig_sub"]
 for _s in ("suburban", "ramps", "ramp_routes"):
     SUITE_DEFAULTS[_s + "2"] = SUITE_DEFAULTS[_s]
+# what makes a suite one of turn scenes: scripts/collect.py --via_signal 1 --turn_end 8 --crosswalk_spawn 2.5
+TURN_SCENE = {"turn_end": 8.0, "crosswalk_spawn": 2.5}
+for _s in [k for k in SUITES if k.startswith("turns")]:
+    SUITE_DEFAULTS[_s] = {"route_length": 200.0, "max_steps": 4000, "jam_fixes": True, "crosswalks": 0.7,
+                          "town_style": "bigjunction" if _s.endswith("_bj") else "twophase"}
 for _k in ("crosswalks", "crosswalks_sub", "bigjunction"):
     SUITE_DEFAULTS[f"{_k}_bk8"] = {**SUITE_DEFAULTS[_k], "bicycles": 8.0, "bike_visible": 1, "npc_past_line": 2,
                                      "bike_sweep": 1}
@@ -253,6 +263,8 @@ def run_route(job):
     cfg.traffic.corridor_mid = bool(args.get("corridor_mid", False))
     cfg.traffic.ped_turn_back = bool(args.get("ped_turn_back", False))
     cfg.traffic.crosswalks = float(args.get("crosswalks", 0.0))
+    if "crosswalk_spawn" in args:
+        cfg.traffic.crosswalk_spawn = float(args["crosswalk_spawn"])
     cfg.traffic.bicycles = float(args.get("bicycles", 0.0))
     cfg.traffic.sidewalk_bikes = float(args.get("sidewalk_bikes", 0.0))
     cfg.traffic.bike_two_stage = float(args.get("bike_two_stage", 0.0))
@@ -309,7 +321,8 @@ def run_route(job):
                         guide=args.get("guide", "route"), stop_at_goal=bool(args.get("stop_at_goal", False)),
                         map_memory=args.get("map_memory") or None, local_map=args.get("local_map", "oracle"),
                         local_ground=_ground(args),
-                        local_see={"wide": args["wide_see"]} if args.get("wide_see") is not None else None)
+                        local_see={"wide": args["wide_see"]} if args.get("wide_see") is not None else None,
+                        **({"via_signal": ("left", "right")[ep % 2], "turn_end": args["turn_end"]} if "turn_end" in args else {}))
     except NoRouteError as ex:        # --map_error: the map with errors has no route for this trip (a failure too)
         return {"town": town, "episode": ep, "status": "no_route", "RC": 0.0, "IS": 1.0, "DS": 0.0, "infractions": [],
                 "time": 0.0, "distance": 0.0, "route_length": 0.0, "off_lane_ratio": 0.0, "steps": 0, "wall": 0.0,
@@ -466,6 +479,9 @@ def run_route(job):
     m["peds_held"] = [[round(float(t) - env.t0, 1), bool(ego)] for t, _, ego in env.world.peds.held_log]
     if env.world.peds.cw_on:      # crosswalks at signals: s the expert's plan gave way at a zebra (whoever drove)
         m["crosswalk_yield_s"] = round(sum(1 for x in log if x[3] == "crosswalk") * dt, 1)
+    if "turn_end" in args:        # a turn scene: the turn, s the expert's plan slowed or stood for people
+        m["turn"] = ("left", "right")[ep % 2]
+        m["people_s"] = round(sum(1 for x in log if x[3] in ("crosswalk", "pedestrian")) * dt, 1)
     pk = env.world.parked
     if pk is not None:            # parked cars: the groups the route passed, s the expert's plan waited behind one
         passed = sum(1 for k, lid in enumerate(env.route.lanes) for g in pk.lane_groups.get(lid, ())
@@ -1163,7 +1179,7 @@ def main():
          **({"bike_ego_sides": True} if args.bike_ego_sides else {}),
          **({"corridor_mid": True} if args.corridor_mid else {}),
          **({"ped_turn_back": True} if args.ped_turn_back else {}),
-         "crosswalks": args.crosswalks,
+         "crosswalks": args.crosswalks, **(TURN_SCENE if args.suite.startswith("turns") else {}),
          "bicycles": args.bicycles,
          **({"sidewalk_bikes": args.sidewalk_bikes} if args.sidewalk_bikes else {}),
          **({"bike_two_stage": args.bike_two_stage} if args.bike_two_stage else {}),

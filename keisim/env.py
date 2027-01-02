@@ -17,7 +17,7 @@ from .render.maptex import MapTexture
 from .render.meshes import StaticScene
 from .render.rig import make_renderer
 from .roadnet import Town
-from .route import give_way_left_route, ramp_route, random_route, right_turn_route, signal_turn_route
+from .route import give_way_left_route, ramp_route, random_route, right_turn_route, signal_turn_route, turn_exit
 from .world import World
 
 BROWSERS = ("keiview", "next")      # renderers that live in a headless Chrome
@@ -121,13 +121,15 @@ class KeiEnv:
     def reset(self, town_seed=0, episode_seed=None, route_length=None, weather=None, render=True, via_ramp=False,
               route=None, via_right=False, via_nav=False, goal=None, nav_map="town", reroute=False, map_error=None,
               map_seed=0, guide="route", stop_at_goal=False, local_map="oracle", map_memory=None, local_ground=None,
-              local_see=None, via_left=False, via_signal=None):
+              local_see=None, via_left=False, via_signal=None, turn_end=None):
         """town_seed: a procedural town's seed, or a Town (keisim/realworld.py) to drive in. via_ramp: a route that
         takes one of the town's ramps (route.ramp_route; towns without ramps: a random route). via_right: a route
         that starts before a signalised right turn across two or more oncoming lanes (route.right_turn_route; none
         found: a random route). via_left: a route that starts before a left turn that gives way at a crossing without
         lights (route.give_way_left_route; likewise). via_signal: "left" or "right", one that starts
-        before that turn at a signal with a zebra across its exit (route.signal_turn_route; likewise). route: a given Route in that town instead of a random one (e.g.
+        before that turn at a signal with a zebra across its exit (route.signal_turn_route; likewise). turn_end: with
+        via_signal, the episode ends ("success") once the car is this many m past that zebra; the world, the route and what
+        the model is given are those of the whole route (navigation.NoRouteError if the town has no such turn). route: a given Route in that town instead of a random one (e.g.
         keisim/curve_course.py). via_nav: the fastest route to a random destination about route_length m away
         instead of a random walk; goal: (x, y), the fastest route from a random start to there
         (keisim/navigation.py; self.nav holds the NavRoute, None otherwise). nav_map: the map those are planned on,
@@ -212,6 +214,13 @@ class KeiEnv:
             raise ValueError("stop_at_goal needs a route to a destination (via_nav or goal)")
         if map_memory is not None and self._memory is None:
             raise ValueError("map_memory needs a route to a destination (via_nav or goal) on a road-level map")
+        self.scene_end = None
+        if turn_end is not None:
+            z = turn_exit(self.route, town) if via_signal else None
+            if z is None:
+                from .navigation import NoRouteError
+                raise NoRouteError(f"no {via_signal} turn at a signal with a zebra past it in town {town.name}")
+            self.scene_end = z[1] + float(turn_end)
         p = self.route.poly.interp(self.route.s_start)
         h = float(self.route.poly.heading(self.route.s_start))
         self.world = World(town, cfg, rng, (p[0], p[1], h), self.route)
@@ -502,7 +511,7 @@ class KeiEnv:
                 if past > GOAL_PAST:
                     self._finish("overshoot")
                     break
-            elif self.progress >= self.route.s_end - 0.5:
+            elif self.progress >= self.route.s_end - 0.5 or (self.scene_end is not None and self.progress >= self.scene_end):
                 self._finish("success")
                 break
             if self.world.t - self.last_progress_t > cfg.blocked_timeout:
