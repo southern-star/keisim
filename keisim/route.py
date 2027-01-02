@@ -446,6 +446,16 @@ def signal_turn_route(town, rng, length, turn, tries=400):
     return None
 
 
+def turn_exit(route, town):
+    """(start, end) along the route of the zebra at the exit of its first junction, where that is a left or right turn
+    (signal_turn_route's); None: it goes straight on there, or there is no such zebra."""
+    jn = next((j for j in route.junctions if j["s_in"] > route.s_start), None)
+    if jn is None or jn["turn"] not in ("left", "right"):
+        return None
+    return next(((c[0], c[1]) for c, (_, kind, _) in zip(route.crossings, route.zebras(town))
+                 if kind == "exit" and jn["s_out"] - 8.0 <= c[0] <= jn["s_out"] + 12.0), None)
+
+
 def _walk(town, rng, lanes, total, s_lo, length, turn_weights):
     """random_route's walk: extend `lanes` (in place) until they hold `length` metres (total so far: `total`)."""
     guard = 0

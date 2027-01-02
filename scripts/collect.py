@@ -568,7 +568,7 @@ STAT_KEYS = ("steps", "steps_focus", "steps_lead_edge", "frames", "focus", "lead
              "stand_pert", "steps_ramp", "ramp", "ramp_early_dropped",
              "scene", "crosswalk", "crosswalk_near", "bicycle", "bicycle_near", "parked", "parked_near",
              "priority_near", "left_empty_dropped", "arrow", "nav_episodes", "nav_map_episodes", "nav_no_route", "nav_arrived", "goal",
-             "stand_parked", "plain_dropped") + tuple(k + s for k in PK_KINDS for s in ("", "_moments")) + PP_KEYS + PK_AFTER
+             "stand_parked", "plain_dropped", "turn_scenes") + tuple(k + s for k in PK_KINDS for s in ("", "_moments")) + PP_KEYS + PK_AFTER
 FREEZE_REASONS = ("curve", "cruise")    # --freeze_reasons: the expert drives on along the road, no one to wait for
 
 
@@ -692,7 +692,7 @@ def worker(wid, args, quota, out_dir, counter):
     cfg.traffic.bike_overtake = bool(args.bike_overtake)
     cfg.traffic.parked, cfg.traffic.dart_out = args.parked, args.dart_out
     if args.mode == "dagger":
-        cfg.blocked_timeout = 40.0
+        cfg.blocked_timeout = 40.0 if args.turn_end is None else 90.0     # (a scene may begin with a whole red light)
     env = KeiEnv(cfg)
     base_town_cfg, base_vehicles = cfg.town, cfg.traffic.max_vehicles
     agent = None
@@ -763,10 +763,11 @@ def worker(wid, args, quota, out_dir, counter):
         try:
             env.reset(town_seed=town, episode_seed=ep_seed, render=False,
                       **{"via_ramp": via, "route": route, "via_right": via_r, "via_left": via_l,
-                         "via_signal": via_s, **nav})
+                         "via_signal": via_s, **({} if args.turn_end is None else {"turn_end": args.turn_end}), **nav})
         except NoRouteError:
             stats["nav_no_route"] += 1
             continue
+        stats["turn_scenes"] += int(args.turn_end is not None)
         stats["nav_episodes"] += int(bool(nav))
         stats["nav_map_episodes"] += int("guide" in nav)
         env._step = 0
@@ -1016,6 +1017,8 @@ def report(out_dir):
     if tot.get("crosswalk") or tot.get("crosswalk_near"):
         print(f"crosswalks: {tot['crosswalk']} frames ({tot['crosswalk'] / fr:.1%}) where the expert gives way at a zebra, "
               f"{tot['crosswalk_near']} ({tot['crosswalk_near'] / fr:.1%}) by a zebra with people in the way (--focus_crosswalk)")
+    if tot["turn_scenes"]:
+        print(f"{tot['turn_scenes']} turns driven to just past their zebra (--turn_end)")
     if any(k.startswith("pp_") and v for k, v in tot.items()):
         print("people past a turn (people_kind): " + "; ".join(
             f"{t}: told to stop while moving {tot[f'pp_stop_{t}']} frames, {tot[f'pp_stop_{t}_moments']} moments, "
@@ -1214,6 +1217,9 @@ def parse_args(argv=None):
                          "exit (route.signal_turn_route)")
     ap.add_argument("--via_signal_left", type=float, default=0.5,
                     help="--via_signal: share of those turns that are left turns (people stop the car more often there)")
+    ap.add_argument("--turn_end", type=float, default=None, metavar="M",
+                    help="with --via_signal 1: an episode ends M m past the zebra of its turn, then the next one starts "
+                         "(the scenes evaluate.py --suite turns counts violations in; roadmap 2aa)")
     ap.add_argument("--people_late", type=float, default=0.0,
                     help="expert mode: at that share of the turns with people past them, the car keeps its speed for "
                          "0.5-1.2 s after the expert starts to slow for them (PeopleLate; 0: off)")
@@ -1299,6 +1305,9 @@ def parse_args(argv=None):
         ap.error("--nav_prob and --map_guide are probabilities")
     if (args.map_guide > 0 or args.map_error) and args.nav_prob <= 0:
         ap.error("--map_guide and --map_error are for the --nav_prob episodes")
+    if args.turn_end is not None and (args.via_signal < 1 or args.nav_prob > 0 or args.curve_scenes > 0 or args.training_towns
+                                      or args.turn_end < 0):
+        ap.error("--turn_end (0 or more) is for routes that all start before a turn at a signal (--via_signal 1)")
     if args.parked_late > 0 and (args.mode != "expert" or args.parked <= 0):
         ap.error("--parked_late is for the expert's drives (--mode expert) with parked cars (--parked)")
     if args.map_error and args.map_guide <= 0:
@@ -1352,6 +1361,7 @@ def main():
                **({"via_right": args.via_right} if args.via_right > 0 else {}),
                **({"via_left": args.via_left} if args.via_left > 0 else {}),
                **({"via_signal": args.via_signal, "via_signal_left": args.via_signal_left} if args.via_signal > 0 else {}),
+               **({"turn_end": args.turn_end} if args.turn_end is not None else {}),
                **({"people_late": args.people_late} if args.people_late > 0 else {}),
                **({"people_plain_keep": args.people_plain_keep} if args.people_plain_keep < 1 else {}),
                **({"stand_parked_out": args.stand_parked_out} if args.stand_parked_out > 0 else {}),
